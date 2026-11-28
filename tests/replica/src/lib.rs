@@ -39,8 +39,9 @@ use sqlparser::ast::DataType;
 
 /// The session settings a request carries, each beside the key a scenario
 /// names it by.
-pub const SETTINGS: [(&str, &str); 5] = [
+pub const SETTINGS: [(&str, &str); 6] = [
     ("user", "app.user_id"),
+    ("installation_namespace", "app.installation_namespace_id"),
     ("installation", "app.installation_id"),
     ("original", "app.original_actor_id"),
     ("links", "app.link_ids"),
@@ -78,11 +79,12 @@ pub fn case_fold_functions() -> CaseFoldFunctions {
 }
 
 /// The deployment the replica serves, declaring what each of [`SETTINGS`]
-/// holds.
+/// holds. A request names its installation by both installation settings or
+/// by neither.
 ///
 /// # Panics
 ///
-/// Panics if sql-traits refuses one of the settings.
+/// Panics if sql-traits refuses one of the settings or the pair.
 #[must_use]
 pub fn deployment() -> Deployment {
     let unset = |name: &str, value| {
@@ -95,6 +97,10 @@ pub fn deployment() -> Deployment {
         [ACTING_ROLE],
         [
             unset("app.user_id", SettingValue::Caller(DataType::Uuid)),
+            unset(
+                "app.installation_namespace_id",
+                SettingValue::Scalar(DataType::Uuid),
+            ),
             unset(
                 "app.installation_id",
                 SettingValue::Principal {
@@ -117,6 +123,8 @@ pub fn deployment() -> Deployment {
         ],
     )
     .expect("deployment")
+    .with_settings_set_together(["app.installation_namespace_id", "app.installation_id"])
+    .expect("both installation settings are declared")
 }
 
 /// The options a client's statement reverse translates under, which name no

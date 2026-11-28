@@ -150,7 +150,7 @@ SELECT results_eq($query$SELECT id FROM resources WHERE id = '40000000-0000-7000
 RESET ROLE;
 SELECT set_config('app.link_ids', '[{"id": "a0000000-0000-7000-8000-000000000001"}]', false);
 SET ROLE app;
-SELECT throws_ok($statement$SELECT * FROM authz.link_ids()$statement$, '22023', 'incomplete link identity', 'a link id without its namespace is refused');
+SELECT is_empty($query$SELECT id FROM resources WHERE id = '40000000-0000-7000-8000-000000000001'$query$, 'a link id without its namespace reads nothing');
 RESET ROLE;
 SELECT set_config('app.link_ids', 'a0000000-0000-7000-8000-000000000001', false);
 SET ROLE app;

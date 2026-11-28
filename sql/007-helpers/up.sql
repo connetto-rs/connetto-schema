@@ -37,30 +37,12 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT NULLIF(current_setting('app.original_actor_id', true), '')::uuid
 $$;
 
--- A JSON array of objects, each naming one link by `namespace_id` and `id` together.
+-- A JSON array of objects, each naming one link by `namespace_id` and `id` together. An object missing either names no
+-- link, since a pair holding NULL matches no row.
 CREATE FUNCTION authz.link_ids() RETURNS TABLE (namespace_id UUID, id UUID)
-LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-DECLARE
-  identities JSONB := NULLIF(current_setting('app.link_ids', true), '')::JSONB;
-  identity JSONB;
-BEGIN
-  IF identities IS NULL THEN
-    RETURN;
-  END IF;
-  IF jsonb_typeof(identities) <> 'array' THEN
-    RAISE EXCEPTION 'link identities require an array' USING ERRCODE = '22023';
-  END IF;
-  FOR identity IN SELECT value FROM jsonb_array_elements(identities) LOOP
-    IF jsonb_typeof(identity) <> 'object'
-      OR NULLIF(identity ->> 'namespace_id', '') IS NULL
-      OR NULLIF(identity ->> 'id', '') IS NULL THEN
-      RAISE EXCEPTION 'incomplete link identity' USING ERRCODE = '22023';
-    END IF;
-    namespace_id := (identity ->> 'namespace_id')::UUID;
-    id := (identity ->> 'id')::UUID;
-    RETURN NEXT;
-  END LOOP;
-END
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT link.namespace_id, link.id
+  FROM jsonb_to_recordset(NULLIF(current_setting('app.link_ids', true), '')::jsonb) AS link (namespace_id uuid, id uuid)
 $$;
 
 CREATE FUNCTION authz.verified_email() RETURNS TEXT
@@ -183,7 +165,6 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog
       SELECT 1 FROM public.memberships membership
       WHERE membership.organization_namespace_id = permission.organization_namespace_id
         AND membership.organization_id = permission.organization_id
-        AND membership.user_id = (SELECT authz.caller_id())
         AND membership.user_id = permission.user_id
         AND membership.state = 'deactivated'
     )

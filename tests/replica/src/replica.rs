@@ -27,6 +27,10 @@ diesel::define_sql_function! {
     fn app_user_id() -> Nullable<Text>;
 }
 diesel::define_sql_function! {
+    /// Answers `app.installation_namespace_id`.
+    fn app_installation_namespace_id() -> Nullable<Text>;
+}
+diesel::define_sql_function! {
     /// Answers `app.installation_id`.
     fn app_installation_id() -> Nullable<Text>;
 }
@@ -340,6 +344,10 @@ fn register_settings(
     let value = |setting: &str| Some(principal.value(setting).to_owned());
     let user = value("app.user_id");
     app_user_id_utils::register_nondeterministic_impl(connection, move || user.clone())?;
+    let installation_namespace = value("app.installation_namespace_id");
+    app_installation_namespace_id_utils::register_nondeterministic_impl(connection, move || {
+        installation_namespace.clone()
+    })?;
     let installation = value("app.installation_id");
     app_installation_id_utils::register_nondeterministic_impl(connection, move || {
         installation.clone()

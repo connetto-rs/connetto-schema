@@ -4,14 +4,19 @@
 //! A downstream schema extends [`deployment()`] with its own tenant tables,
 //! builds the constrainer with [`constrainer()`], adds its own allowances,
 //! and reads the remaining diagnostics with `diagnostics`. The
-//! [`translation`] module holds the `rls2fga` side.
+//! [`translation`] module holds the `rls2fga` side, and [`requests()`] the
+//! settings a request carries.
 
 pub use rls2fga;
 pub use sqlippy;
 use sqlippy::prelude::*;
 pub use sqlparser;
+use sqlparser::ast::DataType;
 
 pub mod translation;
+
+/// The role every request runs as.
+pub const ACTING_ROLE: &str = "app";
 
 /// The table whose `id` names a tenant.
 pub const TENANT_ROOT: &str = "organizations";
@@ -83,6 +88,59 @@ pub const SETS_WITHIN: &[(&str, &str)] = &[
     ),
 ];
 
+/// The roles requests run as and the typed session settings they carry. A
+/// request names its installation by both installation settings or by
+/// neither, and `app.link_ids` holds the share links it presents as a JSON
+/// array of objects keyed by `namespace_id` and `id`.
+///
+/// # Panics
+///
+/// Panics if sql-traits refuses one of the settings or the pair.
+#[must_use]
+pub fn requests() -> Requests {
+    let unset = |name: &str, value| {
+        SessionSetting::value(name, value)
+            .expect("session setting")
+            .may_be_unset()
+    };
+    let key = |name: &str| RowField {
+        name: name.into(),
+        data_type: DataType::Uuid,
+    };
+    Requests::new(
+        ACTING_ROLE,
+        [ACTING_ROLE],
+        [
+            unset("app.user_id", SettingValue::Caller(DataType::Uuid)),
+            unset(
+                "app.installation_namespace_id",
+                SettingValue::Scalar(DataType::Uuid),
+            ),
+            unset(
+                "app.installation_id",
+                SettingValue::Principal {
+                    kind: "installation".into(),
+                    identity: DataType::Uuid,
+                },
+            ),
+            unset(
+                "app.original_actor_id",
+                SettingValue::Scalar(DataType::Uuid),
+            ),
+            unset(
+                "app.link_ids",
+                SettingValue::RowSet {
+                    fields: vec![key("namespace_id"), key("id")],
+                },
+            ),
+            unset("app.verified_email", SettingValue::Scalar(DataType::Text)),
+        ],
+    )
+    .expect("requests")
+    .with_settings_set_together(["app.installation_namespace_id", "app.installation_id"])
+    .expect("both installation settings are declared")
+}
+
 /// The deployment connetto-schema is written for, over the parsed cluster
 /// bootstrap in `cluster/roles.sql`.
 ///
@@ -94,7 +152,7 @@ pub const SETS_WITHIN: &[(&str, &str)] = &[
 pub fn deployment(cluster: &ParserDB) -> Deployment {
     let mut deployment = Deployment::default()
         .with_cluster_bootstrap(cluster)
-        .with_app_role("app")
+        .with_app_role(ACTING_ROLE)
         .with_app_role("identity_writer")
         .with_pooled(true)
         .with_tenant_key("public", TENANT_ROOT, ["namespace_id", "id"])
@@ -135,6 +193,7 @@ pub fn deployment(cluster: &ParserDB) -> Deployment {
             .expect("helper set parses");
     }
     deployment
+        .with_requests(requests())
         .with_request_setting("authz.acting_installation_id()")
         .expect("request setting parses")
         .with_request_setting("authz.acting_installation_namespace_id()")

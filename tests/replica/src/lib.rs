@@ -22,6 +22,8 @@ mod server;
 
 use std::sync::LazyLock;
 
+use connetto_schema_lint::{ACTING_ROLE, requests};
+
 pub use error::HarnessError;
 pub use model::{
     CLOCK_SKEW_SECONDS, Cell, ColumnKind, Mismatch, Moment, Principal, TableShape, Verdict,
@@ -34,8 +36,7 @@ use pg2sqlite::prelude::{
 pub use replica::Replica;
 pub use scenario::{Failure, Outcome, Scenario, Step};
 pub use server::Server;
-use sql_traits::structs::{Deployment, ParserDB, SessionSetting, SetPacking, SettingValue};
-use sqlparser::ast::DataType;
+use sql_traits::structs::ParserDB;
 
 /// The session settings a request carries, each beside the key a scenario
 /// names it by.
@@ -47,9 +48,6 @@ pub const SETTINGS: [(&str, &str); 6] = [
     ("links", "app.link_ids"),
     ("email", "app.verified_email"),
 ];
-
-/// The role every request runs as.
-pub const ACTING_ROLE: &str = "app";
 
 /// The function a replica registers to lift row-level security, reads and
 /// writes alike, from the rows the server delivers, as for the table owner.
@@ -78,55 +76,6 @@ pub fn case_fold_functions() -> CaseFoldFunctions {
     CaseFoldFunctions::new("pg_lower", "pg_upper")
 }
 
-/// The deployment the replica serves, declaring what each of [`SETTINGS`]
-/// holds. A request names its installation by both installation settings or
-/// by neither.
-///
-/// # Panics
-///
-/// Panics if sql-traits refuses one of the settings or the pair.
-#[must_use]
-pub fn deployment() -> Deployment {
-    let unset = |name: &str, value| {
-        SessionSetting::value(name, value)
-            .expect("session setting")
-            .may_be_unset()
-    };
-    Deployment::new(
-        ACTING_ROLE,
-        [ACTING_ROLE],
-        [
-            unset("app.user_id", SettingValue::Caller(DataType::Uuid)),
-            unset(
-                "app.installation_namespace_id",
-                SettingValue::Scalar(DataType::Uuid),
-            ),
-            unset(
-                "app.installation_id",
-                SettingValue::Principal {
-                    kind: "installation".into(),
-                    identity: DataType::Uuid,
-                },
-            ),
-            unset(
-                "app.original_actor_id",
-                SettingValue::Scalar(DataType::Uuid),
-            ),
-            unset(
-                "app.link_ids",
-                SettingValue::Set {
-                    element: DataType::Uuid,
-                    packing: SetPacking::Delimited(",".into()),
-                },
-            ),
-            unset("app.verified_email", SettingValue::Scalar(DataType::Text)),
-        ],
-    )
-    .expect("deployment")
-    .with_settings_set_together(["app.installation_namespace_id", "app.installation_id"])
-    .expect("both installation settings are declared")
-}
-
 /// The options a client's statement reverse translates under, which name no
 /// acting role because the server runs the statement as [`ACTING_ROLE`].
 ///
@@ -144,7 +93,7 @@ pub fn query_options() -> Pg2SqliteOptions {
         .with_jsonb_functions(jsonb_functions())
         .with_case_fold_functions(case_fold_functions())
         .with_server_derived_write_function("replica_server_derived_write")
-        .with_deployment(deployment());
+        .with_deployment(requests());
     for (_, setting) in SETTINGS {
         options = options.with_session_variable(SessionVariableMapping::new(
             setting,

@@ -39,7 +39,7 @@ INSERT INTO user_grants (resource_id, organization_id, role, organization_namesp
 DELETE FROM resource_moves WHERE id = X'60000000000070008000000000000001';
 
 -- A direct admin deletes an ownable and the server removes its grants.
---! client user=10000000-0000-7000-8000-000000000002 expect=ok diverges=grants
+--! client user=10000000-0000-7000-8000-000000000002 expect=ok diverges=user_grants
 DELETE FROM resources WHERE id = X'60000000000070008000000000000001';
 
 -- An organization admin deletes a project and its grants.

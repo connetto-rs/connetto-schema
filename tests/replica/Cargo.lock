@@ -120,6 +120,7 @@ dependencies = [
  "diesel",
  "libsqlite3-sys",
  "pg2sqlite",
+ "pg2sqlite-runtime",
  "pq-sys",
  "serde_json",
  "sql-traits",
@@ -593,7 +594,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 [[package]]
 name = "pg2sqlite"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/pg2sqlite?branch=main#5aed2e203bfed8f6f054a9b546ec11e593969fbe"
+source = "git+https://github.com/connetto-rs/pg2sqlite?branch=main#8126880423f5791722ffda055f3b5dfa0532c45c"
 dependencies = [
  "diesel",
  "pg2sqlite-runtime",
@@ -610,7 +611,7 @@ dependencies = [
 [[package]]
 name = "pg2sqlite-runtime"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/pg2sqlite?branch=main#5aed2e203bfed8f6f054a9b546ec11e593969fbe"
+source = "git+https://github.com/connetto-rs/pg2sqlite?branch=main#8126880423f5791722ffda055f3b5dfa0532c45c"
 dependencies = [
  "diesel",
  "diesel-dynamic-schema",
@@ -798,7 +799,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 [[package]]
 name = "rls2fga"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/rls2fga?branch=main#c5a53732105bd7c95c50596b9691278d515931cc"
+source = "git+https://github.com/connetto-rs/rls2fga?branch=main#e9c944259fd63f3839a032d1b4637ab252bd1c90"
 dependencies = [
  "rls2fga-types",
  "serde",
@@ -812,7 +813,7 @@ dependencies = [
 [[package]]
 name = "rls2fga-types"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/rls2fga?branch=main#c5a53732105bd7c95c50596b9691278d515931cc"
+source = "git+https://github.com/connetto-rs/rls2fga?branch=main#e9c944259fd63f3839a032d1b4637ab252bd1c90"
 dependencies = [
  "serde",
  "sql-values",
@@ -931,7 +932,7 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 [[package]]
 name = "sql-traits"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/sql-traits?branch=main#e8277f89674326bea36020ecc90ae5bedf57a735"
+source = "git+https://github.com/connetto-rs/sql-traits?branch=main#3cf65e43e8620014a6a39ee840c31a805eba026e"
 dependencies = [
  "geometric-traits",
  "once_cell",

@@ -506,7 +506,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 [[package]]
 name = "rls2fga"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/rls2fga?branch=main#c5a53732105bd7c95c50596b9691278d515931cc"
+source = "git+https://github.com/connetto-rs/rls2fga?branch=main#28df1589aa78b272cd605f2ebccdbb8637ad789c"
 dependencies = [
  "rls2fga-types",
  "serde",
@@ -520,7 +520,7 @@ dependencies = [
 [[package]]
 name = "rls2fga-types"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/rls2fga?branch=main#c5a53732105bd7c95c50596b9691278d515931cc"
+source = "git+https://github.com/connetto-rs/rls2fga?branch=main#28df1589aa78b272cd605f2ebccdbb8637ad789c"
 dependencies = [
  "serde",
  "sql-values",
@@ -618,7 +618,7 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 [[package]]
 name = "sql-traits"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/sql-traits?branch=main#ce236f106e4a86205e48a26e3a596e2cbd0a3b88"
+source = "git+https://github.com/connetto-rs/sql-traits?branch=main#532bd47eb3dcecd6caff53b4a3be26b35385839e"
 dependencies = [
  "geometric-traits",
  "once_cell",

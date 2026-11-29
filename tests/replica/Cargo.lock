@@ -594,7 +594,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 [[package]]
 name = "pg2sqlite"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/pg2sqlite?branch=main#b2c162d9d52a40dee7b8c0d95a2430d80d1873c9"
+source = "git+https://github.com/connetto-rs/pg2sqlite?branch=main#7f82e3f62c375a7e639c18c940e2d011eb25a895"
 dependencies = [
  "diesel",
  "pg2sqlite-runtime",
@@ -611,7 +611,7 @@ dependencies = [
 [[package]]
 name = "pg2sqlite-runtime"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/pg2sqlite?branch=main#b2c162d9d52a40dee7b8c0d95a2430d80d1873c9"
+source = "git+https://github.com/connetto-rs/pg2sqlite?branch=main#7f82e3f62c375a7e639c18c940e2d011eb25a895"
 dependencies = [
  "diesel",
  "diesel-dynamic-schema",
@@ -932,7 +932,7 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 [[package]]
 name = "sql-traits"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/sql-traits?branch=main#de2af5185f8a1855cc60e361fafefef5f62be1ee"
+source = "git+https://github.com/connetto-rs/sql-traits?branch=main#d59aebc72d5ad26741bdeb2585c8a324859da64b"
 dependencies = [
  "geometric-traits",
  "once_cell",
@@ -963,7 +963,7 @@ dependencies = [
 [[package]]
 name = "sqlippy"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/SQLippy?branch=main#21d410b5356e431c9bd55aa11bf2da6f4774bdbc"
+source = "git+https://github.com/connetto-rs/SQLippy?branch=main#2acdeace4444713f58c85860cff7dbdc2de82811"
 dependencies = [
  "heck",
  "inflection-rs",
@@ -999,7 +999,7 @@ dependencies = [
 [[package]]
 name = "sqlparser-canonicalize"
 version = "0.2.1"
-source = "git+https://github.com/connetto-rs/sqlparser-canonicalize?branch=main#6799024087db72107551bb19f864522670df6eff"
+source = "git+https://github.com/connetto-rs/sqlparser-canonicalize?branch=main#18a3a6ad9f149e21e24b338db41ea3355779508b"
 dependencies = [
  "recursive",
  "seahash",

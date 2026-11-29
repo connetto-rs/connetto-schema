@@ -13,7 +13,7 @@ CREATE TYPE authz.audit_operation AS ENUM ('INSERT', 'UPDATE', 'DELETE');
 CREATE TABLE namespaces (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   reserved BOOLEAN NOT NULL DEFAULT false,
-  CHECK (reserved = (id = 'bc3cf2e2-768c-4af9-bf86-65f23378a212'))
+  CHECK (reserved = (id = 'bc3cf2e2-768c-4af9-bf86-65f23378a212'::uuid))
 );
 CREATE UNIQUE INDEX ON namespaces (reserved) WHERE reserved;
 ALTER TABLE namespaces ENABLE ROW LEVEL SECURITY;
@@ -24,10 +24,10 @@ INSERT INTO namespaces (id, reserved) VALUES ('bc3cf2e2-768c-4af9-bf86-65f23378a
 CREATE TABLE grantees (
   namespace_id UUID NOT NULL REFERENCES namespaces (id),
   id UUID NOT NULL,
-  kind authz.grantee_kind NOT NULL CHECK (kind <> 'user'),
+  kind authz.grantee_kind NOT NULL CHECK (kind <> 'user'::authz.grantee_kind),
   PRIMARY KEY (namespace_id, id),
   UNIQUE (namespace_id, id, kind),
-  CHECK ((kind IN ('everyone', 'signed_in')) = (namespace_id = 'bc3cf2e2-768c-4af9-bf86-65f23378a212'))
+  CHECK ((kind IN ('everyone'::authz.grantee_kind, 'signed_in'::authz.grantee_kind)) = (namespace_id = 'bc3cf2e2-768c-4af9-bf86-65f23378a212'::uuid))
 );
 ALTER TABLE grantees ENABLE ROW LEVEL SECURITY;
 ALTER TABLE grantees FORCE ROW LEVEL SECURITY;

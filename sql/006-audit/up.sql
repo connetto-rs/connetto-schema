@@ -13,7 +13,7 @@ CREATE TABLE audit_events (
   old_row JSONB,
   new_row JSONB,
   CHECK ((installation_namespace_id IS NULL) = (installation_id IS NULL)),
-  CHECK ((operation = 'INSERT') = (old_row IS NULL) AND (operation = 'DELETE') = (new_row IS NULL))
+  CHECK ((operation = 'INSERT'::authz.audit_operation) = (old_row IS NULL) AND (operation = 'DELETE'::authz.audit_operation) = (new_row IS NULL))
 );
 CREATE INDEX ON audit_events (organization_namespace_id, organization_id, at);
 ALTER TABLE audit_events ENABLE ROW LEVEL SECURITY;
@@ -32,7 +32,7 @@ CREATE TABLE platform_audit_events (
   old_row JSONB,
   new_row JSONB,
   CHECK ((installation_namespace_id IS NULL) = (installation_id IS NULL)),
-  CHECK ((operation = 'INSERT') = (old_row IS NULL) AND (operation = 'DELETE') = (new_row IS NULL))
+  CHECK ((operation = 'INSERT'::authz.audit_operation) = (old_row IS NULL) AND (operation = 'DELETE'::authz.audit_operation) = (new_row IS NULL))
 );
 CREATE INDEX ON platform_audit_events (at);
 ALTER TABLE platform_audit_events ENABLE ROW LEVEL SECURITY;

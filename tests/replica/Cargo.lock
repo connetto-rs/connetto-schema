@@ -594,7 +594,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 [[package]]
 name = "pg2sqlite"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/pg2sqlite?branch=main#7f82e3f62c375a7e639c18c940e2d011eb25a895"
+source = "git+https://github.com/connetto-rs/pg2sqlite?branch=main#ff12cfc05089c3cd5242f9087c748001e06421b2"
 dependencies = [
  "diesel",
  "pg2sqlite-runtime",
@@ -611,7 +611,7 @@ dependencies = [
 [[package]]
 name = "pg2sqlite-runtime"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/pg2sqlite?branch=main#7f82e3f62c375a7e639c18c940e2d011eb25a895"
+source = "git+https://github.com/connetto-rs/pg2sqlite?branch=main#ff12cfc05089c3cd5242f9087c748001e06421b2"
 dependencies = [
  "diesel",
  "diesel-dynamic-schema",

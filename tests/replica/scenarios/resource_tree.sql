@@ -34,7 +34,7 @@ INSERT INTO memberships (organization_id, user_id, state, invitation_id, organiz
 INSERT INTO resources (id, kind, organization_id, organization_namespace_id) VALUES (X'40000000000070008000000000000099', 'folder', X'20000000000070008000000000000001', X'C0000000000070008000000000000001');
 
 -- A project cannot parent a resource.
---! client user=10000000-0000-7000-8000-000000000001 expect=23514
+--! client user=10000000-0000-7000-8000-000000000001 upload=23514
 UPDATE resource_moves SET parent_id = X'50000000000070008000000000000002' WHERE id = X'40000000000070008000000000000001';
 
 -- App cannot delete through the move view.

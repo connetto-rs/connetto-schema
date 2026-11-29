@@ -12,7 +12,7 @@ CREATE TABLE grants (
   FOREIGN KEY (organization_namespace_id, organization_id, resource_id, resource_archived)
     REFERENCES resources (organization_namespace_id, organization_id, id, archived) ON UPDATE CASCADE ON DELETE CASCADE,
   FOREIGN KEY (grantee_namespace_id, grantee_id, grantee_kind) REFERENCES grantees (namespace_id, id, kind) ON DELETE CASCADE,
-  CHECK (grantee_kind NOT IN ('everyone', 'signed_in', 'link') OR role < 'admin')
+  CHECK (grantee_kind NOT IN ('everyone'::authz.grantee_kind, 'signed_in'::authz.grantee_kind, 'link'::authz.grantee_kind) OR role < 'admin'::authz.role)
 );
 CREATE INDEX ON grants (grantee_namespace_id, grantee_id);
 ALTER TABLE grants ENABLE ROW LEVEL SECURITY;

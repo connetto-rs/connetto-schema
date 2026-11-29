@@ -945,7 +945,7 @@ pub mod audit_events_model {
                                 crate::audit_events::operation::NAME,
                                 crate::audit_events::old_row::NAME,
                             ],
-                            "(operation = 'INSERT') = (old_row IS NULL)",
+                            "(operation = 'INSERT'::authz.audit_operation) = (old_row IS NULL)",
                         ),
                     );
                 }
@@ -960,7 +960,7 @@ pub mod audit_events_model {
                                 crate::audit_events::operation::NAME,
                                 crate::audit_events::new_row::NAME,
                             ],
-                            "(operation = 'DELETE') = (new_row IS NULL)",
+                            "(operation = 'DELETE'::authz.audit_operation) = (new_row IS NULL)",
                         ),
                     );
                 }
@@ -1017,7 +1017,7 @@ pub mod grantees_model {
                     ::validation_errors::ValidationError::check_violated(
                         <crate::grantees::table as ::diesel_builders::TableExt>::TABLE_NAME,
                         &[crate::grantees::kind::NAME],
-                        "kind <> 'user'",
+                        "kind <> 'user'::authz.grantee_kind",
                     ),
                 );
             }
@@ -1054,7 +1054,7 @@ pub mod grantees_model {
                             crate::grantees::kind::NAME,
                             crate::grantees::namespace_id::NAME,
                         ],
-                        "(kind IN ('everyone', 'signed_in')) = (namespace_id = 'bc3cf2e2-768c-4af9-bf86-65f23378a212')",
+                        "(kind IN ('everyone'::authz.grantee_kind, 'signed_in'::authz.grantee_kind)) = (namespace_id = 'bc3cf2e2-768c-4af9-bf86-65f23378a212'::UUID)",
                     ),
                 );
             }
@@ -1157,7 +1157,7 @@ pub mod grants_model {
                     ::validation_errors::ValidationError::check_violated(
                         <crate::grants::table as ::diesel_builders::TableExt>::TABLE_NAME,
                         &[crate::grants::grantee_kind::NAME, crate::grants::role::NAME],
-                        "grantee_kind NOT IN ('everyone', 'signed_in', 'link') OR role < 'admin'",
+                        "grantee_kind NOT IN ('everyone'::authz.grantee_kind, 'signed_in'::authz.grantee_kind, 'link'::authz.grantee_kind) OR role < 'admin'::authz.role",
                     ),
                 );
             }
@@ -1515,7 +1515,7 @@ pub mod namespaces_model {
                             crate::namespaces::reserved::NAME,
                             crate::namespaces::id::NAME,
                         ],
-                        "reserved = (id = 'bc3cf2e2-768c-4af9-bf86-65f23378a212')",
+                        "reserved = (id = 'bc3cf2e2-768c-4af9-bf86-65f23378a212'::UUID)",
                     ),
                 );
             }
@@ -1710,7 +1710,7 @@ pub mod platform_audit_events_model {
                                 crate::platform_audit_events::operation::NAME,
                                 crate::platform_audit_events::old_row::NAME,
                             ],
-                            "(operation = 'INSERT') = (old_row IS NULL)",
+                            "(operation = 'INSERT'::authz.audit_operation) = (old_row IS NULL)",
                         ),
                     );
                 }
@@ -1725,7 +1725,7 @@ pub mod platform_audit_events_model {
                                 crate::platform_audit_events::operation::NAME,
                                 crate::platform_audit_events::new_row::NAME,
                             ],
-                            "(operation = 'DELETE') = (new_row IS NULL)",
+                            "(operation = 'DELETE'::authz.audit_operation) = (new_row IS NULL)",
                         ),
                     );
                 }
@@ -1904,7 +1904,7 @@ pub mod resources_model {
                             crate::resources::id::NAME,
                             crate::resources::organization_id::NAME,
                         ],
-                        "(kind = 'organization') = (id = organization_id)",
+                        "(kind = 'organization'::authz.resource_kind) = (id = organization_id)",
                     ),
                 );
             }
@@ -1927,7 +1927,7 @@ pub mod resources_model {
                             crate::resources::kind::NAME,
                             crate::resources::parent_id::NAME,
                         ],
-                        "(kind = 'organization') = (parent_id IS NULL)",
+                        "(kind = 'organization'::authz.resource_kind) = (parent_id IS NULL)",
                     ),
                 );
             }
@@ -1950,7 +1950,7 @@ pub mod resources_model {
                             crate::resources::kind::NAME,
                             crate::resources::created_by_id::NAME,
                         ],
-                        "(kind = 'ownable') = (created_by_id IS NOT NULL)",
+                        "(kind = 'ownable'::authz.resource_kind) = (created_by_id IS NOT NULL)",
                     ),
                 );
             }

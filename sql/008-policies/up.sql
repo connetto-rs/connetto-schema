@@ -10,18 +10,18 @@ CREATE POLICY namespaces_select ON namespaces FOR SELECT TO app
 GRANT SELECT ON grantees TO app;
 CREATE POLICY grantees_select ON grantees FOR SELECT TO app
   USING ((namespace_id, id) IN (SELECT * FROM authz.caller_grantees())
-    OR (kind = 'team' AND (namespace_id, id) IN (SELECT team.namespace_id, team.id FROM teams team))
-    OR (kind = 'organization'
+    OR (kind = 'team'::authz.grantee_kind AND (namespace_id, id) IN (SELECT team.namespace_id, team.id FROM teams team))
+    OR (kind = 'organization'::authz.grantee_kind
       AND (namespace_id, id) IN (SELECT organization.namespace_id, organization.id FROM organizations organization))
-    OR (kind = 'link' AND (namespace_id, id) IN (SELECT link.namespace_id, link.id FROM share_links link))
-    OR (kind = 'installation'
+    OR (kind = 'link'::authz.grantee_kind AND (namespace_id, id) IN (SELECT link.namespace_id, link.id FROM share_links link))
+    OR (kind = 'installation'::authz.grantee_kind
       AND (namespace_id, id) IN (SELECT installation.namespace_id, installation.id FROM app_installations installation)));
 
 GRANT SELECT ON users TO app;
 GRANT SELECT, INSERT (id) ON users TO identity_writer;
 CREATE POLICY users_select ON users FOR SELECT TO app
   USING ((id = (SELECT authz.caller_id()))
-    OR id IN (SELECT authz.co_member_users()));
+    OR id IN (SELECT * FROM authz.co_member_users()));
 CREATE POLICY users_identity_select ON users FOR SELECT TO identity_writer
   USING (id = (SELECT authz.caller_id()));
 -- The identity service provisions only the subject it authenticated for the session.
@@ -55,11 +55,11 @@ CREATE POLICY memberships_select ON memberships FOR SELECT TO app
 CREATE POLICY memberships_insert ON memberships FOR INSERT TO app
   WITH CHECK (((organization_namespace_id, organization_id) IN (SELECT * FROM authz.founded_organizations())
       AND user_id = (SELECT authz.caller_id())
-      AND state = 'active' AND invitation_id IS NULL
+      AND state = 'active'::authz.membership_state AND invitation_id IS NULL
       AND (SELECT authz.acting_installation_id()) IS NULL)
     OR ((organization_namespace_id, organization_id, invitation_id) IN (SELECT * FROM authz.pending_invitations())
       AND user_id = (SELECT authz.caller_id())
-      AND state = 'active'
+      AND state = 'active'::authz.membership_state
       AND ((SELECT authz.acting_installation_id()) IS NULL
         OR (organization_namespace_id, organization_id, 'organization'::authz.resource_kind)
           IN (SELECT * FROM authz.capped_kinds('writer')))));
@@ -69,7 +69,7 @@ CREATE POLICY memberships_update ON memberships FOR UPDATE TO app
 CREATE POLICY memberships_delete ON memberships FOR DELETE TO app
   USING ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('admin'))
     OR (user_id = (SELECT authz.caller_id())
-      AND state = 'active'
+      AND state = 'active'::authz.membership_state
       AND ((SELECT authz.acting_installation_id()) IS NULL
         OR (organization_namespace_id, organization_id, 'organization'::authz.resource_kind)
           IN (SELECT * FROM authz.capped_kinds('writer')))));
@@ -126,9 +126,9 @@ GRANT SELECT, INSERT (id, kind, organization_namespace_id, organization_id, pare
   UPDATE (archived_at, writers_can_share), DELETE
   ON resources TO app;
 CREATE POLICY resources_select ON resources FOR SELECT TO app
-  USING ((kind = 'ownable'
+  USING ((kind = 'ownable'::authz.resource_kind
       AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.organization_resources_with('ownable')))
-    OR (kind IN ('organization', 'folder', 'project')
+    OR (kind IN ('organization'::authz.resource_kind, 'folder'::authz.resource_kind, 'project'::authz.resource_kind)
       AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('reader'))
       AND ((SELECT authz.acting_installation_id()) IS NULL
         OR (organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.capped_kinds('reader'))))
@@ -136,40 +136,40 @@ CREATE POLICY resources_select ON resources FOR SELECT TO app
     OR ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.founded_organizations())
       AND (SELECT authz.acting_installation_id()) IS NULL));
 CREATE POLICY resources_insert ON resources FOR INSERT TO app
-  WITH CHECK ((kind IN ('folder', 'project')
+  WITH CHECK ((kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind)
       AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_reaching('admin'))
-      AND parent_id = ANY (ARRAY(SELECT authz.resources_with('admin')))
+      AND parent_id = ANY (ARRAY(SELECT authz.resources_with('admin'::authz.role)))
       AND ((SELECT authz.acting_installation_id()) IS NULL
         OR (organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.capped_kinds('admin'))))
-    OR (kind = 'ownable'
+    OR (kind = 'ownable'::authz.resource_kind
       AND archived_at IS NULL AND writers_can_share = FALSE
       AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_reaching('writer'))
-      AND parent_id = ANY (ARRAY(SELECT authz.resources_with('writer')))
+      AND parent_id = ANY (ARRAY(SELECT authz.resources_with('writer'::authz.role)))
             AND created_by_id = (SELECT authz.caller_id())
       AND ((SELECT authz.acting_installation_id()) IS NULL
         OR (organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.capped_kinds('writer'))))
-    OR (kind = 'organization'
+    OR (kind = 'organization'::authz.resource_kind
       AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.founded_organizations())
       AND (SELECT authz.acting_installation_id()) IS NULL));
 CREATE POLICY resources_update ON resources FOR UPDATE TO app
-  USING (id = ANY (ARRAY(SELECT authz.resources_with('admin'))))
-  WITH CHECK (id = ANY (ARRAY(SELECT authz.resources_with('admin'))));
+  USING (id = ANY (ARRAY(SELECT authz.resources_with('admin'::authz.role))))
+  WITH CHECK (id = ANY (ARRAY(SELECT authz.resources_with('admin'::authz.role))));
 CREATE POLICY resources_delete ON resources FOR DELETE TO app
-  USING ((kind IN ('organization', 'ownable') AND id = ANY (ARRAY(SELECT authz.resources_with('admin'))))
-    OR (kind IN ('folder', 'project') AND id = ANY (ARRAY(SELECT authz.resources_with('admin')))
+  USING ((kind IN ('organization'::authz.resource_kind, 'ownable'::authz.resource_kind) AND id = ANY (ARRAY(SELECT authz.resources_with('admin'::authz.role))))
+    OR (kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind) AND id = ANY (ARRAY(SELECT authz.resources_with('admin'::authz.role)))
       AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('admin'))));
 
 CREATE VIEW resource_moves WITH (check_option = cascaded, security_barrier = true) AS
 SELECT id, kind, parent_id, parent_kind
 FROM resources
-WHERE id = ANY (ARRAY(SELECT authz.resources_with('reader')))
+WHERE id = ANY (ARRAY(SELECT authz.resources_with('reader'::authz.role)))
   AND NOT archived AND NOT parent_archived
   AND (
-    (kind IN ('folder', 'project')
-      AND parent_id = ANY (ARRAY(SELECT authz.resources_with('admin'))))
-    OR (kind = 'ownable'
-      AND id = ANY (ARRAY(SELECT authz.resources_with('admin')))
-      AND parent_id = ANY (ARRAY(SELECT authz.resources_with('writer'))))
+    (kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind)
+      AND parent_id = ANY (ARRAY(SELECT authz.resources_with('admin'::authz.role))))
+    OR (kind = 'ownable'::authz.resource_kind
+      AND id = ANY (ARRAY(SELECT authz.resources_with('admin'::authz.role)))
+      AND parent_id = ANY (ARRAY(SELECT authz.resources_with('writer'::authz.role))))
   );
 ALTER VIEW resource_moves OWNER TO authz_writer;
 GRANT UPDATE (parent_id) ON resources TO authz_writer;
@@ -188,12 +188,12 @@ CREATE POLICY grants_select ON grants FOR SELECT TO app
           IN (SELECT * FROM authz.capped_kinds('reader')))));
 CREATE POLICY grants_insert ON grants FOR INSERT TO app
   WITH CHECK ((grantee_namespace_id, grantee_id) IN (SELECT grantee.namespace_id, grantee.id FROM grantees grantee)
-    AND (resource_id, role) IN (SELECT share.resource_id, share.role FROM authz.sharable_grants() share));
+    AND (resource_id, role) IN (SELECT * FROM authz.sharable_grants()));
 CREATE POLICY grants_update ON grants FOR UPDATE TO app
-  USING ((resource_id, role) IN (SELECT share.resource_id, share.role FROM authz.sharable_grants() share))
-  WITH CHECK ((resource_id, role) IN (SELECT share.resource_id, share.role FROM authz.sharable_grants() share));
+  USING ((resource_id, role) IN (SELECT * FROM authz.sharable_grants()))
+  WITH CHECK ((resource_id, role) IN (SELECT * FROM authz.sharable_grants()));
 CREATE POLICY grants_delete ON grants FOR DELETE TO app
-  USING ((resource_id, role) IN (SELECT share.resource_id, share.role FROM authz.sharable_grants() share));
+  USING ((resource_id, role) IN (SELECT * FROM authz.sharable_grants()));
 
 GRANT SELECT,
   INSERT (resource_id, organization_namespace_id, organization_id, user_id, role,
@@ -210,14 +210,14 @@ CREATE POLICY user_grants_select ON user_grants FOR SELECT TO app
 CREATE POLICY user_grants_insert ON user_grants FOR INSERT TO app
   WITH CHECK (user_id IN (SELECT person.id FROM users person)
     AND user_id IS DISTINCT FROM (SELECT authz.caller_id())
-    AND (resource_id, role) IN (SELECT share.resource_id, share.role FROM authz.sharable_grants() share));
+    AND (resource_id, role) IN (SELECT * FROM authz.sharable_grants()));
 CREATE POLICY user_grants_update ON user_grants FOR UPDATE TO app
   USING (user_id IS DISTINCT FROM (SELECT authz.caller_id())
-    AND (resource_id, role) IN (SELECT share.resource_id, share.role FROM authz.sharable_grants() share))
+    AND (resource_id, role) IN (SELECT * FROM authz.sharable_grants()))
   WITH CHECK (user_id IS DISTINCT FROM (SELECT authz.caller_id())
-    AND (resource_id, role) IN (SELECT share.resource_id, share.role FROM authz.sharable_grants() share));
+    AND (resource_id, role) IN (SELECT * FROM authz.sharable_grants()));
 CREATE POLICY user_grants_delete ON user_grants FOR DELETE TO app
-  USING ((resource_id, role) IN (SELECT share.resource_id, share.role FROM authz.sharable_grants() share));
+  USING ((resource_id, role) IN (SELECT * FROM authz.sharable_grants()));
 
 GRANT SELECT, INSERT, UPDATE (revoked_at, expires_at), DELETE ON share_links TO app;
 CREATE POLICY share_links_select ON share_links FOR SELECT TO app

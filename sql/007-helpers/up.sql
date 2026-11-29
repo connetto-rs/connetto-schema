@@ -97,7 +97,7 @@ $$;
 CREATE FUNCTION authz.member_organizations() RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT membership.organization_namespace_id, membership.organization_id FROM public.memberships membership
-  WHERE membership.user_id = (SELECT authz.caller_id()) AND membership.state = 'active'
+  WHERE membership.user_id = (SELECT authz.caller_id()) AND membership.state = 'active'::authz.membership_state
     AND ((SELECT authz.acting_installation_id()) IS NULL
       OR (membership.organization_namespace_id, membership.organization_id, 'organization'::authz.resource_kind)
         IN (SELECT * FROM authz.capped_kinds('reader')))
@@ -110,13 +110,13 @@ LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_te
   WITH RECURSIVE reached (namespace_id, id) AS (
     SELECT grantee.namespace_id, grantee.id FROM public.grantees grantee
     WHERE grantee.namespace_id = (SELECT authz.acting_installation_namespace_id())
-      AND grantee.id = (SELECT authz.acting_installation_id()) AND grantee.kind = 'installation'
+      AND grantee.id = (SELECT authz.acting_installation_id()) AND grantee.kind = 'installation'::authz.grantee_kind
       AND (SELECT authz.caller_id()) IS NULL
     UNION
-    SELECT grantee.namespace_id, grantee.id FROM public.grantees grantee WHERE grantee.kind = 'everyone'
+    SELECT grantee.namespace_id, grantee.id FROM public.grantees grantee WHERE grantee.kind = 'everyone'::authz.grantee_kind
     UNION
     SELECT grantee.namespace_id, grantee.id FROM public.grantees grantee
-    WHERE grantee.kind = 'signed_in'
+    WHERE grantee.kind = 'signed_in'::authz.grantee_kind
       AND ((SELECT authz.caller_id()) IS NOT NULL OR (SELECT authz.acting_installation_id()) IS NOT NULL)
     UNION
     SELECT organization.namespace_id, organization.id FROM authz.member_organizations() organization
@@ -145,7 +145,7 @@ CREATE FUNCTION authz.granted_resources(min_role authz.role, audiences BOOLEAN) 
 LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
   SELECT permission.resource_id FROM public.grants permission
   WHERE (permission.grantee_namespace_id, permission.grantee_id) IN (SELECT * FROM authz.caller_grantees())
-    AND (audiences OR permission.grantee_kind NOT IN ('everyone', 'signed_in', 'link'))
+    AND (audiences OR permission.grantee_kind NOT IN ('everyone'::authz.grantee_kind, 'signed_in'::authz.grantee_kind, 'link'::authz.grantee_kind))
     AND permission.role >= min_role AND (permission.expires_at IS NULL OR permission.expires_at > now())
     AND NOT ((permission.organization_namespace_id, permission.organization_id)
       IN (SELECT * FROM authz.blocking_organizations()))
@@ -166,7 +166,7 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog
       WHERE membership.organization_namespace_id = permission.organization_namespace_id
         AND membership.organization_id = permission.organization_id
         AND membership.user_id = permission.user_id
-        AND membership.state = 'deactivated'
+        AND membership.state = 'deactivated'::authz.membership_state
     )
 $$;
 
@@ -176,7 +176,7 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog
     SELECT granted.id FROM authz.granted_resources(min_role, audiences) granted (id)
     UNION
     SELECT child.id FROM reached JOIN public.resources child ON child.parent_id = reached.id
-    WHERE child.kind IN ('folder', 'project')
+    WHERE child.kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind)
   )
   SELECT id FROM reached
 $$;
@@ -186,13 +186,13 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_tem
   SELECT reached.id FROM authz.containers_with(min_role, audiences) reached (id)
   UNION
   SELECT child.id FROM public.resources child
-  WHERE child.parent_id IN (SELECT authz.containers_with(min_role, audiences))
+  WHERE child.parent_id IN (SELECT * FROM authz.containers_with(min_role, audiences))
 $$;
 
 CREATE FUNCTION authz.resources_with(min_role authz.role) RETURNS SETOF UUID
 LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT resource.id FROM public.resources resource
-  WHERE resource.id IN (SELECT authz.reached_with(min_role, true))
+  WHERE resource.id IN (SELECT * FROM authz.reached_with(min_role, true))
     AND ((SELECT authz.acting_installation_id()) IS NULL
       OR (resource.organization_namespace_id, resource.organization_id, resource.kind)
         IN (SELECT * FROM authz.capped_kinds(min_role)))
@@ -204,11 +204,11 @@ CREATE FUNCTION authz.residual_read_containers() RETURNS SETOF UUID
 LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
   WITH RECURSIVE containers (id) AS (
     SELECT resource.id FROM public.resources resource
-    WHERE resource.id IN (SELECT authz.granted_resources('reader', true))
-      AND resource.kind IN ('folder', 'project', 'ownable')
+    WHERE resource.id IN (SELECT * FROM authz.granted_resources('reader'::authz.role, true))
+      AND resource.kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind, 'ownable'::authz.resource_kind)
     UNION
     SELECT child.id FROM containers JOIN public.resources child ON child.parent_id = containers.id
-    WHERE child.kind IN ('folder', 'project')
+    WHERE child.kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind)
   )
   SELECT id FROM containers
 $$;
@@ -218,13 +218,13 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT reached.id FROM authz.residual_read_containers() reached (id)
   UNION
   SELECT child.id FROM public.resources child
-  WHERE child.parent_id IN (SELECT authz.residual_read_containers())
+  WHERE child.parent_id IN (SELECT * FROM authz.residual_read_containers())
 $$;
 
 CREATE FUNCTION authz.residual_read_resources() RETURNS SETOF UUID
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT resource.id FROM public.resources resource
-  WHERE resource.id IN (SELECT authz.residual_read_reached())
+  WHERE resource.id IN (SELECT * FROM authz.residual_read_reached())
     AND ((SELECT authz.acting_installation_id()) IS NULL
       OR (resource.organization_namespace_id, resource.organization_id, resource.kind)
         IN (SELECT * FROM authz.capped_kinds('reader')))
@@ -236,8 +236,8 @@ CREATE FUNCTION authz.organization_resources_with(resource_kind authz.resource_k
 RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT resource.organization_namespace_id, resource.organization_id FROM public.resources resource
-  WHERE resource.kind = 'organization'
-    AND resource.id IN (SELECT authz.granted_resources('reader', true))
+  WHERE resource.kind = 'organization'::authz.resource_kind
+    AND resource.id IN (SELECT * FROM authz.granted_resources('reader'::authz.role, true))
     AND ((SELECT authz.acting_installation_id()) IS NULL
       OR (resource.organization_namespace_id, resource.organization_id, resource_kind)
         IN (SELECT * FROM authz.capped_kinds('reader')))
@@ -252,8 +252,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   UNION
   SELECT resource.id, allowed.role FROM public.resources resource
   CROSS JOIN (VALUES ('reader'::authz.role), ('writer'::authz.role)) allowed(role)
-  WHERE resource.writers_can_share AND resource.id IN (SELECT authz.resources_with('writer'))
-    AND resource.id IN (SELECT authz.reached_with('writer', false))
+  WHERE resource.writers_can_share AND resource.id IN (SELECT * FROM authz.resources_with('writer'::authz.role))
+    AND resource.id IN (SELECT * FROM authz.reached_with('writer'::authz.role, false))
     AND NOT ((resource.organization_namespace_id, resource.organization_id)
       IN (SELECT * FROM authz.blocking_organizations()))
 $$;
@@ -267,7 +267,7 @@ CREATE FUNCTION authz.co_member_users() RETURNS SETOF UUID
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT membership.user_id FROM public.memberships membership
   WHERE (membership.organization_namespace_id, membership.organization_id) IN (SELECT * FROM authz.member_organizations())
-    AND membership.state = 'active'
+    AND membership.state = 'active'::authz.membership_state
     AND NOT ((membership.organization_namespace_id, membership.organization_id)
       IN (SELECT * FROM authz.blocking_organizations()))
 $$;
@@ -280,7 +280,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
       AND membership.organization_id = member.organization_id
       AND membership.user_id = member.user_id
   WHERE member.user_id = (SELECT authz.caller_id())
-    AND member.team_role = 'admin' AND membership.state = 'active'
+    AND member.team_role = 'admin'::authz.team_role AND membership.state = 'active'::authz.membership_state
     AND ((SELECT authz.acting_installation_id()) IS NULL
       OR (membership.organization_namespace_id, membership.organization_id, 'organization'::authz.resource_kind)
         IN (SELECT * FROM authz.capped_kinds('admin')))
@@ -297,7 +297,7 @@ $$;
 CREATE FUNCTION authz.organizations_reaching(min_role authz.role) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT resource.organization_namespace_id, resource.organization_id FROM public.resources resource
-  WHERE resource.id IN (SELECT authz.resources_with(min_role))
+  WHERE resource.id IN (SELECT * FROM authz.resources_with(min_role))
     AND NOT ((resource.organization_namespace_id, resource.organization_id)
       IN (SELECT * FROM authz.blocking_organizations()))
 $$;
@@ -305,7 +305,7 @@ $$;
 CREATE FUNCTION authz.organizations_with(min_role authz.role) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT resource.organization_namespace_id, resource.organization_id FROM public.resources resource
-  WHERE resource.kind = 'organization' AND resource.id IN (SELECT authz.granted_resources(min_role, true))
+  WHERE resource.kind = 'organization'::authz.resource_kind AND resource.id IN (SELECT * FROM authz.granted_resources(min_role, true))
     AND ((SELECT authz.acting_installation_id()) IS NULL
       OR (resource.organization_namespace_id, resource.organization_id, resource.kind)
         IN (SELECT * FROM authz.capped_kinds(min_role)))

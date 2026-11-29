@@ -318,7 +318,7 @@ BEGIN
     UNION
     SELECT resource.id, descendants.depth + 1 FROM public.resources resource
     JOIN descendants ON resource.parent_id = descendants.id
-    WHERE resource.kind IN ('folder', 'project') AND descendants.depth <= authz.max_tree_depth()
+    WHERE resource.kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind) AND descendants.depth <= authz.max_tree_depth()
   )
   SELECT max(descendants.depth) INTO descendant_depth FROM descendants;
   IF coalesce(ancestor_depth, 0) + descendant_depth > authz.max_tree_depth() THEN
@@ -355,8 +355,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
         AND membership.user_id = permission.user_id
     WHERE permission.resource_id = target_organization
       AND permission.organization_namespace_id = target_namespace AND permission.organization_id = target_organization
-      AND permission.role = 'admin' AND permission.expires_at IS NULL
-      AND membership.state = 'active'
+      AND permission.role = 'admin'::authz.role AND permission.expires_at IS NULL
+      AND membership.state = 'active'::authz.membership_state
   )
 $$;
 
@@ -450,7 +450,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
   INSERT INTO public.user_grants
     (organization_namespace_id, organization_id, resource_id, user_id, role)
-    SELECT organization.namespace_id, organization.id, organization.id, NEW.user_id, 'admin'
+    SELECT organization.namespace_id, organization.id, organization.id, NEW.user_id, 'admin'::authz.role
     FROM public.organizations organization
     WHERE organization.namespace_id = NEW.organization_namespace_id AND organization.id = NEW.organization_id
       AND organization.created_by_id = NEW.user_id

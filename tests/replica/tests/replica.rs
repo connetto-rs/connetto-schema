@@ -4,7 +4,7 @@ use std::{fmt::Write, path::Path};
 
 use connetto_schema_lint::{
     IRREVERSIBLE_COLUMNS, RAISED_GROUPS, TENANT_ROOT, TENANT_TABLES,
-    sqlippy::prelude::{Constrainer, DefaultConstrainer, Deployment, Level, ParserDB},
+    sqlippy::prelude::{Constrainer, DefaultConstrainer, Deployment, Level, ParserDB, TargetName},
 };
 use connetto_schema_replica::{
     Principal, Replica, SERVER_DERIVED_TABLES, Scenario, TRANSLATION, setting_function,
@@ -161,6 +161,10 @@ fn sqlippy_reports_nothing() {
     constrainer.set_deployment(replica_deployment());
     for group in RAISED_GROUPS {
         constrainer.set_group_level(group, Level::Warn);
+    }
+    // The replica holds only the rows the acting role reads, so pg2sqlite leaves the reference check of each foreign key to the server
+    for table in ["grants_rls", "resources_rls"] {
+        constrainer.allow_table("polymorphic_reference", TargetName::new(table, false));
     }
     let findings: Vec<String> = constrainer
         .diagnostics(&database)

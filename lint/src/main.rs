@@ -9,7 +9,7 @@ use connetto_schema_lint::{
     rls2fga::parser::sql_parser::parse_schema,
     sqlippy::prelude::{Constrainer, ParserDB},
     sqlparser::dialect::PostgreSqlDialect,
-    translation::{self, divergences, registry, translator},
+    translation::{self, grade, registry, translator},
 };
 use connetto_schema_source::{bootstrap, slices};
 
@@ -24,22 +24,24 @@ fn main() -> ExitCode {
         println!("{finding}");
     }
     let translated = parse_schema(&schema).expect("schema parses for rls2fga");
-    let divergences = divergences(
+    let grading = grade(
         &translator(translation::deployment(), registry(&translated)),
         &translated,
     )
     .expect("rls2fga plans the model");
-    for note in &divergences {
+    for note in grading.notes() {
         println!("rls2fga [{}] {}: {note}", note.severity(), note.subject());
     }
-    if findings.is_empty() && divergences.is_empty() {
+    if findings.is_empty() && grading.is_empty() {
         println!("SQLippy reports nothing and rls2fga translates every clause at A");
         ExitCode::SUCCESS
     } else {
         println!(
-            "{} SQLippy findings, {} rls2fga divergences",
+            "{} SQLippy findings, {} sub-A votes, {} sub-A table summaries, {} rls2fga divergences",
             findings.len(),
-            divergences.len()
+            grading.sub_a_votes.len(),
+            grading.sub_a_table_summaries.len(),
+            grading.divergences.len()
         );
         ExitCode::FAILURE
     }

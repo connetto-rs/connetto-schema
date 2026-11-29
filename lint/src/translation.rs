@@ -61,8 +61,8 @@ pub fn registry(database: &ParserDB) -> FunctionRegistry {
 }
 
 /// A translator for `deployment`, the settings of [`requests`](crate::requests)
-/// for connetto-schema, and `registry` that treats any clause below
-/// confidence A as diverging from the database.
+/// for connetto-schema, and `registry` that leaves out every clause graded
+/// below confidence A.
 #[must_use]
 pub fn translator(deployment: Deployment, registry: FunctionRegistry) -> Translator {
     TranslatorBuilder::new(deployment)
@@ -71,18 +71,58 @@ pub fn translator(deployment: Deployment, registry: FunctionRegistry) -> Transla
         .build()
 }
 
-/// The notes on which the model `translator` builds for `database` diverges
-/// from `PostgreSQL`, empty when it answers as the database does.
+/// What `translator` reports about the model it builds for a database, each
+/// list empty when every clause translates at confidence A and the model
+/// answers as `PostgreSQL` does.
+#[derive(Debug, Default)]
+pub struct Grading {
+    /// Policy clauses graded below confidence A, which the model leaves out.
+    pub sub_a_votes: Vec<TranslationNote>,
+    /// Tables whose every permissive policy covering some commands holds only
+    /// sub-A votes, so the model denies those commands.
+    pub sub_a_table_summaries: Vec<TranslationNote>,
+    /// Notes on which the model answers other than `PostgreSQL` does for a
+    /// reason other than a sub-A vote.
+    pub divergences: Vec<TranslationNote>,
+}
+
+impl Grading {
+    /// Whether every list is empty.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.sub_a_votes.is_empty()
+            && self.sub_a_table_summaries.is_empty()
+            && self.divergences.is_empty()
+    }
+
+    /// Every note, sub-A votes first, then sub-A table summaries, then
+    /// divergences.
+    pub fn notes(&self) -> impl Iterator<Item = &TranslationNote> {
+        self.sub_a_votes
+            .iter()
+            .chain(&self.sub_a_table_summaries)
+            .chain(&self.divergences)
+    }
+}
+
+/// The [`Grading`] of the model `translator` builds for `database`.
 ///
 /// # Errors
 ///
 /// Returns the error `rls2fga` raises when it cannot plan the model at all.
-pub fn divergences(
-    translator: &Translator,
-    database: &ParserDB,
-) -> Result<Vec<TranslationNote>, PlanningError> {
-    Ok(match translator.translate(database)?.outputs() {
-        Ok(_) => Vec::new(),
-        Err(divergent) => divergent.notes().to_vec(),
-    })
+pub fn grade(translator: &Translator, database: &ParserDB) -> Result<Grading, PlanningError> {
+    let mut grading = Grading::default();
+    if let Err(reported) = translator.translate(database)?.outputs() {
+        for note in reported.notes() {
+            let list = match note {
+                TranslationNote::ClauseBelowThreshold { .. } => &mut grading.sub_a_votes,
+                TranslationNote::CoveringPoliciesBelowThreshold { .. } => {
+                    &mut grading.sub_a_table_summaries
+                }
+                _ => &mut grading.divergences,
+            };
+            list.push(note.clone());
+        }
+    }
+    Ok(grading)
 }

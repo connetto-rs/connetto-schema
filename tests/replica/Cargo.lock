@@ -106,6 +106,7 @@ version = "0.0.0"
 dependencies = [
  "connetto-schema-source",
  "rls2fga",
+ "sql-traits",
  "sqlippy",
  "sqlparser",
 ]
@@ -119,6 +120,7 @@ dependencies = [
  "diesel",
  "libsqlite3-sys",
  "pg2sqlite",
+ "pg2sqlite-runtime",
  "pq-sys",
  "serde_json",
  "sql-traits",
@@ -242,7 +244,7 @@ dependencies = [
 [[package]]
 name = "diesel-dynamic-schema"
 version = "0.3.0"
-source = "git+https://github.com/diesel-rs/diesel?branch=upstream%2Fsqlite-table-valued-functions-dynamic#e598203dd02a6cc96b1d7521014fda9e588b532d"
+source = "git+https://github.com/diesel-rs/diesel?branch=upstream%2Fsqlite-table-valued-functions-dynamic#7f4e056b3714eae01ae52d306ffd5435086fcb7a"
 dependencies = [
  "diesel",
 ]
@@ -250,7 +252,7 @@ dependencies = [
 [[package]]
 name = "diesel_attribute_parser"
 version = "0.1.0"
-source = "git+https://github.com/diesel-rs/diesel?branch=upstream%2Fsqlite-table-valued-functions-dynamic#e598203dd02a6cc96b1d7521014fda9e588b532d"
+source = "git+https://github.com/diesel-rs/diesel?branch=upstream%2Fsqlite-table-valued-functions-dynamic#7f4e056b3714eae01ae52d306ffd5435086fcb7a"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -260,7 +262,7 @@ dependencies = [
 [[package]]
 name = "diesel_derives"
 version = "2.4.0"
-source = "git+https://github.com/diesel-rs/diesel?branch=upstream%2Fsqlite-table-valued-functions-dynamic#e598203dd02a6cc96b1d7521014fda9e588b532d"
+source = "git+https://github.com/diesel-rs/diesel?branch=upstream%2Fsqlite-table-valued-functions-dynamic#7f4e056b3714eae01ae52d306ffd5435086fcb7a"
 dependencies = [
  "diesel_attribute_parser",
  "diesel_table_macro_syntax",
@@ -273,7 +275,7 @@ dependencies = [
 [[package]]
 name = "diesel_table_macro_syntax"
 version = "0.4.0"
-source = "git+https://github.com/diesel-rs/diesel?branch=upstream%2Fsqlite-table-valued-functions-dynamic#e598203dd02a6cc96b1d7521014fda9e588b532d"
+source = "git+https://github.com/diesel-rs/diesel?branch=upstream%2Fsqlite-table-valued-functions-dynamic#7f4e056b3714eae01ae52d306ffd5435086fcb7a"
 dependencies = [
  "syn 3.0.10",
 ]
@@ -297,7 +299,7 @@ checksum = "117240f60069e65410b3ae1bb213295bd828f707b5bec6596a1afc8793ce0cbc"
 [[package]]
 name = "dsl_auto_type"
 version = "0.3.0"
-source = "git+https://github.com/diesel-rs/diesel?branch=upstream%2Fsqlite-table-valued-functions-dynamic#e598203dd02a6cc96b1d7521014fda9e588b532d"
+source = "git+https://github.com/diesel-rs/diesel?branch=upstream%2Fsqlite-table-valued-functions-dynamic#7f4e056b3714eae01ae52d306ffd5435086fcb7a"
 dependencies = [
  "darling",
  "either",
@@ -592,7 +594,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 [[package]]
 name = "pg2sqlite"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/pg2sqlite?branch=main#8b0fe80116424497708d5f7fab57b4bfa261b9fa"
+source = "git+https://github.com/connetto-rs/pg2sqlite?branch=main#6af08f59fba0166eec03f64208e88cac759114ac"
 dependencies = [
  "diesel",
  "pg2sqlite-runtime",
@@ -609,7 +611,7 @@ dependencies = [
 [[package]]
 name = "pg2sqlite-runtime"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/pg2sqlite?branch=main#8b0fe80116424497708d5f7fab57b4bfa261b9fa"
+source = "git+https://github.com/connetto-rs/pg2sqlite?branch=main#6af08f59fba0166eec03f64208e88cac759114ac"
 dependencies = [
  "diesel",
  "diesel-dynamic-schema",
@@ -797,7 +799,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 [[package]]
 name = "rls2fga"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/rls2fga?branch=main#31d935e623d936529a534cfe1a0018b2b822c752"
+source = "git+https://github.com/connetto-rs/rls2fga?branch=main#e9c944259fd63f3839a032d1b4637ab252bd1c90"
 dependencies = [
  "rls2fga-types",
  "serde",
@@ -811,7 +813,7 @@ dependencies = [
 [[package]]
 name = "rls2fga-types"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/rls2fga?branch=main#31d935e623d936529a534cfe1a0018b2b822c752"
+source = "git+https://github.com/connetto-rs/rls2fga?branch=main#e9c944259fd63f3839a032d1b4637ab252bd1c90"
 dependencies = [
  "serde",
  "sql-values",
@@ -930,7 +932,7 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 [[package]]
 name = "sql-traits"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/sql-traits?branch=main#85502c717afc0f186da360e7630ac910307fb7f9"
+source = "git+https://github.com/connetto-rs/sql-traits?branch=main#02c8ea8d59a252f100823be954a8b93a361a45fd"
 dependencies = [
  "geometric-traits",
  "once_cell",
@@ -951,8 +953,8 @@ dependencies = [
 
 [[package]]
 name = "sql-values"
-version = "0.6.0"
-source = "git+https://github.com/connetto-rs/sql-values?branch=main#bee0f26da9575f1f0ab38550e3188cb25590058e"
+version = "0.7.0"
+source = "git+https://github.com/connetto-rs/sql-values?branch=main#bae94959a18b93a01e8deea3a78737a625730d0a"
 dependencies = [
  "jiff",
  "thiserror",
@@ -961,7 +963,7 @@ dependencies = [
 [[package]]
 name = "sqlippy"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/SQLippy?branch=main#b85feec46c4a7ddb695dcfd2158b35adcc43c55f"
+source = "git+https://github.com/connetto-rs/SQLippy?branch=main#780b894be0f46168e340789d45b479be90b3973b"
 dependencies = [
  "heck",
  "inflection-rs",
@@ -986,7 +988,7 @@ dependencies = [
 [[package]]
 name = "sqlparser"
 version = "0.64.0"
-source = "git+https://github.com/apache/datafusion-sqlparser-rs?branch=main#323a60ea7bcd2e593cfea2f68fc851bf873f687e"
+source = "git+https://github.com/apache/datafusion-sqlparser-rs?branch=main#3ac3cc33ffe6b211f03e6f0cad9897c5259e6ac2"
 dependencies = [
  "log",
  "recursive",
@@ -997,7 +999,7 @@ dependencies = [
 [[package]]
 name = "sqlparser-canonicalize"
 version = "0.2.1"
-source = "git+https://github.com/connetto-rs/sqlparser-canonicalize?branch=main#07e59506f43915ac188a99ce0afa677f14ed82f4"
+source = "git+https://github.com/connetto-rs/sqlparser-canonicalize?branch=main#6799024087db72107551bb19f864522670df6eff"
 dependencies = [
  "recursive",
  "seahash",
@@ -1008,7 +1010,7 @@ dependencies = [
 [[package]]
 name = "sqlparser-expr-eval"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/sqlparser-expr-eval?branch=main#0747feeca17d09d257e708d14a667213350a5f88"
+source = "git+https://github.com/connetto-rs/sqlparser-expr-eval?branch=main#e9aa5d64fceba20162fb0592e189cdd58b3a68b3"
 dependencies = [
  "quine-mc_cluskey",
  "rpds",
@@ -1019,7 +1021,7 @@ dependencies = [
 [[package]]
 name = "sqlparser-plpgsql"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/sqlparser-plpgsql?branch=main#f5debf1c49fe774f3bbfa1b51dc0951c8e24b43a"
+source = "git+https://github.com/connetto-rs/sqlparser-plpgsql?branch=main#6b1c998713848831ba2c85909d202601bc89dbe8"
 dependencies = [
  "sqlparser",
  "sqlstate",
@@ -1029,7 +1031,7 @@ dependencies = [
 [[package]]
 name = "sqlparser-plpgsql-dataflow"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/sqlparser-plpgsql-dataflow?branch=main#d9353560282a17191b70bf650cbffbddf984c0c3"
+source = "git+https://github.com/connetto-rs/sqlparser-plpgsql-dataflow?branch=main#9d6abeb1b401312110337c66f5b144a4241ff2db"
 dependencies = [
  "sqlparser",
  "sqlparser-expr-eval",
@@ -1041,7 +1043,7 @@ dependencies = [
 [[package]]
 name = "sqlparser_derive"
 version = "0.7.0"
-source = "git+https://github.com/apache/datafusion-sqlparser-rs?branch=main#323a60ea7bcd2e593cfea2f68fc851bf873f687e"
+source = "git+https://github.com/apache/datafusion-sqlparser-rs?branch=main#3ac3cc33ffe6b211f03e6f0cad9897c5259e6ac2"
 dependencies = [
  "proc-macro2",
  "quote",

@@ -3,6 +3,7 @@
 
 use std::{collections::BTreeSet, sync::LazyLock};
 
+use connetto_schema_lint::ACTING_ROLE;
 use connetto_schema_source::root;
 use diesel::{
     Connection, PgConnection, RunQueryDsl,
@@ -12,7 +13,7 @@ use diesel::{
 };
 
 use crate::{
-    ACTING_ROLE, ColumnKind, HarnessError, Principal, TRANSLATION, TableShape, Verdict, ViewRows,
+    ColumnKind, HarnessError, Principal, TRANSLATION, TableShape, Verdict, ViewRows,
     error::Context,
     model::{Line, cells, quote},
 };

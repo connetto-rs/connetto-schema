@@ -13,6 +13,7 @@ use diesel::{
     sql_types::{Binary, Bool, Integer, Nullable, Text},
 };
 use pg2sqlite::prelude::postgres_error;
+use pg2sqlite_runtime::statement_refusals::Authorizer;
 
 use crate::{
     ColumnKind, HarnessError, Principal, TRANSLATION, TableShape, Verdict, ViewRows,
@@ -25,6 +26,10 @@ use crate::{
 diesel::define_sql_function! {
     /// Answers `app.user_id`.
     fn app_user_id() -> Nullable<Text>;
+}
+diesel::define_sql_function! {
+    /// Answers `app.installation_namespace_id`.
+    fn app_installation_namespace_id() -> Nullable<Text>;
 }
 diesel::define_sql_function! {
     /// Answers `app.installation_id`.
@@ -60,6 +65,8 @@ pub struct Replica {
     connection: SqliteConnection,
     principal: Principal,
     exempt: Arc<AtomicBool>,
+    /// Refuses a client statement writing what the acting role may not.
+    authorizer: Authorizer,
 }
 
 impl Replica {
@@ -112,10 +119,14 @@ impl Replica {
                 .context(|| format!("initializing a replica with {text}"))?;
         }
         exempt.store(false, Ordering::Relaxed);
+        let authorizer = Authorizer::load(&mut connection)
+            .context(|| "reading the recorded statement refusals".into())?;
+        authorizer.install(&mut connection);
         Ok(Self {
             connection,
             principal: principal.clone(),
             exempt,
+            authorizer,
         })
     }
 
@@ -146,21 +157,23 @@ impl Replica {
             .chain(before_commit)
             .chain(std::iter::once("COMMIT".to_owned()))
             .try_for_each(|statement| self.connection.batch_execute(&statement));
-        match outcome {
-            Ok(()) => Ok(Verdict::Accepted),
-            Err(DieselError::DatabaseError(kind, information)) => {
-                let message = information.message().to_owned();
-                self.rollback()?;
-                Ok(Verdict::Refused {
-                    sqlstate: sqlstate(kind, &message),
-                    message,
-                })
-            }
-            Err(source) => Err(HarnessError::Database {
+        let error = match outcome {
+            Ok(()) => return Ok(Verdict::Accepted),
+            Err(error) => error,
+        };
+        let DieselError::DatabaseError(kind, information) = &error else {
+            return Err(HarnessError::Database {
                 context: "running a client write on the replica".into(),
-                source,
-            }),
-        }
+                source: error,
+            });
+        };
+        let message = self
+            .authorizer
+            .refusal(&error)
+            .unwrap_or_else(|| information.message().to_owned());
+        let sqlstate = sqlstate(*kind, &message);
+        self.rollback()?;
+        Ok(Verdict::Refused { sqlstate, message })
     }
 
     /// Rolls back the transaction a failed write left, which SQLite may
@@ -245,7 +258,10 @@ impl Replica {
         delivered: &[(&TableShape, String)],
     ) -> Result<Option<String>, HarnessError> {
         self.exempt.store(true, Ordering::Relaxed);
+        // Delivered rows are the server's writes, past the client's privileges.
+        self.connection.remove_authorizer();
         let outcome = self.replace(delivered);
+        self.authorizer.install(&mut self.connection);
         self.exempt.store(false, Ordering::Relaxed);
         match outcome {
             Ok(()) => Ok(None),
@@ -340,6 +356,10 @@ fn register_settings(
     let value = |setting: &str| Some(principal.value(setting).to_owned());
     let user = value("app.user_id");
     app_user_id_utils::register_nondeterministic_impl(connection, move || user.clone())?;
+    let installation_namespace = value("app.installation_namespace_id");
+    app_installation_namespace_id_utils::register_nondeterministic_impl(connection, move || {
+        installation_namespace.clone()
+    })?;
     let installation = value("app.installation_id");
     app_installation_id_utils::register_nondeterministic_impl(connection, move || {
         installation.clone()

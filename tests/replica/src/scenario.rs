@@ -7,8 +7,8 @@
 //!   `tests/fixture.sql` helpers.
 //! - `--! client user=<uuid> expect=ok` opens SQLite statements one
 //!   principal's client runs in one transaction. Besides `user` a header may
-//!   name `installation`, `original`, `links` and `email`, the other
-//!   [`crate::SETTINGS`]. `expect` is `ok` or the SQLSTATE both engines
+//!   name `installation_namespace`, `installation`, `original`, `links` and
+//!   `email`, the other [`crate::SETTINGS`]. `expect` is `ok` or the SQLSTATE both engines
 //!   refuse with. `upload=<SQLSTATE>` in its place is a write the replica
 //!   accepts and the server refuses at upload, after which the client reverts
 //!   to the server's rows. `diverges=grants,memberships` names tables whose

@@ -5,11 +5,11 @@
 use std::process::ExitCode;
 
 use connetto_schema_lint::{
-    constrainer, deployment,
+    constrainer, deployment, requests,
     rls2fga::parser::sql_parser::parse_schema,
     sqlippy::prelude::{Constrainer, ParserDB},
     sqlparser::dialect::PostgreSqlDialect,
-    translation::{self, divergences, registry, translator},
+    translation::{divergences, registry, translator},
 };
 use connetto_schema_source::{bootstrap, slices};
 
@@ -24,11 +24,8 @@ fn main() -> ExitCode {
         println!("{finding}");
     }
     let translated = parse_schema(&schema).expect("schema parses for rls2fga");
-    let divergences = divergences(
-        &translator(translation::deployment(), registry(&translated)),
-        &translated,
-    )
-    .expect("rls2fga plans the model");
+    let divergences = divergences(&translator(requests(), registry(&translated)), &translated)
+        .expect("rls2fga plans the model");
     for note in &divergences {
         println!("rls2fga [{}] {}: {note}", note.severity(), note.subject());
     }

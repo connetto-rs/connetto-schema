@@ -506,7 +506,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 [[package]]
 name = "rls2fga"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/rls2fga?branch=main#28df1589aa78b272cd605f2ebccdbb8637ad789c"
+source = "git+https://github.com/connetto-rs/rls2fga?branch=main#2fc1efab8082385bc3a48bf797456f8644266c26"
 dependencies = [
  "rls2fga-types",
  "serde",
@@ -520,7 +520,7 @@ dependencies = [
 [[package]]
 name = "rls2fga-types"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/rls2fga?branch=main#28df1589aa78b272cd605f2ebccdbb8637ad789c"
+source = "git+https://github.com/connetto-rs/rls2fga?branch=main#2fc1efab8082385bc3a48bf797456f8644266c26"
 dependencies = [
  "serde",
  "sql-values",
@@ -664,7 +664,7 @@ dependencies = [
 [[package]]
 name = "sqlparser"
 version = "0.64.0"
-source = "git+https://github.com/apache/datafusion-sqlparser-rs?branch=main#3ac3cc33ffe6b211f03e6f0cad9897c5259e6ac2"
+source = "git+https://github.com/apache/datafusion-sqlparser-rs?branch=main#0b9b1212c903945252c3147af7958da54a5c173d"
 dependencies = [
  "log",
  "recursive",
@@ -719,7 +719,7 @@ dependencies = [
 [[package]]
 name = "sqlparser_derive"
 version = "0.7.0"
-source = "git+https://github.com/apache/datafusion-sqlparser-rs?branch=main#3ac3cc33ffe6b211f03e6f0cad9897c5259e6ac2"
+source = "git+https://github.com/apache/datafusion-sqlparser-rs?branch=main#0b9b1212c903945252c3147af7958da54a5c173d"
 dependencies = [
  "proc-macro2",
  "quote",

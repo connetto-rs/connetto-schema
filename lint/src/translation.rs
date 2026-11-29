@@ -6,13 +6,10 @@
 
 use rls2fga::{
     classifier::function_registry::FunctionRegistry,
-    parser::sql_parser::{
-        DatabaseLike, Deployment, FunctionLike, ParserDB, SessionSetting, SetPacking, SettingValue,
-    },
+    parser::sql_parser::{DatabaseLike, Deployment, FunctionLike, ParserDB},
     translator::{PlanningError, Translator, TranslatorBuilder},
     types::{ConfidenceLevel, TranslationNote},
 };
-use sqlparser::ast::DataType;
 
 /// Row columns whose literal checks and comparisons decide access, each with
 /// its table.
@@ -41,45 +38,6 @@ pub const ATTRIBUTE_COLUMNS: &[(&str, &str)] = &[
     ("share_links", "revoked_at"),
 ];
 
-/// The roles requests run as and the session settings the policies read.
-///
-/// # Panics
-///
-/// Panics if `rls2fga` refuses one of the settings declared below.
-#[must_use]
-pub fn deployment() -> Deployment {
-    let settings = [
-        SessionSetting::value("app.user_id", SettingValue::Caller(DataType::Uuid))
-            .expect("caller setting")
-            .may_be_unset(),
-        SessionSetting::value(
-            "app.installation_namespace_id",
-            SettingValue::Scalar(DataType::Uuid),
-        )
-        .expect("installation namespace setting")
-        .may_be_unset(),
-        SessionSetting::value("app.installation_id", SettingValue::Scalar(DataType::Uuid))
-            .expect("installation setting")
-            .may_be_unset(),
-        SessionSetting::value(
-            "app.link_ids",
-            SettingValue::Set {
-                element: DataType::JSONB,
-                packing: SetPacking::JsonArray,
-            },
-        )
-        .expect("link setting")
-        .may_be_unset(),
-        SessionSetting::value("app.verified_email", SettingValue::Scalar(DataType::Text))
-            .expect("email setting")
-            .may_be_unset(),
-    ];
-    Deployment::new("app", ["app"], settings)
-        .expect("deployment")
-        .with_settings_set_together(["app.installation_namespace_id", "app.installation_id"])
-        .expect("both installation settings are declared")
-}
-
 /// A registry confirming [`ATTRIBUTE_COLUMNS`] and declaring every
 /// set-returning helper of the `authz` schema in `database` but
 /// `authz.caller_namespace()`, which the translator expands into its lookups.
@@ -102,8 +60,9 @@ pub fn registry(database: &ParserDB) -> FunctionRegistry {
     registry
 }
 
-/// A translator for `deployment` and `registry` that treats any clause
-/// below confidence A as diverging from the database.
+/// A translator for `deployment`, the settings of [`requests`](crate::requests)
+/// for connetto-schema, and `registry` that treats any clause below
+/// confidence A as diverging from the database.
 #[must_use]
 pub fn translator(deployment: Deployment, registry: FunctionRegistry) -> Translator {
     TranslatorBuilder::new(deployment)

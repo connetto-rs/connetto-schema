@@ -506,7 +506,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 [[package]]
 name = "rls2fga"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/rls2fga?branch=main#2fc1efab8082385bc3a48bf797456f8644266c26"
+source = "git+https://github.com/connetto-rs/rls2fga?branch=main#7cb11fc56e830cd3bef06c7ed28532947dee9759"
 dependencies = [
  "rls2fga-types",
  "serde",
@@ -520,7 +520,7 @@ dependencies = [
 [[package]]
 name = "rls2fga-types"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/rls2fga?branch=main#2fc1efab8082385bc3a48bf797456f8644266c26"
+source = "git+https://github.com/connetto-rs/rls2fga?branch=main#7cb11fc56e830cd3bef06c7ed28532947dee9759"
 dependencies = [
  "serde",
  "sql-values",
@@ -618,7 +618,7 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 [[package]]
 name = "sql-traits"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/sql-traits?branch=main#de2af5185f8a1855cc60e361fafefef5f62be1ee"
+source = "git+https://github.com/connetto-rs/sql-traits?branch=main#40516198a1a8be966cb27cc0a323c4e0e16c0009"
 dependencies = [
  "geometric-traits",
  "once_cell",
@@ -664,7 +664,7 @@ dependencies = [
 [[package]]
 name = "sqlparser"
 version = "0.64.0"
-source = "git+https://github.com/apache/datafusion-sqlparser-rs?branch=main#0b9b1212c903945252c3147af7958da54a5c173d"
+source = "git+https://github.com/apache/datafusion-sqlparser-rs?branch=main#5dd8f8db733f3961fa9de1a83e35db8b3b65cb1f"
 dependencies = [
  "log",
  "recursive",
@@ -719,7 +719,7 @@ dependencies = [
 [[package]]
 name = "sqlparser_derive"
 version = "0.7.0"
-source = "git+https://github.com/apache/datafusion-sqlparser-rs?branch=main#0b9b1212c903945252c3147af7958da54a5c173d"
+source = "git+https://github.com/apache/datafusion-sqlparser-rs?branch=main#5dd8f8db733f3961fa9de1a83e35db8b3b65cb1f"
 dependencies = [
  "proc-macro2",
  "quote",

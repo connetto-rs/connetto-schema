@@ -8,6 +8,8 @@
 //! settings a request carries.
 
 pub use rls2fga;
+pub use sql_traits;
+use sql_traits::structs::{Deployment as Requests, RowField, SessionSetting, SettingValue};
 pub use sqlippy;
 use sqlippy::prelude::*;
 pub use sqlparser;

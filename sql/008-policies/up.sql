@@ -138,13 +138,13 @@ CREATE POLICY resources_select ON resources FOR SELECT TO app
 CREATE POLICY resources_insert ON resources FOR INSERT TO app
   WITH CHECK ((kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind)
       AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_reaching('admin'))
-      AND parent_id = ANY (ARRAY(SELECT authz.resources_with('admin'::authz.role)))
+      AND parent_id IN (SELECT * FROM authz.resources_with('admin'::authz.role))
       AND ((SELECT authz.acting_installation_id()) IS NULL
         OR (organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.capped_kinds('admin'))))
     OR (kind = 'ownable'::authz.resource_kind
       AND archived_at IS NULL AND writers_can_share = FALSE
       AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_reaching('writer'))
-      AND parent_id = ANY (ARRAY(SELECT authz.resources_with('writer'::authz.role)))
+      AND parent_id IN (SELECT * FROM authz.resources_with('writer'::authz.role))
             AND created_by_id = (SELECT authz.caller_id())
       AND ((SELECT authz.acting_installation_id()) IS NULL
         OR (organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.capped_kinds('writer'))))
@@ -153,7 +153,7 @@ CREATE POLICY resources_insert ON resources FOR INSERT TO app
       AND (SELECT authz.acting_installation_id()) IS NULL));
 CREATE POLICY resources_update ON resources FOR UPDATE TO app
   USING (id = ANY (ARRAY(SELECT authz.resources_with('admin'::authz.role))))
-  WITH CHECK (id = ANY (ARRAY(SELECT authz.resources_with('admin'::authz.role))));
+  WITH CHECK (id IN (SELECT * FROM authz.resources_with('admin'::authz.role)));
 CREATE POLICY resources_delete ON resources FOR DELETE TO app
   USING ((kind IN ('organization'::authz.resource_kind, 'ownable'::authz.resource_kind) AND id = ANY (ARRAY(SELECT authz.resources_with('admin'::authz.role))))
     OR (kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind) AND id = ANY (ARRAY(SELECT authz.resources_with('admin'::authz.role)))
@@ -166,10 +166,10 @@ WHERE id = ANY (ARRAY(SELECT authz.resources_with('reader'::authz.role)))
   AND NOT archived AND NOT parent_archived
   AND (
     (kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind)
-      AND parent_id = ANY (ARRAY(SELECT authz.resources_with('admin'::authz.role))))
+      AND parent_id IN (SELECT * FROM authz.resources_with('admin'::authz.role)))
     OR (kind = 'ownable'::authz.resource_kind
-      AND id = ANY (ARRAY(SELECT authz.resources_with('admin'::authz.role)))
-      AND parent_id = ANY (ARRAY(SELECT authz.resources_with('writer'::authz.role))))
+      AND id IN (SELECT * FROM authz.resources_with('admin'::authz.role))
+      AND parent_id IN (SELECT * FROM authz.resources_with('writer'::authz.role)))
   );
 ALTER VIEW resource_moves OWNER TO authz_writer;
 GRANT UPDATE (parent_id) ON resources TO authz_writer;
@@ -181,7 +181,7 @@ GRANT SELECT,
   UPDATE (role, expires_at), DELETE
   ON grants TO app;
 CREATE POLICY grants_select ON grants FOR SELECT TO app
-  USING (resource_id = ANY (ARRAY(SELECT authz.sharable_resources()))
+  USING (resource_id IN (SELECT * FROM authz.sharable_resources())
     OR ((grantee_namespace_id, grantee_id) IN (SELECT * FROM authz.caller_grantees())
       AND ((SELECT authz.acting_installation_id()) IS NULL
         OR (organization_namespace_id, organization_id, 'organization'::authz.resource_kind)
@@ -201,7 +201,7 @@ GRANT SELECT,
   UPDATE (role, expires_at), DELETE
   ON user_grants TO app;
 CREATE POLICY user_grants_select ON user_grants FOR SELECT TO app
-  USING (resource_id = ANY (ARRAY(SELECT authz.sharable_resources()))
+  USING (resource_id IN (SELECT * FROM authz.sharable_resources())
     OR (user_id = (SELECT authz.caller_id())
       AND ((SELECT authz.acting_installation_id()) IS NULL
         OR (organization_namespace_id, organization_id, 'organization'::authz.resource_kind)

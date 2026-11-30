@@ -799,7 +799,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 [[package]]
 name = "rls2fga"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/rls2fga?branch=main#ef70fd4553d52e63f74fc4ef9210dafbeaa5396f"
+source = "git+https://github.com/connetto-rs/rls2fga?branch=main#3cfd8338f10f56f72620beb190cc44706cce0759"
 dependencies = [
  "rls2fga-types",
  "serde",
@@ -807,13 +807,14 @@ dependencies = [
  "sql-traits",
  "sql-values",
  "sqlparser",
+ "sqlparser-canonicalize",
  "thiserror",
 ]
 
 [[package]]
 name = "rls2fga-types"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/rls2fga?branch=main#ef70fd4553d52e63f74fc4ef9210dafbeaa5396f"
+source = "git+https://github.com/connetto-rs/rls2fga?branch=main#3cfd8338f10f56f72620beb190cc44706cce0759"
 dependencies = [
  "serde",
  "sql-values",
@@ -932,7 +933,7 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 [[package]]
 name = "sql-traits"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/sql-traits?branch=main#97963fc43924ec51ceb24815db5f4fd85181199f"
+source = "git+https://github.com/connetto-rs/sql-traits?branch=main#ac63e071671a6ed1c53e6d5cc47c4e0ca6677de5"
 dependencies = [
  "geometric-traits",
  "once_cell",
@@ -963,7 +964,7 @@ dependencies = [
 [[package]]
 name = "sqlippy"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/SQLippy?branch=main#56816ce618678fc7100de7c9ee59ebdb42664809"
+source = "git+https://github.com/connetto-rs/SQLippy?branch=main#f369bd397f54b89cac528ca35c42f5491a0bc253"
 dependencies = [
  "heck",
  "inflection-rs",
@@ -988,7 +989,7 @@ dependencies = [
 [[package]]
 name = "sqlparser"
 version = "0.64.0"
-source = "git+https://github.com/apache/datafusion-sqlparser-rs?branch=main#97fb235a1c8d5214bab1da418c138fc4baadcd61"
+source = "git+https://github.com/apache/datafusion-sqlparser-rs?branch=main#a081397a164445d8ab99872012648b339999eaab"
 dependencies = [
  "log",
  "recursive",
@@ -1043,7 +1044,7 @@ dependencies = [
 [[package]]
 name = "sqlparser_derive"
 version = "0.7.0"
-source = "git+https://github.com/apache/datafusion-sqlparser-rs?branch=main#97fb235a1c8d5214bab1da418c138fc4baadcd61"
+source = "git+https://github.com/apache/datafusion-sqlparser-rs?branch=main#a081397a164445d8ab99872012648b339999eaab"
 dependencies = [
  "proc-macro2",
  "quote",

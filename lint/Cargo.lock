@@ -506,7 +506,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 [[package]]
 name = "rls2fga"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/rls2fga?branch=main#ef70fd4553d52e63f74fc4ef9210dafbeaa5396f"
+source = "git+https://github.com/connetto-rs/rls2fga?branch=main#3cfd8338f10f56f72620beb190cc44706cce0759"
 dependencies = [
  "rls2fga-types",
  "serde",
@@ -514,13 +514,14 @@ dependencies = [
  "sql-traits",
  "sql-values",
  "sqlparser",
+ "sqlparser-canonicalize",
  "thiserror",
 ]
 
 [[package]]
 name = "rls2fga-types"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/rls2fga?branch=main#ef70fd4553d52e63f74fc4ef9210dafbeaa5396f"
+source = "git+https://github.com/connetto-rs/rls2fga?branch=main#3cfd8338f10f56f72620beb190cc44706cce0759"
 dependencies = [
  "serde",
  "sql-values",
@@ -649,7 +650,7 @@ dependencies = [
 [[package]]
 name = "sqlippy"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/SQLippy?branch=main#c0399d1cfd83846e7f61149c530b778909f693ad"
+source = "git+https://github.com/connetto-rs/SQLippy?branch=main#f369bd397f54b89cac528ca35c42f5491a0bc253"
 dependencies = [
  "heck",
  "inflection-rs",

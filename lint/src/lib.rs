@@ -224,7 +224,7 @@ fn allow(constrainer: &mut DefaultConstrainer<ParserDB>) {
     constrainer.allow_foreign_key(
         "tenant_local_reference",
         table("app_installations"),
-        "app_installations_app_id_fkey",
+        "app_installations_app_namespace_id_app_id_fkey",
     );
     constrainer.allow_foreign_key(
         "tenant_local_reference",
@@ -276,19 +276,13 @@ fn allow(constrainer: &mut DefaultConstrainer<ParserDB>) {
     constrainer.allow_index(
         "unscoped_unique_constraint_on_row_level_security_table",
         table("invitations"),
-        "invitations_organization_namespace_id_organization_id_id_key",
+        "invitations_organization_namespace_id_organization_id_names_key",
     );
     // Only the caller's own unaccepted invitation passes memberships_insert, so the policy refuses before the key is checked
     constrainer.allow_index(
         "unscoped_unique_constraint_on_row_level_security_table",
         table("memberships"),
-        "memberships_invitation_id_key",
-    );
-    // A link token hash names one link across all organizations, and guessing one is guessing a 256-bit secret
-    constrainer.allow_index(
-        "unscoped_unique_constraint_on_row_level_security_table",
-        table("share_links"),
-        "share_links_token_hash_key",
+        "memberships_invitation_namespace_id_invitation_id_key",
     );
     // No role writes owned_namespace_id, which every user takes from gen_random_uuid()
     constrainer.allow_index(

@@ -71,8 +71,8 @@ impl Table {
                 "COPY public.organizations (namespace_id, id, created_by_id) FROM STDIN"
             }
             Self::Resources => {
-                "COPY public.resources (id, kind, organization_namespace_id, organization_id, parent_id, \
-                 created_by_id, archived_at, writers_can_share) FROM STDIN"
+                "COPY public.resources (namespace_id, id, kind, organization_namespace_id, organization_id, \
+                 parent_namespace_id, parent_id, created_by_id, archived_at, writers_can_share) FROM STDIN"
             }
             Self::Memberships => {
                 "COPY public.memberships (organization_namespace_id, organization_id, user_id, state) FROM STDIN"
@@ -86,10 +86,10 @@ impl Table {
                  organization_id, user_id, team_role) FROM STDIN"
             }
             Self::Apps => {
-                "COPY public.apps (id, organization_namespace_id, organization_id, name) FROM STDIN"
+                "COPY public.apps (namespace_id, id, organization_namespace_id, organization_id, name) FROM STDIN"
             }
             Self::AppInstallations => {
-                "COPY public.app_installations (namespace_id, id, app_id, organization_namespace_id, \
+                "COPY public.app_installations (namespace_id, id, app_namespace_id, app_id, organization_namespace_id, \
                  organization_id, owned_namespace_id) FROM STDIN"
             }
             Self::InstallationPermissions => {
@@ -98,15 +98,15 @@ impl Table {
             }
             Self::ShareLinks => {
                 "COPY public.share_links (namespace_id, id, organization_namespace_id, organization_id, \
-                 token_hash, expires_at, revoked_at, created_by_id) FROM STDIN"
+                 expires_at, revoked_at, created_by_id) FROM STDIN"
             }
             Self::Grants => {
-                "COPY public.grants (resource_id, organization_namespace_id, organization_id, \
+                "COPY public.grants (resource_namespace_id, resource_id, organization_namespace_id, organization_id, \
                  grantee_namespace_id, grantee_id, grantee_kind, role, expires_at) FROM STDIN"
             }
             Self::UserGrants => {
-                "COPY public.user_grants (resource_id, organization_namespace_id, organization_id, user_id, \
-                 role, expires_at) FROM STDIN"
+                "COPY public.user_grants (resource_namespace_id, resource_id, organization_namespace_id, \
+                 organization_id, user_id, role, expires_at) FROM STDIN"
             }
             Self::UserBlocks => {
                 "COPY public.user_blocks (organization_namespace_id, organization_id, user_id, expires_at) \
@@ -117,8 +117,8 @@ impl Table {
                  installation_namespace_id, installation_id, expires_at) FROM STDIN"
             }
             Self::Invitations => {
-                "COPY public.invitations (id, organization_namespace_id, organization_id, email, expires_at, \
-                 invited_by_id) FROM STDIN"
+                "COPY public.invitations (namespace_id, id, organization_namespace_id, organization_id, \
+                 email, expires_at, invited_by_id) FROM STDIN"
             }
             Self::AuditEvents => {
                 "COPY public.audit_events (at, organization_namespace_id, organization_id, actor_id, \

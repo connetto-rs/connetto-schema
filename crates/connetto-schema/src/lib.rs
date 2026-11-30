@@ -671,10 +671,14 @@ pub mod app_installations_model {
     ///`owned_namespace_id` is the namespace the installation creates in when it acts alone.
     #[table_model(ancestors(connetto_schema::grantees))]
     #[table_model(error = ::validation_errors::ValidationError)]
-    #[diesel(belongs_to(connetto_schema::App, foreign_key = app_id))]
     #[diesel(belongs_to(connetto_schema::Namespace, foreign_key = owned_namespace_id))]
     #[diesel(primary_key(namespace_id, id))]
-    #[table_model(foreign_key((app_id), (::connetto_schema::apps::id)))]
+    #[table_model(
+        foreign_key(
+            (app_namespace_id, app_id),
+            (::connetto_schema::apps::namespace_id, ::connetto_schema::apps::id)
+        )
+    )]
     #[table_model(
         foreign_key(
             (organization_namespace_id, organization_id),
@@ -706,6 +710,9 @@ pub mod app_installations_model {
             sql_type = ::connetto_schema::authz_grantee_kind::sql_types::GranteeKind
         )]
         kind: ::connetto_schema::authz_grantee_kind::GranteeKind,
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        app_namespace_id: ::rosetta_uuid::Uuid,
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         app_id: ::rosetta_uuid::Uuid,
@@ -767,6 +774,7 @@ pub mod apps_model {
         ::diesel_builders::prelude::TableModel
     )]
     #[table_model(error = ::validation_errors::ValidationError)]
+    #[diesel(primary_key(namespace_id, id))]
     #[table_model(
         foreign_key(
             (organization_namespace_id, organization_id),
@@ -778,6 +786,9 @@ pub mod apps_model {
     )]
     #[diesel(table_name = apps)]
     pub struct App {
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        namespace_id: ::rosetta_uuid::Uuid,
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         id: ::rosetta_uuid::Uuid,
@@ -1079,13 +1090,22 @@ pub mod grants_model {
     )]
     #[table_model(error = ::validation_errors::ValidationError)]
     #[table_model(record_error = ::validation_errors::ValidationError)]
-    #[diesel(primary_key(resource_id, grantee_namespace_id, grantee_id))]
+    #[diesel(
+        primary_key(resource_namespace_id, resource_id, grantee_namespace_id, grantee_id)
+    )]
     #[table_model(
         foreign_key(
-            (organization_namespace_id, organization_id, resource_id, resource_archived),
+            (
+                organization_namespace_id,
+                organization_id,
+                resource_namespace_id,
+                resource_id,
+                resource_archived
+            ),
             (
                 ::connetto_schema::resources::organization_namespace_id,
                 ::connetto_schema::resources::organization_id,
+                ::connetto_schema::resources::namespace_id,
                 ::connetto_schema::resources::id,
                 ::connetto_schema::resources::archived
             )
@@ -1103,6 +1123,9 @@ pub mod grants_model {
     )]
     #[diesel(table_name = grants)]
     pub struct Grant {
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        resource_namespace_id: ::rosetta_uuid::Uuid,
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         resource_id: ::rosetta_uuid::Uuid,
@@ -1298,6 +1321,7 @@ pub mod invitations_model {
         ::diesel_builders::prelude::TableModel
     )]
     #[table_model(error = ::validation_errors::ValidationError)]
+    #[diesel(primary_key(namespace_id, id))]
     #[table_model(
         foreign_key(
             (organization_namespace_id, organization_id),
@@ -1311,6 +1335,9 @@ pub mod invitations_model {
     #[table_model(foreign_key((accepted_by_id), (::connetto_schema::users::id)))]
     #[diesel(table_name = invitations)]
     pub struct Invitation {
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        namespace_id: ::rosetta_uuid::Uuid,
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         id: ::rosetta_uuid::Uuid,
@@ -1333,7 +1360,7 @@ pub mod invitations_model {
     }
     ::diesel_builders::prelude::unique_index!(
         invitations::organization_namespace_id, invitations::organization_id,
-        invitations::id
+        invitations::namespace_id, invitations::id
     );
     impl ::diesel_builders::ValidateColumn<invitations::email>
     for <invitations::table as ::diesel_builders::TableExt>::NewValues {
@@ -1415,6 +1442,8 @@ pub mod memberships_model {
         ::diesel::Associations,
         ::diesel_builders::prelude::TableModel
     )]
+    #[table_model(error = ::validation_errors::ValidationError)]
+    #[table_model(record_error = ::validation_errors::ValidationError)]
     #[diesel(belongs_to(connetto_schema::User, foreign_key = user_id))]
     #[diesel(primary_key(organization_namespace_id, organization_id, user_id))]
     #[table_model(
@@ -1429,30 +1458,74 @@ pub mod memberships_model {
     #[table_model(foreign_key((user_id), (::connetto_schema::users::id)))]
     #[table_model(
         foreign_key(
-            (organization_namespace_id, organization_id, invitation_id),
+            (
+                organization_namespace_id,
+                organization_id,
+                invitation_namespace_id,
+                invitation_id
+            ),
             (
                 ::connetto_schema::invitations::organization_namespace_id,
                 ::connetto_schema::invitations::organization_id,
+                ::connetto_schema::invitations::namespace_id,
                 ::connetto_schema::invitations::id
             )
         )
     )]
     #[diesel(table_name = memberships)]
     pub struct Membership {
+        #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         organization_namespace_id: ::rosetta_uuid::Uuid,
+        #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         organization_id: ::rosetta_uuid::Uuid,
+        #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         user_id: ::rosetta_uuid::Uuid,
+        #[infallible]
         #[diesel(
             sql_type = ::connetto_schema::authz_membership_state::sql_types::MembershipState
         )]
         state: ::connetto_schema::authz_membership_state::MembershipState,
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        invitation_namespace_id: Option<::rosetta_uuid::Uuid>,
+        #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         invitation_id: Option<::rosetta_uuid::Uuid>,
     }
-    ::diesel_builders::prelude::unique_index!(memberships::invitation_id);
+    ::diesel_builders::prelude::unique_index!(
+        memberships::invitation_namespace_id, memberships::invitation_id
+    );
+    impl ::diesel_builders::ValidateRecord<memberships::table>
+    for <memberships::table as ::diesel_builders::TableExt>::NewValues {
+        #[inline]
+        fn validate_record(&self) -> Result<(), ::validation_errors::ValidationError> {
+            use diesel::Column;
+            if let (Some(invitation_namespace_id), Some(invitation_id)) = (
+                <Self as diesel_builders::MayGetColumn<
+                    memberships::invitation_namespace_id,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    memberships::invitation_id,
+                >>::may_get_column_ref(self),
+            ) && (*invitation_namespace_id).is_none() != (*invitation_id).is_none()
+            {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::memberships::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[
+                            crate::memberships::invitation_namespace_id::NAME,
+                            crate::memberships::invitation_id::NAME,
+                        ],
+                        "(invitation_namespace_id IS NULL) = (invitation_id IS NULL)",
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
     ::diesel::allow_tables_to_appear_in_same_query!(
         memberships, ::connetto_schema::invitations
     );
@@ -1782,6 +1855,7 @@ pub mod resources_model {
     #[table_model(error = ::validation_errors::ValidationError)]
     #[table_model(record_error = ::validation_errors::ValidationError)]
     #[diesel(belongs_to(connetto_schema::User, foreign_key = created_by_id))]
+    #[diesel(primary_key(namespace_id, id))]
     #[table_model(
         foreign_key(
             (organization_namespace_id, organization_id),
@@ -1797,6 +1871,7 @@ pub mod resources_model {
             (
                 organization_namespace_id,
                 organization_id,
+                parent_namespace_id,
                 parent_id,
                 parent_kind,
                 parent_archived
@@ -1804,6 +1879,7 @@ pub mod resources_model {
             (
                 resources::organization_namespace_id,
                 resources::organization_id,
+                resources::namespace_id,
                 resources::id,
                 resources::kind,
                 resources::archived
@@ -1812,6 +1888,9 @@ pub mod resources_model {
     )]
     #[diesel(table_name = resources)]
     pub struct Resource {
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        namespace_id: ::rosetta_uuid::Uuid,
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         id: ::rosetta_uuid::Uuid,
@@ -1826,6 +1905,9 @@ pub mod resources_model {
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         organization_id: ::rosetta_uuid::Uuid,
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        parent_namespace_id: Option<::rosetta_uuid::Uuid>,
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         parent_id: Option<::rosetta_uuid::Uuid>,
@@ -1850,43 +1932,100 @@ pub mod resources_model {
         #[infallible]
         writers_can_share: bool,
     }
-    ::diesel_builders::prelude::unique_index!(resources::id, resources::parent_id);
     ::diesel_builders::prelude::unique_index!(
-        resources::organization_namespace_id, resources::organization_id, resources::id,
-        resources::archived
+        resources::organization_namespace_id, resources::organization_id,
+        resources::namespace_id, resources::id, resources::archived
     );
     ::diesel_builders::prelude::unique_index!(
-        resources::organization_namespace_id, resources::organization_id, resources::id,
-        resources::kind, resources::archived
+        resources::organization_namespace_id, resources::organization_id,
+        resources::namespace_id, resources::id, resources::kind, resources::archived
     );
     impl ::diesel_builders::ValidateRecord<resources::table>
     for <resources::table as ::diesel_builders::TableExt>::NewValues {
         #[inline]
         fn validate_record(&self) -> Result<(), ::validation_errors::ValidationError> {
             use diesel::Column;
-            if let (Some(parent_id), Some(id)) = (
+            if let (Some(parent_namespace_id), Some(parent_id)) = (
+                <Self as diesel_builders::MayGetColumn<
+                    resources::parent_namespace_id,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    resources::parent_id,
+                >>::may_get_column_ref(self),
+            ) && (*parent_namespace_id).is_none() != (*parent_id).is_none()
+            {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::resources::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[
+                            crate::resources::parent_namespace_id::NAME,
+                            crate::resources::parent_id::NAME,
+                        ],
+                        "(parent_namespace_id IS NULL) = (parent_id IS NULL)",
+                    ),
+                );
+            }
+            if let (
+                Some(parent_namespace_id),
+                Some(parent_id),
+                Some(namespace_id),
+                Some(id),
+            ) = (
+                <Self as diesel_builders::MayGetColumn<
+                    resources::parent_namespace_id,
+                >>::may_get_column_ref(self),
                 <Self as diesel_builders::MayGetColumn<
                     resources::parent_id,
                 >>::may_get_column_ref(self),
                 <Self as diesel_builders::MayGetColumn<
+                    resources::namespace_id,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
                     resources::id,
                 >>::may_get_column_ref(self),
-            ) && parent_id.as_ref().is_some_and(|parent_id| parent_id == id)
+            )
+                && (match (
+                    (*parent_namespace_id)
+                        .zip(Some(*namespace_id))
+                        .map(|(left, right)| left != right),
+                    (*parent_id).zip(Some(*id)).map(|(left, right)| left != right),
+                ) {
+                    (Some(true), _) | (_, Some(true)) => Some(true),
+                    (Some(_), Some(_)) => Some(!true),
+                    _ => None,
+                }) == Some(false)
             {
                 return Err(
-                    ::validation_errors::ValidationError::equal(
+                    ::validation_errors::ValidationError::check_violated(
                         <crate::resources::table as ::diesel_builders::TableExt>::TABLE_NAME,
-                        crate::resources::parent_id::NAME,
-                        crate::resources::id::NAME,
+                        &[
+                            crate::resources::parent_namespace_id::NAME,
+                            crate::resources::namespace_id::NAME,
+                            crate::resources::parent_id::NAME,
+                            crate::resources::id::NAME,
+                        ],
+                        "(parent_namespace_id, parent_id) <> (namespace_id, id)",
                     ),
                 );
             }
-            if let (Some(kind), Some(id), Some(organization_id)) = (
+            if let (
+                Some(kind),
+                Some(namespace_id),
+                Some(id),
+                Some(organization_namespace_id),
+                Some(organization_id),
+            ) = (
                 <Self as diesel_builders::MayGetColumn<
                     resources::kind,
                 >>::may_get_column_ref(self),
                 <Self as diesel_builders::MayGetColumn<
+                    resources::namespace_id,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
                     resources::id,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    resources::organization_namespace_id,
                 >>::may_get_column_ref(self),
                 <Self as diesel_builders::MayGetColumn<
                     resources::organization_id,
@@ -1894,17 +2033,20 @@ pub mod resources_model {
             )
                 && (*kind
                     == ::connetto_schema::authz_resource_kind::ResourceKind::Organization)
-                    != (*id == *organization_id)
+                    != ((*namespace_id == *organization_namespace_id)
+                        && (*id == *organization_id))
             {
                 return Err(
                     ::validation_errors::ValidationError::check_violated(
                         <crate::resources::table as ::diesel_builders::TableExt>::TABLE_NAME,
                         &[
                             crate::resources::kind::NAME,
+                            crate::resources::namespace_id::NAME,
+                            crate::resources::organization_namespace_id::NAME,
                             crate::resources::id::NAME,
                             crate::resources::organization_id::NAME,
                         ],
-                        "(kind = 'organization'::authz.resource_kind) = (id = organization_id)",
+                        "(kind = 'organization'::authz.resource_kind) = ((namespace_id, id) = (organization_namespace_id, organization_id))",
                     ),
                 );
             }
@@ -1966,7 +2108,7 @@ pub mod resources_model {
 pub use resources_model::*;
 #[cfg(feature = "models")]
 pub mod share_links_model {
-    #[derive(Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
+    #[derive(Copy, Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
     #[derive(::serde::Serialize, ::serde::Deserialize)]
     #[derive(
         ::diesel::Queryable,
@@ -2014,7 +2156,6 @@ pub mod share_links_model {
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         organization_id: ::rosetta_uuid::Uuid,
-        token_hash: Vec<u8>,
         #[infallible]
         #[diesel(sql_type = ::rosetta_utc::diesel_impls::TimestampUTC)]
         expires_at: Option<::rosetta_utc::TimestampUTC>,
@@ -2024,25 +2165,6 @@ pub mod share_links_model {
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         created_by_id: ::rosetta_uuid::Uuid,
-    }
-    ::diesel_builders::prelude::unique_index!(share_links::token_hash);
-    impl ::diesel_builders::ValidateColumn<share_links::token_hash>
-    for <share_links::table as ::diesel_builders::TableExt>::NewValues {
-        type Error = ::validation_errors::ValidationError;
-        #[inline]
-        fn validate_column(token_hash: &Vec<u8>) -> Result<(), Self::Error> {
-            use diesel::Column;
-            if token_hash.len() != 32usize {
-                return Err(
-                    ::validation_errors::ValidationError::check_violated(
-                        <crate::share_links::table as ::diesel_builders::TableExt>::TABLE_NAME,
-                        &[crate::share_links::token_hash::NAME],
-                        "octet_length(token_hash) = 32",
-                    ),
-                );
-            }
-            Ok(())
-        }
     }
     impl ::diesel_builders::GetColumn<connetto_schema::grantees::namespace_id>
     for ShareLink {
@@ -2352,14 +2474,21 @@ pub mod user_grants_model {
         ::diesel_builders::prelude::TableModel
     )]
     #[diesel(belongs_to(connetto_schema::User, foreign_key = user_id))]
-    #[diesel(primary_key(resource_id, user_id))]
+    #[diesel(primary_key(resource_namespace_id, resource_id, user_id))]
     #[table_model(foreign_key((user_id), (::connetto_schema::users::id)))]
     #[table_model(
         foreign_key(
-            (organization_namespace_id, organization_id, resource_id, resource_archived),
+            (
+                organization_namespace_id,
+                organization_id,
+                resource_namespace_id,
+                resource_id,
+                resource_archived
+            ),
             (
                 ::connetto_schema::resources::organization_namespace_id,
                 ::connetto_schema::resources::organization_id,
+                ::connetto_schema::resources::namespace_id,
                 ::connetto_schema::resources::id,
                 ::connetto_schema::resources::archived
             )
@@ -2367,6 +2496,8 @@ pub mod user_grants_model {
     )]
     #[diesel(table_name = user_grants)]
     pub struct UserGrant {
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        resource_namespace_id: ::rosetta_uuid::Uuid,
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         resource_id: ::rosetta_uuid::Uuid,
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]

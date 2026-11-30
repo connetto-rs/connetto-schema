@@ -51,14 +51,17 @@ erDiagram
         grantee_kind kind "installation, team, organization, everyone, signed_in, link"
     }
     resources {
+        uuid namespace_id PK
         uuid id PK
         resource_kind kind "organization, folder, project, ownable"
         uuid organization_id FK
+        uuid parent_namespace_id FK
         uuid parent_id FK
         uuid created_by_id FK
         timestamptz archived_at
     }
     grants {
+        uuid resource_namespace_id PK, FK
         uuid resource_id PK, FK
         uuid grantee_namespace_id PK, FK
         uuid grantee_id PK, FK
@@ -66,6 +69,7 @@ erDiagram
         timestamptz expires_at
     }
     user_grants {
+        uuid resource_namespace_id PK, FK
         uuid resource_id PK, FK
         uuid user_id PK, FK
         role role "reader, writer, admin"
@@ -89,7 +93,7 @@ erDiagram
     }
 ```
 
-Users receive access through `user_grants` and every other principal is a grantee receiving it through `grants`, each giving one role on one resource. A grantee is keyed inside a namespace, and a client creates teams, organizations, links and installations in the namespace of the user or installation acting. Resources form a tree under their organization through `parent_id`, deleting a folder or project removes its subtree, and moves update `resource_moves.parent_id` while archive and sharing updates target `resources`. Triggers record changes in `audit_events` and `platform_audit_events`.
+Users receive access through `user_grants` and other principals through `grants`, each giving one role on one resource. Clients create resources, apps, invitations and grantees inside the acting user's or installation's namespace. Resources form a tree through `(parent_namespace_id, parent_id)`, moves update that pair through `resource_moves`, and deleting a folder or project removes its subtree.
 
 ## Layout
 

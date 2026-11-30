@@ -1,3 +1,3 @@
 -- persona: installation_user
 -- class: reach read
-SELECT id, kind FROM resources
+SELECT namespace_id, id, kind FROM resources

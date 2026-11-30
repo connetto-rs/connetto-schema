@@ -14,14 +14,16 @@ ALTER TABLE organizations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE organizations FORCE ROW LEVEL SECURITY;
 
 CREATE TABLE invitations (
-  id UUID PRIMARY KEY,
+  namespace_id UUID NOT NULL,
+  id UUID NOT NULL,
   organization_namespace_id UUID NOT NULL,
   organization_id UUID NOT NULL,
   email TEXT NOT NULL CHECK (email <> '' AND length(email) <= 320 AND email LIKE '%_@_%' AND email = lower(email)),
   expires_at TIMESTAMPTZ NOT NULL,
   invited_by_id UUID NOT NULL,
   accepted_by_id UUID,
-  UNIQUE (organization_namespace_id, organization_id, id),
+  PRIMARY KEY (namespace_id, id),
+  UNIQUE (organization_namespace_id, organization_id, namespace_id, id),
   FOREIGN KEY (organization_namespace_id, organization_id) REFERENCES organizations (namespace_id, id),
   FOREIGN KEY (invited_by_id) REFERENCES users (id),
   FOREIGN KEY (accepted_by_id) REFERENCES users (id)
@@ -37,12 +39,15 @@ CREATE TABLE memberships (
   organization_id UUID NOT NULL,
   user_id UUID NOT NULL,
   state authz.membership_state NOT NULL,
-  invitation_id UUID UNIQUE,
+  invitation_namespace_id UUID,
+  invitation_id UUID,
+  CHECK ((invitation_namespace_id IS NULL) = (invitation_id IS NULL)),
+  UNIQUE (invitation_namespace_id, invitation_id),
   PRIMARY KEY (organization_namespace_id, organization_id, user_id),
   FOREIGN KEY (organization_namespace_id, organization_id) REFERENCES organizations (namespace_id, id),
   FOREIGN KEY (user_id) REFERENCES users (id),
-  FOREIGN KEY (organization_namespace_id, organization_id, invitation_id)
-    REFERENCES invitations (organization_namespace_id, organization_id, id) ON DELETE RESTRICT
+  FOREIGN KEY (organization_namespace_id, organization_id, invitation_namespace_id, invitation_id)
+    REFERENCES invitations (organization_namespace_id, organization_id, namespace_id, id) ON DELETE RESTRICT
 );
 CREATE INDEX ON memberships (user_id);
 ALTER TABLE memberships ENABLE ROW LEVEL SECURITY;

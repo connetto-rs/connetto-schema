@@ -32,7 +32,7 @@ SELECT set_config('app.installation_id', '90000000-0000-7000-8000-000000000001',
 SELECT is_empty($query$SELECT 1 FROM authz.founded_organizations()$query$, 'an installation acting for a founder founds nothing');
 SELECT set_config('app.installation_id', '', false);
 SELECT set_config('app.installation_namespace_id', '', false);
-INSERT INTO resources (id, kind, organization_namespace_id, organization_id) VALUES ('20000000-0000-7000-8000-000000000007', 'organization', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000007');
+INSERT INTO resources (id, kind, organization_namespace_id, organization_id, namespace_id) VALUES ('20000000-0000-7000-8000-000000000007', 'organization', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000007', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'));
 INSERT INTO memberships (organization_namespace_id, organization_id, user_id, state) VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000007', '10000000-0000-7000-8000-000000000001', 'active');
 
 RESET ROLE;

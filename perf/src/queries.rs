@@ -4,7 +4,7 @@
 //! ```sql
 //! -- persona: broad_admin
 //! -- class: point read
-//! SELECT * FROM resources WHERE id = {ownable}
+//! SELECT * FROM resources WHERE namespace_id = {ownable_namespace} AND id = {ownable}
 //! ```
 
 use std::{
@@ -224,28 +224,36 @@ mod tests {
     fn placeholders_become_quoted_anchor_values_per_variant() {
         let query = Query::parse(
             "resource",
-            "-- persona: broad_admin\n-- class: point read\nSELECT * FROM resources\nWHERE id = {ownable};\n",
+            "-- persona: broad_admin\n-- class: point read\nSELECT * FROM resources\nWHERE namespace_id = {ownable_namespace} AND id = {ownable};\n",
         )
         .expect("a complete file");
         assert_eq!(query.class, Class::PointRead);
         assert_eq!(query.variants(), [Variant::Reachable, Variant::Unreachable]);
-        let anchors = [Anchor {
-            persona: "broad_admin".into(),
-            name: "ownable".into(),
-            reachable: "a".into(),
-            unreachable: "b'c".into(),
-        }];
+        let anchors = [
+            Anchor {
+                persona: "broad_admin".into(),
+                name: "ownable_namespace".into(),
+                reachable: "creator".into(),
+                unreachable: "other".into(),
+            },
+            Anchor {
+                persona: "broad_admin".into(),
+                name: "ownable".into(),
+                reachable: "a".into(),
+                unreachable: "b'c".into(),
+            },
+        ];
         assert_eq!(
             query
                 .statement(Variant::Reachable, &anchors)
                 .expect("anchor exists"),
-            "SELECT * FROM resources\nWHERE id = 'a'"
+            "SELECT * FROM resources\nWHERE namespace_id = 'creator' AND id = 'a'"
         );
         assert_eq!(
             query
                 .statement(Variant::Unreachable, &anchors)
                 .expect("anchor exists"),
-            "SELECT * FROM resources\nWHERE id = 'b''c'"
+            "SELECT * FROM resources\nWHERE namespace_id = 'other' AND id = 'b''c'"
         );
         assert!(query.statement(Variant::Reachable, &[]).is_err());
     }

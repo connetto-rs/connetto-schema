@@ -8,7 +8,7 @@ SELECT pg_temp.provision('10000000-0000-7000-8000-000000000001', '10000000-0000-
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000001');
 SET ROLE app;
 SELECT pg_temp.found_organization(pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001');
-INSERT INTO resources (id, kind, organization_namespace_id, organization_id, parent_id, parent_kind) VALUES ('40000000-0000-7000-8000-000000000001', 'folder', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', '20000000-0000-7000-8000-000000000001', 'organization');
+INSERT INTO resources (id, kind, organization_namespace_id, organization_id, parent_id, parent_kind, namespace_id, parent_namespace_id) VALUES ('40000000-0000-7000-8000-000000000001', 'folder', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', '20000000-0000-7000-8000-000000000001', 'organization', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'));
 SET CONSTRAINTS ALL IMMEDIATE;
 SET CONSTRAINTS ALL DEFERRED;
 
@@ -16,12 +16,12 @@ SELECT results_eq($query$SELECT new_row ->> 'parent_kind', new_row ->> 'parent_i
 
 SELECT results_eq($query$SELECT table_name, operation::text, actor_id FROM audit_events ORDER BY id$query$, $expected$VALUES ('resources'::text, 'INSERT'::text, '10000000-0000-7000-8000-000000000001'::uuid), ('memberships'::text, 'INSERT'::text, '10000000-0000-7000-8000-000000000001'::uuid), ('user_grants'::text, 'INSERT'::text, '10000000-0000-7000-8000-000000000001'::uuid), ('resources'::text, 'INSERT'::text, '10000000-0000-7000-8000-000000000001'::uuid)$expected$, 'organization audit records ordered changes and their actor');
 
-SELECT pg_temp.create_child_resource('40000000-0000-7000-8000-000000000002', 'folder', '20000000-0000-7000-8000-000000000001');
+SELECT pg_temp.create_child_resource('40000000-0000-7000-8000-000000000002', 'folder', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001');
 SELECT max(id) AS move_audit_mark FROM audit_events \gset
-UPDATE resource_moves SET parent_id = '40000000-0000-7000-8000-000000000002' WHERE id = '40000000-0000-7000-8000-000000000001';
+UPDATE resource_moves SET parent_namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), parent_id = '40000000-0000-7000-8000-000000000002' WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AND id = '40000000-0000-7000-8000-000000000001';
 SELECT results_eq(format($query$SELECT table_name, operation::text, old_row ->> 'parent_id', new_row ->> 'parent_id' FROM audit_events WHERE id > %s ORDER BY id$query$, :move_audit_mark), $expected$VALUES ('resources'::text, 'UPDATE'::text, '20000000-0000-7000-8000-000000000001'::text, '40000000-0000-7000-8000-000000000002'::text)$expected$, 'resource move writes one entity audit row');
-UPDATE resource_moves SET parent_id = '20000000-0000-7000-8000-000000000001' WHERE id = '40000000-0000-7000-8000-000000000001';
-DELETE FROM resources WHERE id = '40000000-0000-7000-8000-000000000002';
+UPDATE resource_moves SET parent_namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), parent_id = '20000000-0000-7000-8000-000000000001' WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AND id = '40000000-0000-7000-8000-000000000001';
+DELETE FROM resources WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AND id = '40000000-0000-7000-8000-000000000002';
 INSERT INTO teams (namespace_id, id, organization_namespace_id, organization_id) VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '30000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001');
 SELECT max(id) AS team_audit_mark FROM audit_events \gset
 SELECT pg_temp.create_child_team(pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '30000000-0000-7000-8000-000000000002', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '30000000-0000-7000-8000-000000000001');
@@ -29,7 +29,7 @@ UPDATE teams SET parent_namespace_id = NULL, parent_id = NULL WHERE namespace_id
 SELECT results_eq(format($query$SELECT table_name, operation::text, new_row ->> 'parent_namespace_id', new_row ->> 'parent_id' FROM audit_events WHERE id > %s ORDER BY id$query$, :team_audit_mark), $expected$VALUES ('teams'::text, 'INSERT'::text, pg_temp.namespace_of('10000000-0000-7000-8000-000000000001')::text, '30000000-0000-7000-8000-000000000001'::text), ('teams'::text, 'UPDATE'::text, NULL::text, NULL::text)$expected$, 'team insertion and movement each write one entity audit row');
 DELETE FROM teams WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AND id IN ('30000000-0000-7000-8000-000000000001', '30000000-0000-7000-8000-000000000002');
 
-DELETE FROM resources WHERE id = '40000000-0000-7000-8000-000000000001';
+DELETE FROM resources WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AND id = '40000000-0000-7000-8000-000000000001';
 WITH members AS (DELETE FROM memberships WHERE organization_namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AND organization_id = '20000000-0000-7000-8000-000000000001'),
   roots AS (DELETE FROM resources WHERE organization_namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AND organization_id = '20000000-0000-7000-8000-000000000001')
 DELETE FROM organizations WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AND id = '20000000-0000-7000-8000-000000000001';

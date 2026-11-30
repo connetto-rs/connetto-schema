@@ -79,14 +79,16 @@ ALTER TABLE organizations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE organizations FORCE ROW LEVEL SECURITY;
 
 CREATE TABLE invitations (
-  id UUID PRIMARY KEY,
+  namespace_id UUID NOT NULL,
+  id UUID NOT NULL,
   organization_namespace_id UUID NOT NULL,
   organization_id UUID NOT NULL,
   email TEXT NOT NULL CHECK (email <> '' AND length(email) <= 320 AND email LIKE '%_@_%' AND email = lower(email)),
   expires_at TIMESTAMPTZ NOT NULL,
   invited_by_id UUID NOT NULL,
   accepted_by_id UUID,
-  UNIQUE (organization_namespace_id, organization_id, id),
+  PRIMARY KEY (namespace_id, id),
+  UNIQUE (organization_namespace_id, organization_id, namespace_id, id),
   FOREIGN KEY (organization_namespace_id, organization_id) REFERENCES organizations (namespace_id, id),
   FOREIGN KEY (invited_by_id) REFERENCES users (id),
   FOREIGN KEY (accepted_by_id) REFERENCES users (id)
@@ -102,12 +104,15 @@ CREATE TABLE memberships (
   organization_id UUID NOT NULL,
   user_id UUID NOT NULL,
   state authz.membership_state NOT NULL,
-  invitation_id UUID UNIQUE,
+  invitation_namespace_id UUID,
+  invitation_id UUID,
+  CHECK ((invitation_namespace_id IS NULL) = (invitation_id IS NULL)),
+  UNIQUE (invitation_namespace_id, invitation_id),
   PRIMARY KEY (organization_namespace_id, organization_id, user_id),
   FOREIGN KEY (organization_namespace_id, organization_id) REFERENCES organizations (namespace_id, id),
   FOREIGN KEY (user_id) REFERENCES users (id),
-  FOREIGN KEY (organization_namespace_id, organization_id, invitation_id)
-    REFERENCES invitations (organization_namespace_id, organization_id, id) ON DELETE RESTRICT
+  FOREIGN KEY (organization_namespace_id, organization_id, invitation_namespace_id, invitation_id)
+    REFERENCES invitations (organization_namespace_id, organization_id, namespace_id, id) ON DELETE RESTRICT
 );
 CREATE INDEX ON memberships (user_id);
 ALTER TABLE memberships ENABLE ROW LEVEL SECURITY;
@@ -153,11 +158,13 @@ ALTER TABLE team_members ENABLE ROW LEVEL SECURITY;
 ALTER TABLE team_members FORCE ROW LEVEL SECURITY;
 
 CREATE TABLE resources (
-  id UUID PRIMARY KEY,
+  namespace_id UUID NOT NULL,
+  id UUID NOT NULL,
   kind authz.resource_kind NOT NULL,
   organization_namespace_id UUID NOT NULL,
   organization_id UUID NOT NULL,
-  parent_id UUID CHECK (parent_id <> id),
+  parent_namespace_id UUID,
+  parent_id UUID,
   parent_kind authz.resource_kind,
   created_by_id UUID,
   archived_at TIMESTAMPTZ,
@@ -165,10 +172,12 @@ CREATE TABLE resources (
   inherits_archive BOOLEAN NOT NULL DEFAULT FALSE,
   archived BOOLEAN GENERATED ALWAYS AS (archived_at IS NOT NULL OR inherits_archive) STORED NOT NULL,
   writers_can_share BOOLEAN NOT NULL DEFAULT FALSE,
-  UNIQUE (id, parent_id),
-  UNIQUE (organization_namespace_id, organization_id, id, archived),
-  UNIQUE (organization_namespace_id, organization_id, id, kind, archived),
-  CHECK ((kind = 'organization'::authz.resource_kind) = (id = organization_id)),
+  PRIMARY KEY (namespace_id, id),
+  UNIQUE (organization_namespace_id, organization_id, namespace_id, id, archived),
+  UNIQUE (organization_namespace_id, organization_id, namespace_id, id, kind, archived),
+  CHECK ((parent_namespace_id IS NULL) = (parent_id IS NULL)),
+  CHECK ((parent_namespace_id, parent_id) <> (namespace_id, id)),
+  CHECK ((kind = 'organization'::authz.resource_kind) = ((namespace_id, id) = (organization_namespace_id, organization_id))),
   CHECK ((kind = 'organization'::authz.resource_kind) = (parent_id IS NULL)),
   CHECK ((kind = 'organization'::authz.resource_kind) = (parent_kind IS NULL)),
   CHECK (
@@ -182,16 +191,17 @@ CREATE TABLE resources (
   FOREIGN KEY (organization_namespace_id, organization_id) REFERENCES organizations (namespace_id, id),
   FOREIGN KEY (created_by_id) REFERENCES users (id),
   CONSTRAINT resources_parent_archive_fkey
-    FOREIGN KEY (organization_namespace_id, organization_id, parent_id, parent_kind, parent_archived)
-    REFERENCES resources (organization_namespace_id, organization_id, id, kind, archived) ON UPDATE CASCADE ON DELETE CASCADE
+    FOREIGN KEY (organization_namespace_id, organization_id, parent_namespace_id, parent_id, parent_kind, parent_archived)
+    REFERENCES resources (organization_namespace_id, organization_id, namespace_id, id, kind, archived) ON UPDATE CASCADE ON DELETE CASCADE
 );
-CREATE INDEX ON resources (parent_id);
+CREATE INDEX ON resources (parent_namespace_id, parent_id);
 CREATE INDEX ON resources (created_by_id);
 ALTER TABLE resources ENABLE ROW LEVEL SECURITY;
 ALTER TABLE resources FORCE ROW LEVEL SECURITY;
 
 
 CREATE TABLE grants (
+  resource_namespace_id UUID NOT NULL,
   resource_id UUID NOT NULL,
   organization_namespace_id UUID NOT NULL,
   organization_id UUID NOT NULL,
@@ -201,9 +211,9 @@ CREATE TABLE grants (
   role authz.role NOT NULL,
   expires_at TIMESTAMPTZ,
   resource_archived BOOLEAN NOT NULL DEFAULT FALSE,
-  PRIMARY KEY (resource_id, grantee_namespace_id, grantee_id),
-  FOREIGN KEY (organization_namespace_id, organization_id, resource_id, resource_archived)
-    REFERENCES resources (organization_namespace_id, organization_id, id, archived) ON UPDATE CASCADE ON DELETE CASCADE,
+  PRIMARY KEY (resource_namespace_id, resource_id, grantee_namespace_id, grantee_id),
+  FOREIGN KEY (organization_namespace_id, organization_id, resource_namespace_id, resource_id, resource_archived)
+    REFERENCES resources (organization_namespace_id, organization_id, namespace_id, id, archived) ON UPDATE CASCADE ON DELETE CASCADE,
   FOREIGN KEY (grantee_namespace_id, grantee_id, grantee_kind) REFERENCES grantees (namespace_id, id, kind) ON DELETE CASCADE,
   CHECK (grantee_kind NOT IN ('everyone'::authz.grantee_kind, 'signed_in'::authz.grantee_kind, 'link'::authz.grantee_kind) OR role < 'admin'::authz.role)
 );
@@ -212,6 +222,7 @@ ALTER TABLE grants ENABLE ROW LEVEL SECURITY;
 ALTER TABLE grants FORCE ROW LEVEL SECURITY;
 
 CREATE TABLE user_grants (
+  resource_namespace_id UUID NOT NULL,
   resource_id UUID NOT NULL,
   organization_namespace_id UUID NOT NULL,
   organization_id UUID NOT NULL,
@@ -219,9 +230,9 @@ CREATE TABLE user_grants (
   role authz.role NOT NULL,
   expires_at TIMESTAMPTZ,
   resource_archived BOOLEAN NOT NULL DEFAULT FALSE,
-  PRIMARY KEY (resource_id, user_id),
-  FOREIGN KEY (organization_namespace_id, organization_id, resource_id, resource_archived)
-    REFERENCES resources (organization_namespace_id, organization_id, id, archived) ON UPDATE CASCADE ON DELETE CASCADE
+  PRIMARY KEY (resource_namespace_id, resource_id, user_id),
+  FOREIGN KEY (organization_namespace_id, organization_id, resource_namespace_id, resource_id, resource_archived)
+    REFERENCES resources (organization_namespace_id, organization_id, namespace_id, id, archived) ON UPDATE CASCADE ON DELETE CASCADE
 );
 CREATE INDEX ON user_grants (user_id);
 ALTER TABLE user_grants ENABLE ROW LEVEL SECURITY;
@@ -233,7 +244,6 @@ CREATE TABLE share_links (
   kind authz.grantee_kind GENERATED ALWAYS AS ('link') STORED NOT NULL,
   organization_namespace_id UUID NOT NULL,
   organization_id UUID NOT NULL,
-  token_hash BYTEA NOT NULL UNIQUE CHECK (octet_length(token_hash) = 32),
   expires_at TIMESTAMPTZ,
   revoked_at TIMESTAMPTZ,
   created_by_id UUID NOT NULL,
@@ -261,10 +271,12 @@ ALTER TABLE user_blocks FORCE ROW LEVEL SECURITY;
 
 
 CREATE TABLE apps (
-  id UUID PRIMARY KEY,
+  namespace_id UUID NOT NULL,
+  id UUID NOT NULL,
   organization_namespace_id UUID NOT NULL,
   organization_id UUID NOT NULL,
   name TEXT NOT NULL CHECK (name <> '' AND length(name) <= 200),
+  PRIMARY KEY (namespace_id, id),
   FOREIGN KEY (organization_namespace_id, organization_id) REFERENCES organizations (namespace_id, id)
 );
 CREATE INDEX ON apps (organization_namespace_id, organization_id);
@@ -276,17 +288,19 @@ CREATE TABLE app_installations (
   namespace_id UUID NOT NULL,
   id UUID NOT NULL,
   kind authz.grantee_kind GENERATED ALWAYS AS ('installation') STORED NOT NULL,
-  app_id UUID NOT NULL REFERENCES apps (id),
+  app_namespace_id UUID NOT NULL,
+  app_id UUID NOT NULL,
   organization_namespace_id UUID NOT NULL,
   organization_id UUID NOT NULL,
   owned_namespace_id UUID NOT NULL UNIQUE DEFAULT gen_random_uuid(),
   PRIMARY KEY (namespace_id, id),
   UNIQUE (organization_namespace_id, organization_id, namespace_id, id),
+  FOREIGN KEY (app_namespace_id, app_id) REFERENCES apps (namespace_id, id),
   FOREIGN KEY (namespace_id, id, kind) REFERENCES grantees (namespace_id, id, kind) DEFERRABLE INITIALLY DEFERRED,
   FOREIGN KEY (organization_namespace_id, organization_id) REFERENCES organizations (namespace_id, id),
   FOREIGN KEY (owned_namespace_id) REFERENCES namespaces (id) DEFERRABLE INITIALLY DEFERRED
 );
-CREATE INDEX ON app_installations (app_id);
+CREATE INDEX ON app_installations (app_namespace_id, app_id);
 ALTER TABLE app_installations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app_installations FORCE ROW LEVEL SECURITY;
 
@@ -501,9 +515,9 @@ LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_te
 $$;
 
 -- With audiences false, grants to everyone, signed_in and links are left out.
-CREATE FUNCTION authz.granted_resources(min_role authz.role, audiences BOOLEAN) RETURNS SETOF UUID
+CREATE FUNCTION authz.granted_resources(min_role authz.role, audiences BOOLEAN) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
-  SELECT permission.resource_id FROM public.grants permission
+  SELECT permission.resource_namespace_id, permission.resource_id FROM public.grants permission
   WHERE (permission.grantee_namespace_id, permission.grantee_id) IN (SELECT * FROM authz.caller_grantees())
     AND (audiences OR permission.grantee_kind NOT IN ('everyone'::authz.grantee_kind, 'signed_in'::authz.grantee_kind, 'link'::authz.grantee_kind))
     AND permission.role >= min_role AND (permission.expires_at IS NULL OR permission.expires_at > now())
@@ -513,7 +527,7 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog
       OR (permission.organization_namespace_id, permission.organization_id, 'organization'::authz.resource_kind)
         IN (SELECT * FROM authz.capped_kinds('reader')))
   UNION
-  SELECT permission.resource_id FROM public.user_grants permission
+  SELECT permission.resource_namespace_id, permission.resource_id FROM public.user_grants permission
   WHERE permission.user_id = (SELECT authz.caller_id())
     AND permission.role >= min_role AND (permission.expires_at IS NULL OR permission.expires_at > now())
     AND NOT ((permission.organization_namespace_id, permission.organization_id)
@@ -530,29 +544,30 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog
     )
 $$;
 
-CREATE FUNCTION authz.containers_with(min_role authz.role, audiences BOOLEAN) RETURNS SETOF UUID
+CREATE FUNCTION authz.containers_with(min_role authz.role, audiences BOOLEAN) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
-  WITH RECURSIVE reached (id) AS (
-    SELECT granted.id FROM authz.granted_resources(min_role, audiences) granted (id)
+  WITH RECURSIVE reached (namespace_id, id) AS (
+    SELECT granted.namespace_id, granted.id FROM authz.granted_resources(min_role, audiences) granted
     UNION
-    SELECT child.id FROM reached JOIN public.resources child ON child.parent_id = reached.id
+    SELECT child.namespace_id, child.id FROM reached JOIN public.resources child
+      ON child.parent_namespace_id = reached.namespace_id AND child.parent_id = reached.id
     WHERE child.kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind)
   )
-  SELECT id FROM reached
+  SELECT reached.namespace_id, reached.id FROM reached
 $$;
 
-CREATE FUNCTION authz.reached_with(min_role authz.role, audiences BOOLEAN) RETURNS SETOF UUID
-LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT reached.id FROM authz.containers_with(min_role, audiences) reached (id)
+CREATE FUNCTION authz.reached_with(min_role authz.role, audiences BOOLEAN) RETURNS TABLE (namespace_id UUID, id UUID)
+LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
+  SELECT reached.namespace_id, reached.id FROM authz.containers_with(min_role, audiences) reached
   UNION
-  SELECT child.id FROM public.resources child
-  WHERE child.parent_id IN (SELECT * FROM authz.containers_with(min_role, audiences))
+  SELECT child.namespace_id, child.id FROM public.resources child
+  WHERE (child.parent_namespace_id, child.parent_id) IN (SELECT * FROM authz.containers_with(min_role, audiences))
 $$;
 
-CREATE FUNCTION authz.resources_with(min_role authz.role) RETURNS SETOF UUID
-LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT resource.id FROM public.resources resource
-  WHERE resource.id IN (SELECT * FROM authz.reached_with(min_role, true))
+CREATE FUNCTION authz.resources_with(min_role authz.role) RETURNS TABLE (namespace_id UUID, id UUID)
+LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
+  SELECT resource.namespace_id, resource.id FROM public.resources resource
+  WHERE (resource.namespace_id, resource.id) IN (SELECT * FROM authz.reached_with(min_role, true))
     AND ((SELECT authz.acting_installation_id()) IS NULL
       OR (resource.organization_namespace_id, resource.organization_id, resource.kind)
         IN (SELECT * FROM authz.capped_kinds(min_role)))
@@ -560,31 +575,32 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_tem
       IN (SELECT * FROM authz.blocking_organizations()))
 $$;
 
-CREATE FUNCTION authz.residual_read_containers() RETURNS SETOF UUID
+CREATE FUNCTION authz.residual_read_containers() RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
-  WITH RECURSIVE containers (id) AS (
-    SELECT resource.id FROM public.resources resource
-    WHERE resource.id IN (SELECT * FROM authz.granted_resources('reader'::authz.role, true))
+  WITH RECURSIVE containers (namespace_id, id) AS (
+    SELECT resource.namespace_id, resource.id FROM public.resources resource
+    WHERE (resource.namespace_id, resource.id) IN (SELECT * FROM authz.granted_resources('reader'::authz.role, true))
       AND resource.kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind, 'ownable'::authz.resource_kind)
     UNION
-    SELECT child.id FROM containers JOIN public.resources child ON child.parent_id = containers.id
+    SELECT child.namespace_id, child.id FROM containers JOIN public.resources child
+      ON child.parent_namespace_id = containers.namespace_id AND child.parent_id = containers.id
     WHERE child.kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind)
   )
-  SELECT id FROM containers
+  SELECT containers.namespace_id, containers.id FROM containers
 $$;
 
-CREATE FUNCTION authz.residual_read_reached() RETURNS SETOF UUID
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT reached.id FROM authz.residual_read_containers() reached (id)
+CREATE FUNCTION authz.residual_read_reached() RETURNS TABLE (namespace_id UUID, id UUID)
+LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
+  SELECT reached.namespace_id, reached.id FROM authz.residual_read_containers() reached
   UNION
-  SELECT child.id FROM public.resources child
-  WHERE child.parent_id IN (SELECT * FROM authz.residual_read_containers())
+  SELECT child.namespace_id, child.id FROM public.resources child
+  WHERE (child.parent_namespace_id, child.parent_id) IN (SELECT * FROM authz.residual_read_containers())
 $$;
 
-CREATE FUNCTION authz.residual_read_resources() RETURNS SETOF UUID
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT resource.id FROM public.resources resource
-  WHERE resource.id IN (SELECT * FROM authz.residual_read_reached())
+CREATE FUNCTION authz.residual_read_resources() RETURNS TABLE (namespace_id UUID, id UUID)
+LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
+  SELECT resource.namespace_id, resource.id FROM public.resources resource
+  WHERE (resource.namespace_id, resource.id) IN (SELECT * FROM authz.residual_read_reached())
     AND ((SELECT authz.acting_installation_id()) IS NULL
       OR (resource.organization_namespace_id, resource.organization_id, resource.kind)
         IN (SELECT * FROM authz.capped_kinds('reader')))
@@ -594,40 +610,40 @@ $$;
 
 CREATE FUNCTION authz.organization_resources_with(resource_kind authz.resource_kind)
 RETURNS TABLE (namespace_id UUID, id UUID)
-LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
   SELECT resource.organization_namespace_id, resource.organization_id FROM public.resources resource
   WHERE resource.kind = 'organization'::authz.resource_kind
-    AND resource.id IN (SELECT * FROM authz.granted_resources('reader'::authz.role, true))
+    AND (resource.namespace_id, resource.id) IN (SELECT * FROM authz.granted_resources('reader'::authz.role, true))
     AND ((SELECT authz.acting_installation_id()) IS NULL
       OR (resource.organization_namespace_id, resource.organization_id, resource_kind)
         IN (SELECT * FROM authz.capped_kinds('reader')))
 $$;
 
 -- Writers share only through a grant naming them, so an audience or a link never mints a grant that outlives it.
-CREATE FUNCTION authz.writer_sharable_resources() RETURNS SETOF UUID
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT resource.id FROM public.resources resource
-  WHERE resource.writers_can_share AND resource.id IN (SELECT * FROM authz.resources_with('writer'::authz.role))
-    AND resource.id IN (SELECT * FROM authz.reached_with('writer'::authz.role, false))
+CREATE FUNCTION authz.writer_sharable_resources() RETURNS TABLE (namespace_id UUID, id UUID)
+LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
+  SELECT resource.namespace_id, resource.id FROM public.resources resource
+  WHERE resource.writers_can_share AND (resource.namespace_id, resource.id) IN (SELECT * FROM authz.resources_with('writer'::authz.role))
+    AND (resource.namespace_id, resource.id) IN (SELECT * FROM authz.reached_with('writer'::authz.role, false))
     AND NOT ((resource.organization_namespace_id, resource.organization_id)
       IN (SELECT * FROM authz.blocking_organizations()))
 $$;
 
-CREATE FUNCTION authz.sharable_grants() RETURNS TABLE (resource_id UUID, role authz.role)
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT resource.id, allowed.role
-  FROM authz.resources_with('admin') resource(id)
+CREATE FUNCTION authz.sharable_grants() RETURNS TABLE (resource_namespace_id UUID, resource_id UUID, role authz.role)
+LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
+  SELECT resource.namespace_id, resource.id, allowed.role
+  FROM authz.resources_with('admin') resource
   CROSS JOIN unnest(enum_range(NULL::authz.role)) allowed(role)
   UNION
-  SELECT resource.id, allowed.role FROM authz.writer_sharable_resources() resource(id)
+  SELECT resource.namespace_id, resource.id, allowed.role FROM authz.writer_sharable_resources() resource
   CROSS JOIN (VALUES ('reader'::authz.role), ('writer'::authz.role)) allowed(role)
 $$;
 
-CREATE FUNCTION authz.sharable_resources() RETURNS SETOF UUID
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT resource.id FROM authz.resources_with('admin') resource(id)
+CREATE FUNCTION authz.sharable_resources() RETURNS TABLE (namespace_id UUID, id UUID)
+LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
+  SELECT resource.namespace_id, resource.id FROM authz.resources_with('admin') resource
   UNION
-  SELECT resource.id FROM authz.writer_sharable_resources() resource(id)
+  SELECT resource.namespace_id, resource.id FROM authz.writer_sharable_resources() resource
 $$;
 
 CREATE FUNCTION authz.co_member_users() RETURNS SETOF UUID
@@ -662,17 +678,17 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 $$;
 
 CREATE FUNCTION authz.organizations_reaching(min_role authz.role) RETURNS TABLE (namespace_id UUID, id UUID)
-LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
   SELECT resource.organization_namespace_id, resource.organization_id FROM public.resources resource
-  WHERE resource.id IN (SELECT * FROM authz.resources_with(min_role))
+  WHERE (resource.namespace_id, resource.id) IN (SELECT * FROM authz.resources_with(min_role))
     AND NOT ((resource.organization_namespace_id, resource.organization_id)
       IN (SELECT * FROM authz.blocking_organizations()))
 $$;
 
 CREATE FUNCTION authz.organizations_with(min_role authz.role) RETURNS TABLE (namespace_id UUID, id UUID)
-LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
   SELECT resource.organization_namespace_id, resource.organization_id FROM public.resources resource
-  WHERE resource.kind = 'organization'::authz.resource_kind AND resource.id IN (SELECT * FROM authz.granted_resources(min_role, true))
+  WHERE resource.kind = 'organization'::authz.resource_kind AND (resource.namespace_id, resource.id) IN (SELECT * FROM authz.granted_resources(min_role, true))
     AND ((SELECT authz.acting_installation_id()) IS NULL
       OR (resource.organization_namespace_id, resource.organization_id, resource.kind)
         IN (SELECT * FROM authz.capped_kinds(min_role)))
@@ -689,9 +705,9 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 $$;
 
 CREATE FUNCTION authz.pending_invitations()
-RETURNS TABLE (organization_namespace_id UUID, organization_id UUID, id UUID)
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT invitation.organization_namespace_id, invitation.organization_id, invitation.id
+RETURNS TABLE (organization_namespace_id UUID, organization_id UUID, namespace_id UUID, id UUID)
+LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
+  SELECT invitation.organization_namespace_id, invitation.organization_id, invitation.namespace_id, invitation.id
   FROM public.invitations invitation
   WHERE invitation.email = (SELECT authz.verified_email()) AND invitation.accepted_by_id IS NULL
     AND invitation.expires_at > now()
@@ -823,7 +839,7 @@ CREATE POLICY memberships_insert ON memberships FOR INSERT TO app
       AND user_id = (SELECT authz.caller_id())
       AND state = 'active'::authz.membership_state AND invitation_id IS NULL
       AND (SELECT authz.acting_installation_id()) IS NULL)
-    OR ((organization_namespace_id, organization_id, invitation_id) IN (SELECT * FROM authz.pending_invitations())
+    OR ((organization_namespace_id, organization_id, invitation_namespace_id, invitation_id) IN (SELECT * FROM authz.pending_invitations())
       AND user_id = (SELECT authz.caller_id())
       AND state = 'active'::authz.membership_state
       AND ((SELECT authz.acting_installation_id()) IS NULL
@@ -841,7 +857,7 @@ CREATE POLICY memberships_delete ON memberships FOR DELETE TO app
           IN (SELECT * FROM authz.capped_kinds('writer')))));
 
 GRANT SELECT, DELETE ON invitations TO app;
-GRANT INSERT (id, organization_namespace_id, organization_id, email, expires_at, invited_by_id)
+GRANT INSERT (namespace_id, id, organization_namespace_id, organization_id, email, expires_at, invited_by_id)
   ON invitations TO app;
 CREATE POLICY invitations_select ON invitations FOR SELECT TO app
   USING ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('admin'))
@@ -850,7 +866,8 @@ CREATE POLICY invitations_select ON invitations FOR SELECT TO app
         OR (organization_namespace_id, organization_id, 'organization'::authz.resource_kind)
           IN (SELECT * FROM authz.capped_kinds('reader')))));
 CREATE POLICY invitations_insert ON invitations FOR INSERT TO app
-  WITH CHECK ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('admin'))
+  WITH CHECK (namespace_id = (SELECT authz.caller_namespace())
+    AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('admin'))
         AND invited_by_id = (SELECT authz.caller_id()));
 CREATE POLICY invitations_delete ON invitations FOR DELETE TO app
   USING ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('admin')));
@@ -887,7 +904,7 @@ CREATE POLICY team_members_delete ON team_members FOR DELETE TO app
   USING ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('admin'))
     OR (team_namespace_id, team_id) IN (SELECT * FROM authz.administered_teams()));
 
-GRANT SELECT, INSERT (id, kind, organization_namespace_id, organization_id, parent_id, parent_kind,
+GRANT SELECT, INSERT (namespace_id, id, kind, organization_namespace_id, organization_id, parent_namespace_id, parent_id, parent_kind,
     created_by_id, archived_at, writers_can_share),
   UPDATE (archived_at, writers_can_share), DELETE
   ON resources TO app;
@@ -898,76 +915,78 @@ CREATE POLICY resources_select ON resources FOR SELECT TO app
       AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('reader'))
       AND ((SELECT authz.acting_installation_id()) IS NULL
         OR (organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.capped_kinds('reader'))))
-    OR id IN (SELECT * FROM authz.residual_read_resources())
+    OR (namespace_id, id) IN (SELECT * FROM authz.residual_read_resources())
     OR ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.founded_organizations())
       AND (SELECT authz.acting_installation_id()) IS NULL));
 CREATE POLICY resources_insert ON resources FOR INSERT TO app
-  WITH CHECK ((kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind)
+  WITH CHECK (namespace_id = (SELECT authz.caller_namespace())
+    AND ((kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind)
       AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_reaching('admin'))
-      AND parent_id IN (SELECT * FROM authz.resources_with('admin'::authz.role))
+      AND (parent_namespace_id, parent_id) IN (SELECT * FROM authz.resources_with('admin'::authz.role))
       AND ((SELECT authz.acting_installation_id()) IS NULL
         OR (organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.capped_kinds('admin'))))
     OR (kind = 'ownable'::authz.resource_kind
       AND archived_at IS NULL AND writers_can_share = FALSE
       AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_reaching('writer'))
-      AND parent_id IN (SELECT * FROM authz.resources_with('writer'::authz.role))
+      AND (parent_namespace_id, parent_id) IN (SELECT * FROM authz.resources_with('writer'::authz.role))
             AND created_by_id = (SELECT authz.caller_id())
       AND ((SELECT authz.acting_installation_id()) IS NULL
         OR (organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.capped_kinds('writer'))))
     OR (kind = 'organization'::authz.resource_kind
       AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.founded_organizations())
-      AND (SELECT authz.acting_installation_id()) IS NULL));
+      AND (SELECT authz.acting_installation_id()) IS NULL)));
 CREATE POLICY resources_update ON resources FOR UPDATE TO app
-  USING (id = ANY (ARRAY(SELECT authz.resources_with('admin'::authz.role))))
-  WITH CHECK (id IN (SELECT * FROM authz.resources_with('admin'::authz.role)));
+  USING ((namespace_id, id) IN (SELECT * FROM authz.resources_with('admin'::authz.role)))
+  WITH CHECK ((namespace_id, id) IN (SELECT * FROM authz.resources_with('admin'::authz.role)));
 CREATE POLICY resources_delete ON resources FOR DELETE TO app
-  USING ((kind IN ('organization'::authz.resource_kind, 'ownable'::authz.resource_kind) AND id = ANY (ARRAY(SELECT authz.resources_with('admin'::authz.role))))
-    OR (kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind) AND id = ANY (ARRAY(SELECT authz.resources_with('admin'::authz.role)))
-      AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('admin'))));
+  USING ((namespace_id, id) IN (SELECT * FROM authz.resources_with('admin'::authz.role))
+    AND (kind IN ('organization'::authz.resource_kind, 'ownable'::authz.resource_kind)
+      OR (kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind)
+        AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('admin')))));
 
 CREATE VIEW resource_moves WITH (check_option = cascaded, security_barrier = true) AS
-SELECT id, kind, parent_id, parent_kind
+SELECT namespace_id, id, kind, parent_namespace_id, parent_id, parent_kind
 FROM resources
-WHERE id = ANY (ARRAY(SELECT authz.resources_with('reader'::authz.role)))
+WHERE (namespace_id, id) IN (SELECT * FROM authz.resources_with('reader'::authz.role))
   AND NOT archived AND NOT parent_archived
   AND (
     (kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind)
-      AND parent_id IN (SELECT * FROM authz.resources_with('admin'::authz.role)))
+      AND (parent_namespace_id, parent_id) IN (SELECT * FROM authz.resources_with('admin'::authz.role)))
     OR (kind = 'ownable'::authz.resource_kind
-      AND id IN (SELECT * FROM authz.resources_with('admin'::authz.role))
-      AND parent_id IN (SELECT * FROM authz.resources_with('writer'::authz.role)))
+      AND (namespace_id, id) IN (SELECT * FROM authz.resources_with('admin'::authz.role))
+      AND (parent_namespace_id, parent_id) IN (SELECT * FROM authz.resources_with('writer'::authz.role)))
   );
 ALTER VIEW resource_moves OWNER TO authz_writer;
-GRANT UPDATE (parent_id) ON resources TO authz_writer;
-GRANT SELECT, UPDATE (parent_id) ON resource_moves TO app;
+GRANT UPDATE (parent_namespace_id, parent_id) ON resources TO authz_writer;
+GRANT SELECT, UPDATE (parent_namespace_id, parent_id) ON resource_moves TO app;
 
 GRANT SELECT,
-  INSERT (resource_id, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id, grantee_kind, role,
+  INSERT (resource_namespace_id, resource_id, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id, grantee_kind, role,
     expires_at),
   UPDATE (role, expires_at), DELETE
   ON grants TO app;
 CREATE POLICY grants_select ON grants FOR SELECT TO app
-  USING (resource_id IN (SELECT * FROM authz.sharable_resources())
+  USING ((resource_namespace_id, resource_id) IN (SELECT * FROM authz.sharable_resources())
     OR ((grantee_namespace_id, grantee_id) IN (SELECT * FROM authz.caller_grantees())
       AND ((SELECT authz.acting_installation_id()) IS NULL
         OR (organization_namespace_id, organization_id, 'organization'::authz.resource_kind)
           IN (SELECT * FROM authz.capped_kinds('reader')))));
 CREATE POLICY grants_insert ON grants FOR INSERT TO app
   WITH CHECK ((grantee_namespace_id, grantee_id) IN (SELECT grantee.namespace_id, grantee.id FROM grantees grantee)
-    AND (resource_id, role) IN (SELECT * FROM authz.sharable_grants()));
+    AND (resource_namespace_id, resource_id, role) IN (SELECT * FROM authz.sharable_grants()));
 CREATE POLICY grants_update ON grants FOR UPDATE TO app
-  USING ((resource_id, role) IN (SELECT * FROM authz.sharable_grants()))
-  WITH CHECK ((resource_id, role) IN (SELECT * FROM authz.sharable_grants()));
+  USING ((resource_namespace_id, resource_id, role) IN (SELECT * FROM authz.sharable_grants()))
+  WITH CHECK ((resource_namespace_id, resource_id, role) IN (SELECT * FROM authz.sharable_grants()));
 CREATE POLICY grants_delete ON grants FOR DELETE TO app
-  USING ((resource_id, role) IN (SELECT * FROM authz.sharable_grants()));
+  USING ((resource_namespace_id, resource_id, role) IN (SELECT * FROM authz.sharable_grants()));
 
 GRANT SELECT,
-  INSERT (resource_id, organization_namespace_id, organization_id, user_id, role,
+  INSERT (resource_namespace_id, resource_id, organization_namespace_id, organization_id, user_id, role,
     expires_at),
   UPDATE (role, expires_at), DELETE
   ON user_grants TO app;
 CREATE POLICY user_grants_select ON user_grants FOR SELECT TO app
-  USING (resource_id IN (SELECT * FROM authz.sharable_resources())
+  USING ((resource_namespace_id, resource_id) IN (SELECT * FROM authz.sharable_resources())
     OR (user_id = (SELECT authz.caller_id())
       AND ((SELECT authz.acting_installation_id()) IS NULL
         OR (organization_namespace_id, organization_id, 'organization'::authz.resource_kind)
@@ -976,14 +995,14 @@ CREATE POLICY user_grants_select ON user_grants FOR SELECT TO app
 CREATE POLICY user_grants_insert ON user_grants FOR INSERT TO app
   WITH CHECK (user_id IN (SELECT person.id FROM users person)
     AND user_id IS DISTINCT FROM (SELECT authz.caller_id())
-    AND (resource_id, role) IN (SELECT * FROM authz.sharable_grants()));
+    AND (resource_namespace_id, resource_id, role) IN (SELECT * FROM authz.sharable_grants()));
 CREATE POLICY user_grants_update ON user_grants FOR UPDATE TO app
   USING (user_id IS DISTINCT FROM (SELECT authz.caller_id())
-    AND (resource_id, role) IN (SELECT * FROM authz.sharable_grants()))
+    AND (resource_namespace_id, resource_id, role) IN (SELECT * FROM authz.sharable_grants()))
   WITH CHECK (user_id IS DISTINCT FROM (SELECT authz.caller_id())
-    AND (resource_id, role) IN (SELECT * FROM authz.sharable_grants()));
+    AND (resource_namespace_id, resource_id, role) IN (SELECT * FROM authz.sharable_grants()));
 CREATE POLICY user_grants_delete ON user_grants FOR DELETE TO app
-  USING ((resource_id, role) IN (SELECT * FROM authz.sharable_grants()));
+  USING ((resource_namespace_id, resource_id, role) IN (SELECT * FROM authz.sharable_grants()));
 
 GRANT SELECT, INSERT, UPDATE (revoked_at, expires_at), DELETE ON share_links TO app;
 CREATE POLICY share_links_select ON share_links FOR SELECT TO app
@@ -1047,21 +1066,22 @@ GRANT SELECT, INSERT, UPDATE (name), DELETE ON apps TO app;
 CREATE POLICY apps_select ON apps FOR SELECT TO app
   USING (TRUE);
 CREATE POLICY apps_insert ON apps FOR INSERT TO app
-  WITH CHECK ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('admin')));
+  WITH CHECK (namespace_id = (SELECT authz.caller_namespace())
+    AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('admin')));
 CREATE POLICY apps_update ON apps FOR UPDATE TO app
   USING ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('admin')))
   WITH CHECK ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('admin')));
 CREATE POLICY apps_delete ON apps FOR DELETE TO app
   USING ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('admin')));
 GRANT SELECT, DELETE ON app_installations TO app;
-GRANT INSERT (namespace_id, id, app_id, organization_namespace_id, organization_id) ON app_installations TO app;
+GRANT INSERT (namespace_id, id, app_namespace_id, app_id, organization_namespace_id, organization_id) ON app_installations TO app;
 CREATE POLICY app_installations_select ON app_installations FOR SELECT TO app
   USING ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('admin'))
     OR (namespace_id = (SELECT authz.acting_installation_namespace_id()) AND id = (SELECT authz.acting_installation_id())));
 CREATE POLICY app_installations_insert ON app_installations FOR INSERT TO app
   WITH CHECK (namespace_id = (SELECT authz.caller_namespace())
     AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('admin'))
-    AND app_id IN (SELECT app.id FROM apps app));
+    AND (app_namespace_id, app_id) IN (SELECT app.namespace_id, app.id FROM apps app));
 CREATE POLICY app_installations_delete ON app_installations FOR DELETE TO app
   USING ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('admin')));
 GRANT SELECT, INSERT, DELETE ON installation_permissions TO app;
@@ -1190,7 +1210,7 @@ GRANT UPDATE (accepted_by_id) ON invitations TO authz_writer;
 GRANT INSERT ON audit_events, platform_audit_events TO authz_writer;
 GRANT SELECT ON audit_events TO authz_writer;
 GRANT DELETE ON user_grants TO authz_writer;
-GRANT INSERT (organization_namespace_id, organization_id, resource_id, user_id, role)
+GRANT INSERT (organization_namespace_id, organization_id, resource_namespace_id, resource_id, user_id, role)
   ON user_grants TO authz_writer;
 GRANT DELETE ON resources TO authz_writer;
 
@@ -1372,7 +1392,7 @@ CREATE FUNCTION authz_write.copy_resource_archive() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
   SELECT parent.kind, parent.archived INTO NEW.parent_kind, NEW.parent_archived
-    FROM public.resources parent WHERE parent.id = NEW.parent_id;
+    FROM public.resources parent WHERE parent.namespace_id = NEW.parent_namespace_id AND parent.id = NEW.parent_id;
   NEW.parent_archived := coalesce(NEW.parent_archived, FALSE);
   NEW.inherits_archive := NEW.parent_archived;
   RETURN NEW;
@@ -1382,7 +1402,8 @@ $$;
 CREATE FUNCTION authz_write.copy_grant_archive() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
-  NEW.resource_archived := coalesce((SELECT resource.archived FROM public.resources resource WHERE resource.id = NEW.resource_id), FALSE);
+  NEW.resource_archived := coalesce((SELECT resource.archived FROM public.resources resource
+    WHERE resource.namespace_id = NEW.resource_namespace_id AND resource.id = NEW.resource_id), FALSE);
   RETURN NEW;
 END
 $$;
@@ -1398,7 +1419,7 @@ $$;
 CREATE TRIGGER resources_copy_archive BEFORE INSERT ON resources
   FOR EACH ROW EXECUTE FUNCTION authz_write.copy_resource_archive();
 CREATE TRIGGER resources_move_copy_archive BEFORE UPDATE ON resources
-  FOR EACH ROW WHEN (OLD.parent_id IS DISTINCT FROM NEW.parent_id)
+  FOR EACH ROW WHEN ((OLD.parent_namespace_id, OLD.parent_id) IS DISTINCT FROM (NEW.parent_namespace_id, NEW.parent_id))
   EXECUTE FUNCTION authz_write.copy_resource_archive();
 CREATE TRIGGER resources_update_inherit_archive BEFORE UPDATE OF parent_archived ON resources
   FOR EACH ROW WHEN (OLD.parent_archived IS DISTINCT FROM NEW.parent_archived)
@@ -1406,13 +1427,13 @@ CREATE TRIGGER resources_update_inherit_archive BEFORE UPDATE OF parent_archived
 CREATE TRIGGER grants_copy_archive BEFORE INSERT ON grants
   FOR EACH ROW EXECUTE FUNCTION authz_write.copy_grant_archive();
 CREATE TRIGGER grants_move_copy_archive BEFORE UPDATE ON grants
-  FOR EACH ROW WHEN (OLD.resource_id IS DISTINCT FROM NEW.resource_id)
+  FOR EACH ROW WHEN ((OLD.resource_namespace_id, OLD.resource_id) IS DISTINCT FROM (NEW.resource_namespace_id, NEW.resource_id))
   EXECUTE FUNCTION authz_write.copy_grant_archive();
 
 CREATE TRIGGER user_grants_copy_archive BEFORE INSERT ON user_grants
   FOR EACH ROW EXECUTE FUNCTION authz_write.copy_grant_archive();
 CREATE TRIGGER user_grants_move_copy_archive BEFORE UPDATE ON user_grants
-  FOR EACH ROW WHEN (OLD.resource_id IS DISTINCT FROM NEW.resource_id)
+  FOR EACH ROW WHEN ((OLD.resource_namespace_id, OLD.resource_id) IS DISTINCT FROM (NEW.resource_namespace_id, NEW.resource_id))
   EXECUTE FUNCTION authz_write.copy_grant_archive();
 
 CREATE FUNCTION authz_write.lock_organization(target_namespace UUID, target_organization UUID) RETURNS BOOLEAN
@@ -1470,24 +1491,25 @@ DECLARE
   contains_cycle BOOLEAN;
 BEGIN
   PERFORM authz_write.lock_organization(NEW.organization_namespace_id, NEW.organization_id);
-  WITH RECURSIVE ancestors (id, depth) AS (
-    SELECT NEW.parent_id, 1
+  WITH RECURSIVE ancestors (namespace_id, id, depth) AS (
+    SELECT NEW.parent_namespace_id, NEW.parent_id, 1
     UNION
-    SELECT resource.parent_id, ancestors.depth + 1 FROM public.resources resource
-    JOIN ancestors ON resource.id = ancestors.id
+    SELECT resource.parent_namespace_id, resource.parent_id, ancestors.depth + 1 FROM public.resources resource
+    JOIN ancestors ON resource.namespace_id = ancestors.namespace_id AND resource.id = ancestors.id
     WHERE resource.parent_id IS NOT NULL
-      AND ancestors.depth <= authz.max_tree_depth() AND ancestors.id <> NEW.id
+      AND ancestors.depth <= authz.max_tree_depth() AND (ancestors.namespace_id, ancestors.id) <> (NEW.namespace_id, NEW.id)
   )
-  SELECT max(ancestors.depth) FILTER (WHERE ancestors.id <> NEW.organization_id), bool_or(ancestors.id = NEW.id)
+  SELECT max(ancestors.depth) FILTER (WHERE (ancestors.namespace_id, ancestors.id) <> (NEW.organization_namespace_id, NEW.organization_id)),
+    bool_or(ancestors.namespace_id = NEW.namespace_id AND ancestors.id = NEW.id)
     INTO ancestor_depth, contains_cycle FROM ancestors;
   IF contains_cycle THEN
     RAISE EXCEPTION 'resource % would become its own ancestor', NEW.id USING ERRCODE = 'check_violation';
   END IF;
-  WITH RECURSIVE descendants (id, depth) AS (
-    SELECT NEW.id, 1
+  WITH RECURSIVE descendants (namespace_id, id, depth) AS (
+    SELECT NEW.namespace_id, NEW.id, 1
     UNION
-    SELECT resource.id, descendants.depth + 1 FROM public.resources resource
-    JOIN descendants ON resource.parent_id = descendants.id
+    SELECT resource.namespace_id, resource.id, descendants.depth + 1 FROM public.resources resource
+    JOIN descendants ON resource.parent_namespace_id = descendants.namespace_id AND resource.parent_id = descendants.id
     WHERE resource.kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind) AND descendants.depth <= authz.max_tree_depth()
   )
   SELECT max(descendants.depth) INTO descendant_depth FROM descendants;
@@ -1511,8 +1533,8 @@ CREATE TRIGGER resources_shape BEFORE INSERT ON resources
   EXECUTE FUNCTION authz_write.check_resource_parent();
 CREATE TRIGGER resources_update_shape BEFORE UPDATE ON resources
   FOR EACH ROW WHEN (NEW.kind IN ('folder', 'project')
-    AND (OLD.id, OLD.organization_namespace_id, OLD.organization_id, OLD.kind, OLD.parent_id)
-      IS DISTINCT FROM (NEW.id, NEW.organization_namespace_id, NEW.organization_id, NEW.kind, NEW.parent_id))
+    AND (OLD.namespace_id, OLD.id, OLD.organization_namespace_id, OLD.organization_id, OLD.kind, OLD.parent_namespace_id, OLD.parent_id)
+      IS DISTINCT FROM (NEW.namespace_id, NEW.id, NEW.organization_namespace_id, NEW.organization_id, NEW.kind, NEW.parent_namespace_id, NEW.parent_id))
   EXECUTE FUNCTION authz_write.check_resource_parent();
 
 CREATE FUNCTION authz_write.has_active_admin(target_namespace UUID, target_organization UUID) RETURNS BOOLEAN
@@ -1523,7 +1545,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
       ON membership.organization_namespace_id = permission.organization_namespace_id
         AND membership.organization_id = permission.organization_id
         AND membership.user_id = permission.user_id
-    WHERE permission.resource_id = target_organization
+    WHERE permission.resource_namespace_id = target_namespace AND permission.resource_id = target_organization
       AND permission.organization_namespace_id = target_namespace AND permission.organization_id = target_organization
       AND permission.role = 'admin'::authz.role AND permission.expires_at IS NULL
       AND membership.state = 'active'::authz.membership_state
@@ -1552,7 +1574,8 @@ $$;
 
 CREATE CONSTRAINT TRIGGER user_grants_last_admin AFTER UPDATE OR DELETE ON user_grants
   DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
-  WHEN (OLD.role = 'admin' AND OLD.expires_at IS NULL AND OLD.resource_id = OLD.organization_id)
+  WHEN (OLD.role = 'admin' AND OLD.expires_at IS NULL
+    AND (OLD.resource_namespace_id, OLD.resource_id) = (OLD.organization_namespace_id, OLD.organization_id))
   EXECUTE FUNCTION authz_write.check_last_admin();
 
 CREATE FUNCTION authz_write.check_membership_admin() RETURNS TRIGGER
@@ -1612,15 +1635,15 @@ END
 $$;
 
 CREATE TRIGGER user_grants_founded AFTER INSERT ON user_grants
-  FOR EACH ROW WHEN (NEW.resource_id = NEW.organization_id AND NEW.role = 'admin')
+  FOR EACH ROW WHEN ((NEW.resource_namespace_id, NEW.resource_id) = (NEW.organization_namespace_id, NEW.organization_id) AND NEW.role = 'admin')
   EXECUTE FUNCTION authz_write.stamp_founded_at();
 
 CREATE FUNCTION authz_write.grant_founder_admin() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
   INSERT INTO public.user_grants
-    (organization_namespace_id, organization_id, resource_id, user_id, role)
-    SELECT organization.namespace_id, organization.id, organization.id, NEW.user_id, 'admin'::authz.role
+    (organization_namespace_id, organization_id, resource_namespace_id, resource_id, user_id, role)
+    SELECT organization.namespace_id, organization.id, organization.namespace_id, organization.id, NEW.user_id, 'admin'::authz.role
     FROM public.organizations organization
     WHERE organization.namespace_id = NEW.organization_namespace_id AND organization.id = NEW.organization_id
       AND organization.created_by_id = NEW.user_id
@@ -1649,7 +1672,7 @@ CREATE FUNCTION authz_write.accept_invitation() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
   UPDATE public.invitations SET accepted_by_id = NEW.user_id
-    WHERE id = NEW.invitation_id;
+    WHERE namespace_id = NEW.invitation_namespace_id AND id = NEW.invitation_id;
   RETURN NULL;
 END
 $$;

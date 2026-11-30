@@ -20,8 +20,8 @@ SET ROLE app;
 SELECT pg_temp.found_organization(pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001');
 SELECT pg_temp.add_member(pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', '10000000-0000-7000-8000-000000000002');
 SELECT pg_temp.add_member(pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', '10000000-0000-7000-8000-000000000003');
-INSERT INTO user_grants (resource_id, organization_namespace_id, organization_id, role, user_id) VALUES ('20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', 'admin', '10000000-0000-7000-8000-000000000002');
-SELECT pg_temp.create_child_resource('40000000-0000-7000-8000-000000000001', 'folder', '20000000-0000-7000-8000-000000000001');
+INSERT INTO user_grants (resource_id, organization_namespace_id, organization_id, role, user_id, resource_namespace_id) VALUES ('20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', 'admin', '10000000-0000-7000-8000-000000000002', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'));
+SELECT pg_temp.create_child_resource('40000000-0000-7000-8000-000000000001', 'folder', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001');
 INSERT INTO teams (namespace_id, id, organization_namespace_id, organization_id) VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '30000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001');
 SET CONSTRAINTS ALL IMMEDIATE;
 SET CONSTRAINTS ALL DEFERRED;
@@ -41,7 +41,7 @@ SELECT is((SELECT count(*) FROM grantees WHERE id = '30000000-0000-7000-8000-000
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000001');
 SET ROLE app;
 SELECT throws_ok($statement$INSERT INTO teams (namespace_id, id, organization_namespace_id, organization_id) VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '30000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001')$statement$, '23505', NULL, 'a namespace holds one team per local id');
-SELECT throws_ok($statement$INSERT INTO share_links (namespace_id, id, organization_namespace_id, organization_id, token_hash, created_by_id) VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '30000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', decode(repeat('0f', 32), 'hex'), '10000000-0000-7000-8000-000000000001')$statement$, '23505', NULL, 'a link cannot take the local id of a team in the same namespace');
+SELECT throws_ok($statement$INSERT INTO share_links (namespace_id, id, organization_namespace_id, organization_id, created_by_id) VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '30000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', '10000000-0000-7000-8000-000000000001')$statement$, '23505', NULL, 'a link cannot take the local id of a team in the same namespace');
 
 -- A caller creates only in its own namespace, whether another namespace is occupied, absent or reserved.
 SELECT throws_ok($statement$INSERT INTO teams (namespace_id, id, organization_namespace_id, organization_id) VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000002'), '30000000-0000-7000-8000-000000000003', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001')$statement$, '42501', NULL, 'a caller cannot create in another user''s namespace');
@@ -54,21 +54,21 @@ SELECT throws_ok($statement$INSERT INTO teams (namespace_id, id, organization_na
 -- Grants, team walks and visibility compare both components.
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000001');
 SET ROLE app;
-INSERT INTO grants (resource_id, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id, grantee_kind, role) VALUES ('40000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000002'), '30000000-0000-7000-8000-000000000001', 'team', 'reader');
+INSERT INTO grants (resource_id, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id, grantee_kind, role, resource_namespace_id) VALUES ('40000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000002'), '30000000-0000-7000-8000-000000000001', 'team', 'reader', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'));
 RESET ROLE;
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000003');
 SET ROLE app;
 SELECT set_eq($query$SELECT namespace_id, id FROM authz.caller_grantees() WHERE id IN ('30000000-0000-7000-8000-000000000001', '30000000-0000-7000-8000-000000000002')$query$, $expected$VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000002'), '30000000-0000-7000-8000-000000000002'::uuid), (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '30000000-0000-7000-8000-000000000001'::uuid)$expected$, 'a team member reaches the parent pair and not the equal local id in its own namespace');
-SELECT is_empty($query$SELECT id FROM resources WHERE id = '40000000-0000-7000-8000-000000000001'$query$, 'a grant to an equal local id in another namespace reads nothing');
+SELECT is_empty($query$SELECT id FROM resources WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AND id = '40000000-0000-7000-8000-000000000001'$query$, 'a grant to an equal local id in another namespace reads nothing');
 SELECT is((SELECT count(*) FROM grantees WHERE id = '30000000-0000-7000-8000-000000000001'), 2::bigint, 'a member sees the grantee row of each team of its organization');
 RESET ROLE;
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000001');
 SET ROLE app;
-INSERT INTO grants (resource_id, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id, grantee_kind, role) VALUES ('40000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '30000000-0000-7000-8000-000000000001', 'team', 'reader');
+INSERT INTO grants (resource_id, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id, grantee_kind, role, resource_namespace_id) VALUES ('40000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '30000000-0000-7000-8000-000000000001', 'team', 'reader', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'));
 RESET ROLE;
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000003');
 SET ROLE app;
-SELECT results_eq($query$SELECT id FROM resources WHERE id = '40000000-0000-7000-8000-000000000001'$query$, $expected$VALUES ('40000000-0000-7000-8000-000000000001'::uuid)$expected$, 'a grant to a parent team in another namespace reaches the child team''s members');
+SELECT results_eq($query$SELECT id FROM resources WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AND id = '40000000-0000-7000-8000-000000000001'$query$, $expected$VALUES ('40000000-0000-7000-8000-000000000001'::uuid)$expected$, 'a grant to a parent team in another namespace reaches the child team''s members');
 RESET ROLE;
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000004');
 SET ROLE app;
@@ -81,12 +81,12 @@ SELECT results_eq($query$SELECT organization_namespace_id, actor_id, new_row ->>
 -- An installation creates in its own namespace when it acts alone, and is named by both settings together.
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000001');
 SET ROLE app;
-INSERT INTO apps (id, organization_namespace_id, organization_id, name) VALUES ('80000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', 'namespace app');
-INSERT INTO app_installations (namespace_id, id, app_id, organization_namespace_id, organization_id) VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '90000000-0000-7000-8000-000000000001', '80000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001');
+INSERT INTO apps (id, organization_namespace_id, organization_id, name, namespace_id) VALUES ('80000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', 'namespace app', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'));
+INSERT INTO app_installations (namespace_id, id, app_id, organization_namespace_id, organization_id, app_namespace_id) VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '90000000-0000-7000-8000-000000000001', '80000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'));
 RESET ROLE;
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000002');
 SET ROLE app;
-INSERT INTO app_installations (namespace_id, id, app_id, organization_namespace_id, organization_id) VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000002'), '90000000-0000-7000-8000-000000000001', '80000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001');
+INSERT INTO app_installations (namespace_id, id, app_id, organization_namespace_id, organization_id, app_namespace_id) VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000002'), '90000000-0000-7000-8000-000000000001', '80000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'));
 INSERT INTO installation_blocks (organization_namespace_id, organization_id, installation_namespace_id, installation_id) VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000002'), '90000000-0000-7000-8000-000000000001');
 RESET ROLE;
 SET CONSTRAINTS ALL IMMEDIATE;
@@ -131,26 +131,26 @@ SELECT is((SELECT count(*) FROM namespaces WHERE id = :'installation_namespace':
 -- A link is presented by its full identity.
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000003');
 SET ROLE app;
-INSERT INTO share_links (namespace_id, id, organization_namespace_id, organization_id, token_hash, created_by_id) VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000003'), 'a0000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', decode(repeat('0a', 32), 'hex'), '10000000-0000-7000-8000-000000000003');
+INSERT INTO share_links (namespace_id, id, organization_namespace_id, organization_id, created_by_id) VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000003'), 'a0000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', '10000000-0000-7000-8000-000000000003');
 RESET ROLE;
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000001');
 SET ROLE app;
-INSERT INTO grants (resource_id, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id, grantee_kind, role) VALUES ('40000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000003'), 'a0000000-0000-7000-8000-000000000001', 'link', 'reader');
+INSERT INTO grants (resource_id, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id, grantee_kind, role, resource_namespace_id) VALUES ('40000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000003'), 'a0000000-0000-7000-8000-000000000001', 'link', 'reader', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'));
 RESET ROLE;
 SET CONSTRAINTS ALL IMMEDIATE;
 SET CONSTRAINTS ALL DEFERRED;
 SELECT pg_temp.act(NULL);
 SELECT set_config('app.link_ids', jsonb_build_array(jsonb_build_object('namespace_id', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), 'id', 'a0000000-0000-7000-8000-000000000001'))::text, false);
 SET ROLE app;
-SELECT is_empty($query$SELECT id FROM resources WHERE id = '40000000-0000-7000-8000-000000000001'$query$, 'a link id presented under another namespace reads nothing');
+SELECT is_empty($query$SELECT id FROM resources WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AND id = '40000000-0000-7000-8000-000000000001'$query$, 'a link id presented under another namespace reads nothing');
 RESET ROLE;
 SELECT set_config('app.link_ids', jsonb_build_array(jsonb_build_object('namespace_id', pg_temp.namespace_of('10000000-0000-7000-8000-000000000003'), 'id', 'a0000000-0000-7000-8000-000000000001'))::text, false);
 SET ROLE app;
-SELECT results_eq($query$SELECT id FROM resources WHERE id = '40000000-0000-7000-8000-000000000001'$query$, $expected$VALUES ('40000000-0000-7000-8000-000000000001'::uuid)$expected$, 'a link presented by its pair reads its grant');
+SELECT results_eq($query$SELECT id FROM resources WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AND id = '40000000-0000-7000-8000-000000000001'$query$, $expected$VALUES ('40000000-0000-7000-8000-000000000001'::uuid)$expected$, 'a link presented by its pair reads its grant');
 RESET ROLE;
 SELECT set_config('app.link_ids', '[{"id": "a0000000-0000-7000-8000-000000000001"}]', false);
 SET ROLE app;
-SELECT is_empty($query$SELECT id FROM resources WHERE id = '40000000-0000-7000-8000-000000000001'$query$, 'a link id without its namespace reads nothing');
+SELECT is_empty($query$SELECT id FROM resources WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AND id = '40000000-0000-7000-8000-000000000001'$query$, 'a link id without its namespace reads nothing');
 RESET ROLE;
 SELECT set_config('app.link_ids', 'a0000000-0000-7000-8000-000000000001', false);
 SET ROLE app;

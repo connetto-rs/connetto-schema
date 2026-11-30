@@ -28,6 +28,7 @@ pub struct Team {
 
 #[derive(Clone, Debug)]
 pub struct Resource {
+    pub namespace: Id,
     pub id: Id,
     pub kind: &'static str,
     pub parent: Option<Id>,
@@ -37,6 +38,7 @@ pub struct Resource {
 
 #[derive(Clone, Debug)]
 pub struct Grant {
+    pub resource_namespace: Id,
     pub resource: Id,
     pub grantee_namespace: Id,
     pub grantee: Id,
@@ -47,6 +49,7 @@ pub struct Grant {
 
 #[derive(Clone, Debug)]
 pub struct UserGrant {
+    pub resource_namespace: Id,
     pub resource: Id,
     pub user: Id,
     pub role: &'static str,
@@ -123,6 +126,7 @@ impl Organization {
             deactivated,
             teams: Vec::new(),
             resources: vec![Resource {
+                namespace,
                 id,
                 kind: "organization",
                 parent: None,
@@ -165,6 +169,7 @@ impl Organization {
             next += 1;
             depth.push(parent.map_or(1, |parent| depth[parent + 1] + 1));
             self.resources.push(Resource {
+                namespace: self.namespace,
                 id,
                 kind: "folder",
                 parent: Some(parent.map_or(self.id, |parent| self.folders[parent])),
@@ -182,6 +187,7 @@ impl Organization {
             let id = Id::new(Kind::Resource, self.group, local(next));
             next += 1;
             self.resources.push(Resource {
+                namespace: self.namespace,
                 id,
                 kind: "project",
                 parent: Some(parent),
@@ -194,12 +200,13 @@ impl Organization {
             let parent = self.projects[random.below(self.projects.len())];
             let id = Id::new(Kind::Resource, self.group, local(next));
             next += 1;
-            let creator = self.users[active[random.below(active.len())]];
+            let creator = active[random.below(active.len())];
             self.resources.push(Resource {
+                namespace: self.user_namespaces[creator],
                 id,
                 kind: "ownable",
                 parent: Some(parent),
-                created_by: Some(creator),
+                created_by: Some(self.users[creator]),
                 archived: false,
             });
             self.ownables.push(id);
@@ -236,6 +243,7 @@ impl Organization {
 
     fn grants(&mut self, random: &mut Random, active: &[usize]) {
         self.grants.push(Grant {
+            resource_namespace: self.namespace,
             resource: self.folders[0],
             grantee_namespace: self.namespace,
             grantee: self.id,
@@ -245,6 +253,7 @@ impl Organization {
         });
         for (position, team) in self.teams.iter().enumerate() {
             self.grants.push(Grant {
+                resource_namespace: self.namespace,
                 resource: self.projects[position % self.projects.len()],
                 grantee_namespace: self.namespace,
                 grantee: team.id,
@@ -267,6 +276,7 @@ impl Organization {
             let resource = containers[random.below(containers.len())];
             if granted.insert((resource, user)) {
                 self.user_grants.push(UserGrant {
+                    resource_namespace: self.namespace,
                     resource,
                     user: self.users[user],
                     role: if random.chance(1, 2) {
@@ -286,6 +296,7 @@ impl Organization {
                 expired: link % 3 == 2,
             });
             self.grants.push(Grant {
+                resource_namespace: self.namespace,
                 resource: containers[random.below(containers.len())],
                 grantee_namespace: self.namespace,
                 grantee: id,
@@ -300,6 +311,16 @@ impl Organization {
     #[must_use]
     pub fn founder(&self) -> Id {
         self.users[0]
+    }
+
+    /// The creator namespace of a base resource, or the founder namespace for added resources.
+    #[must_use]
+    pub fn resource_namespace(&self, resource: Id) -> Id {
+        self.resources
+            .binary_search_by_key(&resource, |resource| resource.id)
+            .map_or(self.namespace, |position| {
+                self.resources[position].namespace
+            })
     }
 
     /// Writes every row of the organization into `batch`.
@@ -386,6 +407,7 @@ impl Organization {
         batch.push(
             Table::Apps,
             &[
+                self.namespace.into(),
                 self.app.into(),
                 self.namespace.into(),
                 self.id.into(),
@@ -397,6 +419,7 @@ impl Organization {
             &[
                 self.namespace.into(),
                 self.installation.into(),
+                self.namespace.into(),
                 self.app.into(),
                 self.namespace.into(),
                 self.id.into(),
@@ -421,8 +444,7 @@ impl Organization {
                 ],
             );
         }
-        for (position, link) in self.links.iter().enumerate() {
-            let token = token(self.group, position);
+        for link in &self.links {
             batch.push(
                 Table::ShareLinks,
                 &[
@@ -430,7 +452,6 @@ impl Organization {
                     link.id.into(),
                     self.namespace.into(),
                     self.id.into(),
-                    Value::Bytes(&token),
                     if link.expired {
                         PAST.into()
                     } else {
@@ -469,6 +490,7 @@ impl Organization {
             batch.push(
                 Table::Invitations,
                 &[
+                    self.namespace.into(),
                     (*invitation).into(),
                     self.namespace.into(),
                     self.id.into(),
@@ -501,10 +523,12 @@ pub fn emit_resource(batch: &mut Batch, namespace: Id, organization: Id, resourc
     batch.push(
         Table::Resources,
         &[
+            resource.namespace.into(),
             resource.id.into(),
             resource.kind.into(),
             namespace.into(),
             organization.into(),
+            resource.parent.map(|_| namespace).into(),
             resource.parent.into(),
             resource.created_by.into(),
             if resource.archived {
@@ -522,6 +546,7 @@ pub fn emit_grant(batch: &mut Batch, namespace: Id, organization: Id, grant: &Gr
     batch.push(
         Table::Grants,
         &[
+            grant.resource_namespace.into(),
             grant.resource.into(),
             namespace.into(),
             organization.into(),
@@ -543,6 +568,7 @@ pub fn emit_user_grant(batch: &mut Batch, namespace: Id, organization: Id, grant
     batch.push(
         Table::UserGrants,
         &[
+            grant.resource_namespace.into(),
             grant.resource.into(),
             namespace.into(),
             organization.into(),
@@ -555,15 +581,6 @@ pub fn emit_user_grant(batch: &mut Batch, namespace: Id, organization: Id, grant
             },
         ],
     );
-}
-
-/// The 32-byte token hash of link `position` in `group`, unique per link.
-#[must_use]
-pub fn token(group: u32, position: usize) -> [u8; 32] {
-    let mut token = [0_u8; 32];
-    token[..4].copy_from_slice(&group.to_be_bytes());
-    token[4..12].copy_from_slice(&local(position).to_be_bytes());
-    token
 }
 
 fn row_of(id: Id) -> String {
@@ -639,6 +656,17 @@ mod tests {
             let parent =
                 position(resource.parent.expect("non-root has a parent")).expect("parent exists");
             assert!(parent < index, "parents load before children");
+            if let Some(creator) = resource.created_by {
+                let creator_position = first
+                    .users
+                    .iter()
+                    .position(|user| *user == creator)
+                    .expect("creator exists");
+                assert_eq!(resource.namespace, first.user_namespaces[creator_position]);
+            } else {
+                assert_eq!(resource.namespace, first.namespace);
+            }
+            assert_eq!(first.resource_namespace(resource.id), resource.namespace);
         }
         assert!(first.teams.iter().all(|team| {
             team.members

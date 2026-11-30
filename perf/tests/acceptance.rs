@@ -64,13 +64,13 @@ fn broken(finding: Option<&Finding>, assertion: Assertion, mentioning: &str) -> 
     })
 }
 
-const POINT_READ: &str = "-- persona: broad_admin\n-- class: point read\nSELECT id, kind FROM resources WHERE id = {ownable}\n";
+const POINT_READ: &str = "-- persona: broad_admin\n-- class: point read\nSELECT namespace_id, id, kind FROM resources WHERE namespace_id = {ownable_namespace} AND id = {ownable}\n";
 
 #[test]
 fn resources_select_before_pr_37_fails_naming_its_policy_and_helper() {
     let report = check(
         "perf_pr37",
-        "ALTER POLICY resources_select ON resources USING (id = ANY (ARRAY(SELECT authz.resources_with('reader'))))",
+        "ALTER POLICY resources_select ON resources USING ((namespace_id, id) IN (SELECT * FROM authz.resources_with('reader')))",
         &[("point", POINT_READ)],
     );
     let failed = finding(&report, "known query point (reachable)").expect("the point read fails");
@@ -98,7 +98,7 @@ fn resources_select_before_pr_37_fails_naming_its_policy_and_helper() {
 
 #[test]
 fn a_session_helper_unwrapped_in_a_row_filter_fails_and_passes_wrapped() {
-    const SHARE: &str = "-- persona: broad_admin\n-- class: single-row write\nUPDATE resources SET writers_can_share = TRUE WHERE id = {ownable}\n";
+    const SHARE: &str = "-- persona: broad_admin\n-- class: single-row write\nUPDATE resources SET writers_can_share = TRUE WHERE namespace_id = {ownable_namespace} AND id = {ownable}\n";
     let unwrap = "DO $unwrap$ BEGIN EXECUTE replace(pg_get_functiondef('authz.resources_with(authz.role)'::regprocedure),
         '(SELECT authz.acting_installation_id()) IS NULL', 'authz.acting_installation_id() IS NULL'); END $unwrap$";
     let mutated = check("perf_unwrapped", unwrap, &[("share", SHARE)]);
@@ -125,8 +125,7 @@ fn a_session_helper_unwrapped_in_a_row_filter_fails_and_passes_wrapped() {
 
 #[test]
 fn resource_moves_fails_for_building_its_admin_set_twice_and_passes_built_once() {
-    const MOVES: &str =
-        "-- persona: broad_admin\n-- class: reach read\nSELECT id, parent_id FROM resource_moves\n";
+    const MOVES: &str = "-- persona: broad_admin\n-- class: reach read\nSELECT namespace_id, id, parent_namespace_id, parent_id FROM resource_moves\n";
     let twice = check("perf_moves_twice", "", &[("moves", MOVES)]);
     assert!(
         broken(
@@ -139,15 +138,15 @@ fn resource_moves_fails_for_building_its_admin_set_twice_and_passes_built_once()
     );
     let once = "ALTER VIEW resource_moves RESET (check_option);
         CREATE OR REPLACE VIEW resource_moves WITH (security_barrier = true) AS
-        SELECT resource.id, resource.kind, resource.parent_id, resource.parent_kind
+        SELECT resource.namespace_id, resource.id, resource.kind, resource.parent_namespace_id, resource.parent_id, resource.parent_kind
         FROM resources resource
-        CROSS JOIN (SELECT ARRAY(SELECT authz.resources_with('admin'::authz.role)) AS ids OFFSET 0) admin
-        WHERE resource.id = ANY (ARRAY(SELECT authz.resources_with('reader'::authz.role)))
+        CROSS JOIN (SELECT ARRAY(SELECT ROW(namespace_id, id) FROM authz.resources_with('admin'::authz.role)) AS ids OFFSET 0) admin
+        WHERE (resource.namespace_id, resource.id) IN (SELECT * FROM authz.resources_with('reader'::authz.role))
           AND NOT resource.archived AND NOT resource.parent_archived
           AND ((resource.kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind)
-              AND resource.parent_id = ANY (admin.ids))
-            OR (resource.kind = 'ownable'::authz.resource_kind AND resource.id = ANY (admin.ids)
-              AND resource.parent_id = ANY (ARRAY(SELECT authz.resources_with('writer'::authz.role)))))";
+              AND ROW(resource.parent_namespace_id, resource.parent_id) = ANY (admin.ids))
+            OR (resource.kind = 'ownable'::authz.resource_kind AND ROW(resource.namespace_id, resource.id) = ANY (admin.ids)
+              AND (resource.parent_namespace_id, resource.parent_id) IN (SELECT * FROM authz.resources_with('writer'::authz.role))))";
     let built_once = check("perf_moves_once", once, &[("moves", MOVES)]);
     assert!(
         !broken(
@@ -162,7 +161,8 @@ fn resource_moves_fails_for_building_its_admin_set_twice_and_passes_built_once()
 
 #[test]
 fn residual_reads_walking_an_array_fail_and_hashed_ones_pass() {
-    const LIST: &str = "-- persona: member\n-- class: reach read\nSELECT id, kind FROM resources\n";
+    const LIST: &str =
+        "-- persona: member\n-- class: reach read\nSELECT namespace_id, id, kind FROM resources\n";
     let walked = "ALTER POLICY resources_select ON resources
       USING ((kind = 'ownable'::authz.resource_kind
           AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.organization_resources_with('ownable')))
@@ -170,7 +170,7 @@ fn residual_reads_walking_an_array_fail_and_hashed_ones_pass() {
           AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('reader'))
           AND ((SELECT authz.acting_installation_id()) IS NULL
             OR (organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.capped_kinds('reader'))))
-        OR id = ANY (ARRAY(SELECT authz.residual_read_resources()))
+        OR ROW(namespace_id, id) = ANY (ARRAY(SELECT ROW(namespace_id, id) FROM authz.residual_read_resources()))
         OR ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.founded_organizations())
           AND (SELECT authz.acting_installation_id()) IS NULL))";
     let source = "known query list (single)";

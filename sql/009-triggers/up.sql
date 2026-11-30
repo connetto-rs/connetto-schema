@@ -20,7 +20,7 @@ GRANT UPDATE (accepted_by_id) ON invitations TO authz_writer;
 GRANT INSERT ON audit_events, platform_audit_events TO authz_writer;
 GRANT SELECT ON audit_events TO authz_writer;
 GRANT DELETE ON user_grants TO authz_writer;
-GRANT INSERT (organization_namespace_id, organization_id, resource_id, user_id, role)
+GRANT INSERT (organization_namespace_id, organization_id, resource_namespace_id, resource_id, user_id, role)
   ON user_grants TO authz_writer;
 GRANT DELETE ON resources TO authz_writer;
 
@@ -202,7 +202,7 @@ CREATE FUNCTION authz_write.copy_resource_archive() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
   SELECT parent.kind, parent.archived INTO NEW.parent_kind, NEW.parent_archived
-    FROM public.resources parent WHERE parent.id = NEW.parent_id;
+    FROM public.resources parent WHERE parent.namespace_id = NEW.parent_namespace_id AND parent.id = NEW.parent_id;
   NEW.parent_archived := coalesce(NEW.parent_archived, FALSE);
   NEW.inherits_archive := NEW.parent_archived;
   RETURN NEW;
@@ -212,7 +212,8 @@ $$;
 CREATE FUNCTION authz_write.copy_grant_archive() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
-  NEW.resource_archived := coalesce((SELECT resource.archived FROM public.resources resource WHERE resource.id = NEW.resource_id), FALSE);
+  NEW.resource_archived := coalesce((SELECT resource.archived FROM public.resources resource
+    WHERE resource.namespace_id = NEW.resource_namespace_id AND resource.id = NEW.resource_id), FALSE);
   RETURN NEW;
 END
 $$;
@@ -228,7 +229,7 @@ $$;
 CREATE TRIGGER resources_copy_archive BEFORE INSERT ON resources
   FOR EACH ROW EXECUTE FUNCTION authz_write.copy_resource_archive();
 CREATE TRIGGER resources_move_copy_archive BEFORE UPDATE ON resources
-  FOR EACH ROW WHEN (OLD.parent_id IS DISTINCT FROM NEW.parent_id)
+  FOR EACH ROW WHEN ((OLD.parent_namespace_id, OLD.parent_id) IS DISTINCT FROM (NEW.parent_namespace_id, NEW.parent_id))
   EXECUTE FUNCTION authz_write.copy_resource_archive();
 CREATE TRIGGER resources_update_inherit_archive BEFORE UPDATE OF parent_archived ON resources
   FOR EACH ROW WHEN (OLD.parent_archived IS DISTINCT FROM NEW.parent_archived)
@@ -236,13 +237,13 @@ CREATE TRIGGER resources_update_inherit_archive BEFORE UPDATE OF parent_archived
 CREATE TRIGGER grants_copy_archive BEFORE INSERT ON grants
   FOR EACH ROW EXECUTE FUNCTION authz_write.copy_grant_archive();
 CREATE TRIGGER grants_move_copy_archive BEFORE UPDATE ON grants
-  FOR EACH ROW WHEN (OLD.resource_id IS DISTINCT FROM NEW.resource_id)
+  FOR EACH ROW WHEN ((OLD.resource_namespace_id, OLD.resource_id) IS DISTINCT FROM (NEW.resource_namespace_id, NEW.resource_id))
   EXECUTE FUNCTION authz_write.copy_grant_archive();
 
 CREATE TRIGGER user_grants_copy_archive BEFORE INSERT ON user_grants
   FOR EACH ROW EXECUTE FUNCTION authz_write.copy_grant_archive();
 CREATE TRIGGER user_grants_move_copy_archive BEFORE UPDATE ON user_grants
-  FOR EACH ROW WHEN (OLD.resource_id IS DISTINCT FROM NEW.resource_id)
+  FOR EACH ROW WHEN ((OLD.resource_namespace_id, OLD.resource_id) IS DISTINCT FROM (NEW.resource_namespace_id, NEW.resource_id))
   EXECUTE FUNCTION authz_write.copy_grant_archive();
 
 CREATE FUNCTION authz_write.lock_organization(target_namespace UUID, target_organization UUID) RETURNS BOOLEAN
@@ -300,24 +301,25 @@ DECLARE
   contains_cycle BOOLEAN;
 BEGIN
   PERFORM authz_write.lock_organization(NEW.organization_namespace_id, NEW.organization_id);
-  WITH RECURSIVE ancestors (id, depth) AS (
-    SELECT NEW.parent_id, 1
+  WITH RECURSIVE ancestors (namespace_id, id, depth) AS (
+    SELECT NEW.parent_namespace_id, NEW.parent_id, 1
     UNION
-    SELECT resource.parent_id, ancestors.depth + 1 FROM public.resources resource
-    JOIN ancestors ON resource.id = ancestors.id
+    SELECT resource.parent_namespace_id, resource.parent_id, ancestors.depth + 1 FROM public.resources resource
+    JOIN ancestors ON resource.namespace_id = ancestors.namespace_id AND resource.id = ancestors.id
     WHERE resource.parent_id IS NOT NULL
-      AND ancestors.depth <= authz.max_tree_depth() AND ancestors.id <> NEW.id
+      AND ancestors.depth <= authz.max_tree_depth() AND (ancestors.namespace_id, ancestors.id) <> (NEW.namespace_id, NEW.id)
   )
-  SELECT max(ancestors.depth) FILTER (WHERE ancestors.id <> NEW.organization_id), bool_or(ancestors.id = NEW.id)
+  SELECT max(ancestors.depth) FILTER (WHERE (ancestors.namespace_id, ancestors.id) <> (NEW.organization_namespace_id, NEW.organization_id)),
+    bool_or(ancestors.namespace_id = NEW.namespace_id AND ancestors.id = NEW.id)
     INTO ancestor_depth, contains_cycle FROM ancestors;
   IF contains_cycle THEN
     RAISE EXCEPTION 'resource % would become its own ancestor', NEW.id USING ERRCODE = 'check_violation';
   END IF;
-  WITH RECURSIVE descendants (id, depth) AS (
-    SELECT NEW.id, 1
+  WITH RECURSIVE descendants (namespace_id, id, depth) AS (
+    SELECT NEW.namespace_id, NEW.id, 1
     UNION
-    SELECT resource.id, descendants.depth + 1 FROM public.resources resource
-    JOIN descendants ON resource.parent_id = descendants.id
+    SELECT resource.namespace_id, resource.id, descendants.depth + 1 FROM public.resources resource
+    JOIN descendants ON resource.parent_namespace_id = descendants.namespace_id AND resource.parent_id = descendants.id
     WHERE resource.kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind) AND descendants.depth <= authz.max_tree_depth()
   )
   SELECT max(descendants.depth) INTO descendant_depth FROM descendants;
@@ -341,8 +343,8 @@ CREATE TRIGGER resources_shape BEFORE INSERT ON resources
   EXECUTE FUNCTION authz_write.check_resource_parent();
 CREATE TRIGGER resources_update_shape BEFORE UPDATE ON resources
   FOR EACH ROW WHEN (NEW.kind IN ('folder', 'project')
-    AND (OLD.id, OLD.organization_namespace_id, OLD.organization_id, OLD.kind, OLD.parent_id)
-      IS DISTINCT FROM (NEW.id, NEW.organization_namespace_id, NEW.organization_id, NEW.kind, NEW.parent_id))
+    AND (OLD.namespace_id, OLD.id, OLD.organization_namespace_id, OLD.organization_id, OLD.kind, OLD.parent_namespace_id, OLD.parent_id)
+      IS DISTINCT FROM (NEW.namespace_id, NEW.id, NEW.organization_namespace_id, NEW.organization_id, NEW.kind, NEW.parent_namespace_id, NEW.parent_id))
   EXECUTE FUNCTION authz_write.check_resource_parent();
 
 CREATE FUNCTION authz_write.has_active_admin(target_namespace UUID, target_organization UUID) RETURNS BOOLEAN
@@ -353,7 +355,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
       ON membership.organization_namespace_id = permission.organization_namespace_id
         AND membership.organization_id = permission.organization_id
         AND membership.user_id = permission.user_id
-    WHERE permission.resource_id = target_organization
+    WHERE permission.resource_namespace_id = target_namespace AND permission.resource_id = target_organization
       AND permission.organization_namespace_id = target_namespace AND permission.organization_id = target_organization
       AND permission.role = 'admin'::authz.role AND permission.expires_at IS NULL
       AND membership.state = 'active'::authz.membership_state
@@ -382,7 +384,8 @@ $$;
 
 CREATE CONSTRAINT TRIGGER user_grants_last_admin AFTER UPDATE OR DELETE ON user_grants
   DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
-  WHEN (OLD.role = 'admin' AND OLD.expires_at IS NULL AND OLD.resource_id = OLD.organization_id)
+  WHEN (OLD.role = 'admin' AND OLD.expires_at IS NULL
+    AND (OLD.resource_namespace_id, OLD.resource_id) = (OLD.organization_namespace_id, OLD.organization_id))
   EXECUTE FUNCTION authz_write.check_last_admin();
 
 CREATE FUNCTION authz_write.check_membership_admin() RETURNS TRIGGER
@@ -442,15 +445,15 @@ END
 $$;
 
 CREATE TRIGGER user_grants_founded AFTER INSERT ON user_grants
-  FOR EACH ROW WHEN (NEW.resource_id = NEW.organization_id AND NEW.role = 'admin')
+  FOR EACH ROW WHEN ((NEW.resource_namespace_id, NEW.resource_id) = (NEW.organization_namespace_id, NEW.organization_id) AND NEW.role = 'admin')
   EXECUTE FUNCTION authz_write.stamp_founded_at();
 
 CREATE FUNCTION authz_write.grant_founder_admin() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
   INSERT INTO public.user_grants
-    (organization_namespace_id, organization_id, resource_id, user_id, role)
-    SELECT organization.namespace_id, organization.id, organization.id, NEW.user_id, 'admin'::authz.role
+    (organization_namespace_id, organization_id, resource_namespace_id, resource_id, user_id, role)
+    SELECT organization.namespace_id, organization.id, organization.namespace_id, organization.id, NEW.user_id, 'admin'::authz.role
     FROM public.organizations organization
     WHERE organization.namespace_id = NEW.organization_namespace_id AND organization.id = NEW.organization_id
       AND organization.created_by_id = NEW.user_id
@@ -479,7 +482,7 @@ CREATE FUNCTION authz_write.accept_invitation() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
   UPDATE public.invitations SET accepted_by_id = NEW.user_id
-    WHERE id = NEW.invitation_id;
+    WHERE namespace_id = NEW.invitation_namespace_id AND id = NEW.invitation_id;
   RETURN NULL;
 END
 $$;

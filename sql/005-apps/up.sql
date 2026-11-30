@@ -1,8 +1,10 @@
 CREATE TABLE apps (
-  id UUID PRIMARY KEY,
+  namespace_id UUID NOT NULL,
+  id UUID NOT NULL,
   organization_namespace_id UUID NOT NULL,
   organization_id UUID NOT NULL,
   name TEXT NOT NULL CHECK (name <> '' AND length(name) <= 200),
+  PRIMARY KEY (namespace_id, id),
   FOREIGN KEY (organization_namespace_id, organization_id) REFERENCES organizations (namespace_id, id)
 );
 CREATE INDEX ON apps (organization_namespace_id, organization_id);
@@ -14,17 +16,19 @@ CREATE TABLE app_installations (
   namespace_id UUID NOT NULL,
   id UUID NOT NULL,
   kind authz.grantee_kind GENERATED ALWAYS AS ('installation') STORED NOT NULL,
-  app_id UUID NOT NULL REFERENCES apps (id),
+  app_namespace_id UUID NOT NULL,
+  app_id UUID NOT NULL,
   organization_namespace_id UUID NOT NULL,
   organization_id UUID NOT NULL,
   owned_namespace_id UUID NOT NULL UNIQUE DEFAULT gen_random_uuid(),
   PRIMARY KEY (namespace_id, id),
   UNIQUE (organization_namespace_id, organization_id, namespace_id, id),
+  FOREIGN KEY (app_namespace_id, app_id) REFERENCES apps (namespace_id, id),
   FOREIGN KEY (namespace_id, id, kind) REFERENCES grantees (namespace_id, id, kind) DEFERRABLE INITIALLY DEFERRED,
   FOREIGN KEY (organization_namespace_id, organization_id) REFERENCES organizations (namespace_id, id),
   FOREIGN KEY (owned_namespace_id) REFERENCES namespaces (id) DEFERRABLE INITIALLY DEFERRED
 );
-CREATE INDEX ON app_installations (app_id);
+CREATE INDEX ON app_installations (app_namespace_id, app_id);
 ALTER TABLE app_installations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app_installations FORCE ROW LEVEL SECURITY;
 

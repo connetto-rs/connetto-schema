@@ -1,9 +1,11 @@
 CREATE TABLE resources (
-  id UUID PRIMARY KEY,
+  namespace_id UUID NOT NULL,
+  id UUID NOT NULL,
   kind authz.resource_kind NOT NULL,
   organization_namespace_id UUID NOT NULL,
   organization_id UUID NOT NULL,
-  parent_id UUID CHECK (parent_id <> id),
+  parent_namespace_id UUID,
+  parent_id UUID,
   parent_kind authz.resource_kind,
   created_by_id UUID,
   archived_at TIMESTAMPTZ,
@@ -11,10 +13,14 @@ CREATE TABLE resources (
   inherits_archive BOOLEAN NOT NULL DEFAULT FALSE,
   archived BOOLEAN GENERATED ALWAYS AS (archived_at IS NOT NULL OR inherits_archive) STORED NOT NULL,
   writers_can_share BOOLEAN NOT NULL DEFAULT FALSE,
-  UNIQUE (id, parent_id),
-  UNIQUE (organization_namespace_id, organization_id, id, archived),
-  UNIQUE (organization_namespace_id, organization_id, id, kind, archived),
-  CHECK ((kind = 'organization'::authz.resource_kind) = (id = organization_id)),
+  PRIMARY KEY (namespace_id, id),
+  UNIQUE (organization_namespace_id, organization_id, namespace_id, id, archived),
+  UNIQUE (organization_namespace_id, organization_id, namespace_id, id, kind, archived),
+  -- Extension schemas pin their copy of a resource's parent through this key, so moving the resource rewrites the copy.
+  UNIQUE (namespace_id, id, parent_namespace_id, parent_id),
+  CHECK ((parent_namespace_id IS NULL) = (parent_id IS NULL)),
+  CHECK ((parent_namespace_id, parent_id) <> (namespace_id, id)),
+  CHECK ((kind = 'organization'::authz.resource_kind) = ((namespace_id, id) = (organization_namespace_id, organization_id))),
   CHECK ((kind = 'organization'::authz.resource_kind) = (parent_id IS NULL)),
   CHECK ((kind = 'organization'::authz.resource_kind) = (parent_kind IS NULL)),
   CHECK (
@@ -28,10 +34,10 @@ CREATE TABLE resources (
   FOREIGN KEY (organization_namespace_id, organization_id) REFERENCES organizations (namespace_id, id),
   FOREIGN KEY (created_by_id) REFERENCES users (id),
   CONSTRAINT resources_parent_archive_fkey
-    FOREIGN KEY (organization_namespace_id, organization_id, parent_id, parent_kind, parent_archived)
-    REFERENCES resources (organization_namespace_id, organization_id, id, kind, archived) ON UPDATE CASCADE ON DELETE CASCADE
+    FOREIGN KEY (organization_namespace_id, organization_id, parent_namespace_id, parent_id, parent_kind, parent_archived)
+    REFERENCES resources (organization_namespace_id, organization_id, namespace_id, id, kind, archived) ON UPDATE CASCADE ON DELETE CASCADE
 );
-CREATE INDEX ON resources (parent_id);
+CREATE INDEX ON resources (parent_namespace_id, parent_id);
 CREATE INDEX ON resources (created_by_id);
 ALTER TABLE resources ENABLE ROW LEVEL SECURITY;
 ALTER TABLE resources FORCE ROW LEVEL SECURITY;

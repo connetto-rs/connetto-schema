@@ -1,4 +1,5 @@
 CREATE TABLE grants (
+  resource_namespace_id UUID NOT NULL,
   resource_id UUID NOT NULL,
   organization_namespace_id UUID NOT NULL,
   organization_id UUID NOT NULL,
@@ -8,9 +9,9 @@ CREATE TABLE grants (
   role authz.role NOT NULL,
   expires_at TIMESTAMPTZ,
   resource_archived BOOLEAN NOT NULL DEFAULT FALSE,
-  PRIMARY KEY (resource_id, grantee_namespace_id, grantee_id),
-  FOREIGN KEY (organization_namespace_id, organization_id, resource_id, resource_archived)
-    REFERENCES resources (organization_namespace_id, organization_id, id, archived) ON UPDATE CASCADE ON DELETE CASCADE,
+  PRIMARY KEY (resource_namespace_id, resource_id, grantee_namespace_id, grantee_id),
+  FOREIGN KEY (organization_namespace_id, organization_id, resource_namespace_id, resource_id, resource_archived)
+    REFERENCES resources (organization_namespace_id, organization_id, namespace_id, id, archived) ON UPDATE CASCADE ON DELETE CASCADE,
   FOREIGN KEY (grantee_namespace_id, grantee_id, grantee_kind) REFERENCES grantees (namespace_id, id, kind) ON DELETE CASCADE,
   CHECK (grantee_kind NOT IN ('everyone'::authz.grantee_kind, 'signed_in'::authz.grantee_kind, 'link'::authz.grantee_kind) OR role < 'admin'::authz.role)
 );
@@ -19,6 +20,7 @@ ALTER TABLE grants ENABLE ROW LEVEL SECURITY;
 ALTER TABLE grants FORCE ROW LEVEL SECURITY;
 
 CREATE TABLE user_grants (
+  resource_namespace_id UUID NOT NULL,
   resource_id UUID NOT NULL,
   organization_namespace_id UUID NOT NULL,
   organization_id UUID NOT NULL,
@@ -26,9 +28,9 @@ CREATE TABLE user_grants (
   role authz.role NOT NULL,
   expires_at TIMESTAMPTZ,
   resource_archived BOOLEAN NOT NULL DEFAULT FALSE,
-  PRIMARY KEY (resource_id, user_id),
-  FOREIGN KEY (organization_namespace_id, organization_id, resource_id, resource_archived)
-    REFERENCES resources (organization_namespace_id, organization_id, id, archived) ON UPDATE CASCADE ON DELETE CASCADE
+  PRIMARY KEY (resource_namespace_id, resource_id, user_id),
+  FOREIGN KEY (organization_namespace_id, organization_id, resource_namespace_id, resource_id, resource_archived)
+    REFERENCES resources (organization_namespace_id, organization_id, namespace_id, id, archived) ON UPDATE CASCADE ON DELETE CASCADE
 );
 CREATE INDEX ON user_grants (user_id);
 ALTER TABLE user_grants ENABLE ROW LEVEL SECURITY;
@@ -40,7 +42,6 @@ CREATE TABLE share_links (
   kind authz.grantee_kind GENERATED ALWAYS AS ('link') STORED NOT NULL,
   organization_namespace_id UUID NOT NULL,
   organization_id UUID NOT NULL,
-  token_hash BYTEA NOT NULL UNIQUE CHECK (octet_length(token_hash) = 32),
   expires_at TIMESTAMPTZ,
   revoked_at TIMESTAMPTZ,
   created_by_id UUID NOT NULL,

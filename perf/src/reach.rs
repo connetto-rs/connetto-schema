@@ -599,7 +599,7 @@ mod tests {
     fn helpers_called_in_with_check_belong_to_the_policy() {
         let insert = Policy {
             check: Some(
-                "parent_id = ANY (ARRAY(SELECT authz.resources_with('admin'::authz.role)))"
+                "(parent_namespace_id, parent_id) IN (SELECT * FROM authz.resources_with('admin'::authz.role))"
                     .to_owned(),
             ),
             ..policy("resources_insert", true, &[Command::Insert], None)

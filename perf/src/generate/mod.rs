@@ -12,7 +12,7 @@ use copy::{Batch, Table, Value};
 use id::{Id, Kind};
 use organization::{
     Clock, FUTURE, Grant, Organization, PAST, Resource, Shape, UserGrant, emit_grant,
-    emit_resource, emit_user_grant, local, token,
+    emit_resource, emit_user_grant, local,
 };
 
 /// The local numbers persona rows take inside a tenant group, above every
@@ -511,7 +511,7 @@ impl Generator {
 
         for link in self.persona_links(Pass::Base) {
             let organization = self.plain_organization(link.position);
-            Self::link(batch, &organization, &link, PERSONA_LOCAL);
+            Self::link(batch, &organization, &link);
         }
 
         let installation = self.organization(layout.installation);
@@ -573,6 +573,7 @@ impl Generator {
                 deep.namespace,
                 deep.id,
                 &Resource {
+                    namespace: deep.namespace,
                     id,
                     kind,
                     parent: Some(parent),
@@ -593,6 +594,7 @@ impl Generator {
                 deep.namespace,
                 deep.id,
                 &Resource {
+                    namespace: deep.namespace,
                     id,
                     kind: "ownable",
                     parent: Some(parent),
@@ -609,6 +611,7 @@ impl Generator {
             wide.namespace,
             wide.id,
             &Resource {
+                namespace: wide.namespace,
                 id: folder,
                 kind: "folder",
                 parent: Some(wide.id),
@@ -623,6 +626,7 @@ impl Generator {
                 wide.namespace,
                 wide.id,
                 &Resource {
+                    namespace: wide.namespace,
                     id,
                     kind: "project",
                     parent: Some(folder),
@@ -639,6 +643,7 @@ impl Generator {
             archived.namespace,
             archived.id,
             &Resource {
+                namespace: archived.namespace,
                 id: folder,
                 kind: "folder",
                 parent: Some(archived.id),
@@ -657,6 +662,7 @@ impl Generator {
                 archived.namespace,
                 archived.id,
                 &Resource {
+                    namespace: archived.namespace,
                     id,
                     kind: "project",
                     parent: Some(folder),
@@ -675,6 +681,7 @@ impl Generator {
                     archived.namespace,
                     archived.id,
                     &Resource {
+                        namespace: archived.namespace,
                         id: child,
                         kind: "ownable",
                         parent: Some(id),
@@ -769,7 +776,7 @@ impl Generator {
             .filter(|link| link.in_reach)
         {
             let organization = self.reach_organization(link.position);
-            Self::link(batch, &organization, &link, REACH_LOCAL);
+            Self::link(batch, &organization, &link);
         }
         let installation = self.organization(self.layout.installation);
         for position in 0..more(self.sizes.installation_grants) {
@@ -783,6 +790,7 @@ impl Generator {
                 installation.namespace,
                 installation.id,
                 &Resource {
+                    namespace: installation.namespace,
                     id,
                     kind: "project",
                     parent: Some(installation.id),
@@ -883,8 +891,7 @@ impl Generator {
         links
     }
 
-    fn link(batch: &mut Batch, organization: &Organization, link: &PersonaLink, offset: usize) {
-        let token = token(organization.group, offset + link.position);
+    fn link(batch: &mut Batch, organization: &Organization, link: &PersonaLink) {
         batch.push(
             Table::ShareLinks,
             &[
@@ -892,7 +899,6 @@ impl Generator {
                 link.id.into(),
                 organization.namespace.into(),
                 organization.id.into(),
-                Value::Bytes(&token),
                 Value::Null,
                 if link.revoked {
                     PAST.into()
@@ -936,6 +942,7 @@ impl Generator {
             batch.push(
                 Table::Grants,
                 &[
+                    organization.namespace.into(),
                     resource.into(),
                     organization.namespace.into(),
                     organization.id.into(),
@@ -1020,6 +1027,13 @@ impl Generator {
                     set(&mut reachable, "project", project.to_string());
                     set(
                         &mut reachable,
+                        "ownable_namespace",
+                        organization
+                            .resource_namespace(ownable_under(&organization, project))
+                            .to_string(),
+                    );
+                    set(
+                        &mut reachable,
                         "ownable",
                         ownable_under(&organization, project).to_string(),
                     );
@@ -1038,7 +1052,10 @@ impl Generator {
                     let wide = self.organization(layout.broad + 1);
                     let archived = self.organization(layout.broad + 2);
                     reachable.push(("wide_folder", wide_folder(&wide).to_string()));
+                    reachable.push(("wide_folder_namespace", wide.namespace.to_string()));
                     reachable.push(("archived_folder", archived_folder(&archived).to_string()));
+                    reachable.push(("archived_folder_namespace", archived.namespace.to_string()));
+                    reachable.push(("deep_ownable_namespace", organization.namespace.to_string()));
                     reachable.push((
                         "deep_project",
                         Id::new(
@@ -1121,6 +1138,18 @@ fn entities(organization: &Organization) -> Vec<(&'static str, String)> {
     vec![
         ("organization_namespace", organization.namespace.to_string()),
         ("organization", organization.id.to_string()),
+        ("folder_namespace", organization.namespace.to_string()),
+        ("project_namespace", organization.namespace.to_string()),
+        (
+            "ownable_namespace",
+            organization
+                .resource_namespace(organization.ownables[0])
+                .to_string(),
+        ),
+        (
+            "other_project_namespace",
+            organization.namespace.to_string(),
+        ),
         ("folder", organization.folders[0].to_string()),
         ("project", organization.projects[0].to_string()),
         ("ownable", organization.ownables[0].to_string()),
@@ -1132,12 +1161,22 @@ fn entities(organization: &Organization) -> Vec<(&'static str, String)> {
         ("team", organization.teams[0].id.to_string()),
         ("user", organization.users[1].to_string()),
         ("founder", organization.founder().to_string()),
+        (
+            "grant_resource_namespace",
+            team_grant.resource_namespace.to_string(),
+        ),
         ("grant_resource", team_grant.resource.to_string()),
         (
             "grant_grantee_namespace",
             team_grant.grantee_namespace.to_string(),
         ),
         ("grant_grantee", team_grant.grantee.to_string()),
+        (
+            "user_grant_resource_namespace",
+            member_grant
+                .map_or(organization.namespace, |grant| grant.resource_namespace)
+                .to_string(),
+        ),
         (
             "user_grant_resource",
             member_grant
@@ -1152,9 +1191,11 @@ fn entities(organization: &Organization) -> Vec<(&'static str, String)> {
         ),
         ("link_namespace", organization.namespace.to_string()),
         ("link", link.to_string()),
+        ("invitation_namespace", organization.namespace.to_string()),
         ("invitation", organization.invitations[0].to_string()),
         ("installation_namespace", organization.namespace.to_string()),
         ("installation", organization.installation.to_string()),
+        ("app_namespace", organization.namespace.to_string()),
         ("app", organization.app.to_string()),
     ]
 }
@@ -1241,6 +1282,7 @@ fn user_grant(
         organization.namespace,
         organization.id,
         &UserGrant {
+            resource_namespace: organization.resource_namespace(resource),
             resource,
             user,
             role,
@@ -1261,6 +1303,7 @@ fn grant(
         organization.namespace,
         organization.id,
         &Grant {
+            resource_namespace: organization.resource_namespace(resource),
             resource,
             grantee_namespace: namespace,
             grantee,

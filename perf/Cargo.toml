@@ -1,0 +1,20 @@
+[package]
+name = "connetto-schema-perf"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Finds connetto-schema policies and definer helpers whose cost grows with data, on generated data with SQLsmith and a known query list"
+
+[dependencies]
+parking_lot = "0.12"
+postgres = { version = "0.19", features = ["with-serde_json-1"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sqlparser = { git = "https://github.com/apache/datafusion-sqlparser-rs", branch = "main", features = ["visitor"] }
+thiserror = "2"
+
+[patch.crates-io]
+sqlparser = { git = "https://github.com/apache/datafusion-sqlparser-rs", branch = "main" }
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }

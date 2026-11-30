@@ -40,7 +40,7 @@ $$;
 -- A JSON array of objects, each naming one link by `namespace_id` and `id` together. An object missing either names no
 -- link, since a pair holding NULL matches no row.
 CREATE FUNCTION authz.link_ids() RETURNS TABLE (namespace_id UUID, id UUID)
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
   SELECT link.namespace_id, link.id
   FROM jsonb_to_recordset(NULLIF(current_setting('app.link_ids', true), '')::jsonb) AS link (namespace_id uuid, id uuid)
 $$;
@@ -95,7 +95,7 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_tem
 $$;
 
 CREATE FUNCTION authz.member_organizations() RETURNS TABLE (namespace_id UUID, id UUID)
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
   SELECT membership.organization_namespace_id, membership.organization_id FROM public.memberships membership
   WHERE membership.user_id = (SELECT authz.caller_id()) AND membership.state = 'active'::authz.membership_state
     AND ((SELECT authz.acting_installation_id()) IS NULL
@@ -244,23 +244,30 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_tem
 $$;
 
 -- Writers share only through a grant naming them, so an audience or a link never mints a grant that outlives it.
-CREATE FUNCTION authz.sharable_grants() RETURNS TABLE (resource_id UUID, role authz.role)
+CREATE FUNCTION authz.writer_sharable_resources() RETURNS SETOF UUID
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT resource.id, allowed.role
-  FROM authz.resources_with('admin') resource(id)
-  CROSS JOIN unnest(enum_range(NULL::authz.role)) allowed(role)
-  UNION
-  SELECT resource.id, allowed.role FROM public.resources resource
-  CROSS JOIN (VALUES ('reader'::authz.role), ('writer'::authz.role)) allowed(role)
+  SELECT resource.id FROM public.resources resource
   WHERE resource.writers_can_share AND resource.id IN (SELECT * FROM authz.resources_with('writer'::authz.role))
     AND resource.id IN (SELECT * FROM authz.reached_with('writer'::authz.role, false))
     AND NOT ((resource.organization_namespace_id, resource.organization_id)
       IN (SELECT * FROM authz.blocking_organizations()))
 $$;
 
+CREATE FUNCTION authz.sharable_grants() RETURNS TABLE (resource_id UUID, role authz.role)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT resource.id, allowed.role
+  FROM authz.resources_with('admin') resource(id)
+  CROSS JOIN unnest(enum_range(NULL::authz.role)) allowed(role)
+  UNION
+  SELECT resource.id, allowed.role FROM authz.writer_sharable_resources() resource(id)
+  CROSS JOIN (VALUES ('reader'::authz.role), ('writer'::authz.role)) allowed(role)
+$$;
+
 CREATE FUNCTION authz.sharable_resources() RETURNS SETOF UUID
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT share.resource_id FROM authz.sharable_grants() share
+  SELECT resource.id FROM authz.resources_with('admin') resource(id)
+  UNION
+  SELECT resource.id FROM authz.writer_sharable_resources() resource(id)
 $$;
 
 CREATE FUNCTION authz.co_member_users() RETURNS SETOF UUID
@@ -370,6 +377,7 @@ ALTER FUNCTION authz.granted_resources(authz.role, BOOLEAN) OWNER TO authz_owner
 ALTER FUNCTION authz.containers_with(authz.role, BOOLEAN) OWNER TO authz_owner;
 ALTER FUNCTION authz.reached_with(authz.role, BOOLEAN) OWNER TO authz_owner;
 ALTER FUNCTION authz.resources_with(authz.role) OWNER TO authz_owner;
+ALTER FUNCTION authz.writer_sharable_resources() OWNER TO authz_owner;
 ALTER FUNCTION authz.sharable_grants() OWNER TO authz_owner;
 ALTER FUNCTION authz.sharable_resources() OWNER TO authz_owner;
 ALTER FUNCTION authz.member_organizations() OWNER TO authz_owner;
@@ -393,4 +401,5 @@ GRANT EXECUTE ON FUNCTION authz.caller_id() TO identity_writer;
 -- The walk returns resources before the installation's kind cap applies, so only definer helpers call it.
 REVOKE EXECUTE ON FUNCTION authz.containers_with(authz.role, BOOLEAN), authz.reached_with(authz.role, BOOLEAN) FROM app;
 REVOKE EXECUTE ON FUNCTION authz.residual_read_containers(), authz.residual_read_reached() FROM app;
+REVOKE EXECUTE ON FUNCTION authz.writer_sharable_resources() FROM app;
 GRANT EXECUTE ON FUNCTION authz.refuse_repeatable_read() TO PUBLIC;

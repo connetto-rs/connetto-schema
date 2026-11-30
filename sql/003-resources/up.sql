@@ -16,6 +16,8 @@ CREATE TABLE resources (
   PRIMARY KEY (namespace_id, id),
   UNIQUE (organization_namespace_id, organization_id, namespace_id, id, archived),
   UNIQUE (organization_namespace_id, organization_id, namespace_id, id, kind, archived),
+  -- Extension schemas pin their copy of a resource's parent through this key, so moving the resource rewrites the copy.
+  UNIQUE (namespace_id, id, parent_namespace_id, parent_id),
   CHECK ((parent_namespace_id IS NULL) = (parent_id IS NULL)),
   CHECK ((parent_namespace_id, parent_id) <> (namespace_id, id)),
   CHECK ((kind = 'organization'::authz.resource_kind) = ((namespace_id, id) = (organization_namespace_id, organization_id))),

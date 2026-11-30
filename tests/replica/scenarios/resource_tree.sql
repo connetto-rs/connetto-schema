@@ -47,11 +47,12 @@ DELETE FROM resource_moves WHERE id = X'40000000000070008000000000000002';
 UPDATE resource_moves SET parent_id = X'20000000000070008000000000000001' WHERE id = X'40000000000070008000000000000003';
 
 -- A resource cycle is rejected.
---! client user=10000000-0000-7000-8000-000000000001 upload=23514
+--! client user=10000000-0000-7000-8000-000000000001 expect=23514
 UPDATE resource_moves SET parent_id = X'40000000000070008000000000000002' WHERE id = X'40000000000070008000000000000001';
 
 -- A folder can move to the organization.
---! client user=10000000-0000-7000-8000-000000000001 expect=ok
+-- Only the server copies the new parent's kind into the moved folder.
+--! client user=10000000-0000-7000-8000-000000000001 expect=ok diverges=resources
 UPDATE resource_moves SET parent_id = X'20000000000070008000000000000001' WHERE id = X'40000000000070008000000000000002';
 
 -- An ownable requires a parent and creator.

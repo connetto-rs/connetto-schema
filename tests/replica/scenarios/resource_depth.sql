@@ -10,7 +10,7 @@ INSERT INTO resources (id, kind, organization_id, organization_namespace_id) VAL
 INSERT INTO memberships (organization_id, user_id, state, organization_namespace_id) VALUES (X'20000000000070008000000000000001', X'10000000000070008000000000000001', 'active', X'C0000000000070008000000000000001');
 
 -- Twenty-one resource levels are rejected.
---! client user=10000000-0000-7000-8000-000000000001 upload=23514
+--! client user=10000000-0000-7000-8000-000000000001 expect=23514
 INSERT INTO resources (organization_id, id, parent_id, parent_kind, kind, organization_namespace_id) VALUES (X'20000000000070008000000000000001', X'D0000000000070008000000000000001', X'20000000000070008000000000000001', 'organization', 'folder', X'C0000000000070008000000000000001');
 INSERT INTO resources (organization_id, id, parent_id, parent_kind, kind, organization_namespace_id) VALUES (X'20000000000070008000000000000001', X'D0000000000070008000000000000002', X'D0000000000070008000000000000001', 'folder', 'folder', X'C0000000000070008000000000000001');
 INSERT INTO resources (organization_id, id, parent_id, parent_kind, kind, organization_namespace_id) VALUES (X'20000000000070008000000000000001', X'D0000000000070008000000000000003', X'D0000000000070008000000000000002', 'folder', 'folder', X'C0000000000070008000000000000001');

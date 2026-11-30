@@ -239,11 +239,9 @@ impl VisitorMut for Editor {
                     target: InTarget::Subquery(_),
                     ..
                 },
-            ) => {
-                if self.at_target() {
-                    *expr = Expr::value(Value::Null);
-                    return ControlFlow::Break(());
-                }
+            ) if self.at_target() => {
+                *expr = Expr::value(Value::Null);
+                return ControlFlow::Break(());
             }
             _ => {}
         }

@@ -195,3 +195,42 @@ fn residual_reads_walking_an_array_fail_and_hashed_ones_pass() {
         head.findings
     );
 }
+
+#[test]
+fn sharing_reads_bulk_writes_and_moves_hash_the_sets_they_test() {
+    let head = check(
+        "perf_sets_hashed",
+        "",
+        &[
+            ("grants", include_str!("../queries/broad_admin_grants.sql")),
+            (
+                "user_grants",
+                include_str!("../queries/broad_admin_user_grants.sql"),
+            ),
+            (
+                "share",
+                include_str!("../queries/broad_admin_share_wide_folder_children.sql"),
+            ),
+            (
+                "folders",
+                include_str!("../queries/broad_admin_create_folders.sql"),
+            ),
+            (
+                "ownables",
+                include_str!("../queries/broad_admin_create_ownables.sql"),
+            ),
+            (
+                "moves",
+                include_str!("../queries/broad_admin_resource_moves.sql"),
+            ),
+        ],
+    );
+    assert!(head.broken.is_empty(), "{:#?}", head.broken);
+    let walks: Vec<_> = head
+        .findings
+        .iter()
+        .filter(|finding| broken(Some(finding), Assertion::NoArrayWalk, ""))
+        .map(|finding| (&finding.source, &finding.failures))
+        .collect();
+    assert!(walks.is_empty(), "{walks:#?}");
+}

@@ -40,7 +40,7 @@ $$;
 -- A JSON array of objects, each naming one link by `namespace_id` and `id` together. An object missing either names no
 -- link, since a pair holding NULL matches no row.
 CREATE FUNCTION authz.link_ids() RETURNS TABLE (namespace_id UUID, id UUID)
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
   SELECT link.namespace_id, link.id
   FROM jsonb_to_recordset(NULLIF(current_setting('app.link_ids', true), '')::jsonb) AS link (namespace_id uuid, id uuid)
 $$;
@@ -95,7 +95,7 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_tem
 $$;
 
 CREATE FUNCTION authz.member_organizations() RETURNS TABLE (namespace_id UUID, id UUID)
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
   SELECT membership.organization_namespace_id, membership.organization_id FROM public.memberships membership
   WHERE membership.user_id = (SELECT authz.caller_id()) AND membership.state = 'active'::authz.membership_state
     AND ((SELECT authz.acting_installation_id()) IS NULL

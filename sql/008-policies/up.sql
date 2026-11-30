@@ -132,7 +132,7 @@ CREATE POLICY resources_select ON resources FOR SELECT TO app
       AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('reader'))
       AND ((SELECT authz.acting_installation_id()) IS NULL
         OR (organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.capped_kinds('reader'))))
-    OR id = ANY (ARRAY(SELECT authz.residual_read_resources()))
+    OR id IN (SELECT * FROM authz.residual_read_resources())
     OR ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.founded_organizations())
       AND (SELECT authz.acting_installation_id()) IS NULL));
 CREATE POLICY resources_insert ON resources FOR INSERT TO app

@@ -6,6 +6,8 @@ use std::{io, path::PathBuf};
 pub enum Error {
     #[error(transparent)]
     Postgres(#[from] postgres::Error),
+    #[error("timed out waiting for backends of database {database} to exit")]
+    BackendExitTimeout { database: String },
     #[error("reading or writing {path}")]
     File {
         path: PathBuf,

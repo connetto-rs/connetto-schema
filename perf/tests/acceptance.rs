@@ -67,6 +67,186 @@ fn broken(finding: Option<&Finding>, assertion: Assertion, mentioning: &str) -> 
 const POINT_READ: &str = "-- persona: broad_admin\n-- class: point read\nSELECT namespace_id, id, kind FROM resources WHERE namespace_id = {ownable_namespace} AND id = {ownable}\n";
 
 #[test]
+fn measurement_databases_are_removed_after_errors() {
+    let server = Server {
+        url: std::env::var("PERF_DATABASE_URL").expect("PERF_DATABASE_URL names the server"),
+        prefix: "perf_failed_measurement".to_owned(),
+        template: "schema_template".to_owned(),
+    };
+    let outcome = server.isolated(&server.template, |mut connection| {
+        connection
+            .client
+            .batch_execute("SELECT missing_measurement_function()")?;
+        Ok(())
+    });
+    assert!(outcome.is_err());
+    let mut connection = server.connect("postgres").expect("database connects");
+    let remains: bool = connection.client.query_one(
+        "SELECT EXISTS (SELECT FROM pg_database WHERE datname = 'perf_failed_measurement_measurement')",
+        &[],
+    ).expect("databases load").get(0);
+    assert!(!remains);
+}
+
+#[test]
+fn measurement_cleanup_reports_a_backend_exit_timeout() {
+    let server = Server {
+        url: std::env::var("PERF_DATABASE_URL").expect("PERF_DATABASE_URL names the server"),
+        prefix: "perf_retained_connection".to_owned(),
+        template: "schema_template".to_owned(),
+    };
+    let outcome = server.isolated(&server.template, Ok);
+    let failed = matches!(
+        outcome,
+        Err(connetto_schema_perf::error::Error::BackendExitTimeout { .. })
+    );
+    drop(outcome);
+    let mut administrator = server.connect("postgres").expect("database connects");
+    let remains: bool = administrator
+        .client
+        .query_one(
+            "SELECT EXISTS (SELECT FROM pg_database WHERE datname = 'perf_retained_connection_measurement')",
+            &[],
+        )
+        .expect("databases load")
+        .get(0);
+    administrator
+        .client
+        .batch_execute("DROP DATABASE IF EXISTS perf_retained_connection_measurement WITH (FORCE)")
+        .expect("the retained database is removed");
+    assert!(failed, "a live backend must produce a cleanup error");
+    assert!(remains, "a timed-out cleanup must not force removal");
+}
+
+#[test]
+fn loaded_tables_disable_background_maintenance() {
+    let report = check("perf_maintenance", "", &[]);
+    assert_eq!(report.broken, [] as [String; 0]);
+    let server = Server {
+        url: std::env::var("PERF_DATABASE_URL").expect("PERF_DATABASE_URL names the server"),
+        prefix: "perf_maintenance".to_owned(),
+        template: "schema_template".to_owned(),
+    };
+    for pass in connetto_schema_perf::generate::Pass::ALL {
+        let mut connection = server
+            .connect(&server.database(pass))
+            .expect("database connects");
+        let enabled: Vec<String> = connection.client.query(
+            "SELECT relation.oid::regclass::text FROM pg_class relation
+             JOIN pg_namespace namespace ON namespace.oid = relation.relnamespace
+             WHERE relation.relkind = 'r' AND namespace.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
+               AND NOT coalesce(relation.reloptions @> ARRAY['autovacuum_enabled=false'], false)",
+            &[],
+        ).expect("maintenance settings load").iter().map(|row| row.get(0)).collect();
+        assert!(enabled.is_empty(), "{pass:?} {enabled:?}");
+    }
+}
+
+#[test]
+fn reports_when_analyze_samples_instead_of_reading_every_row() {
+    let prepare = |rows| {
+        format!(
+            "CREATE TABLE statistics_probe (value INTEGER);
+             INSERT INTO statistics_probe SELECT generate_series(1, {rows});
+             ALTER TABLE statistics_probe ALTER COLUMN value SET STATISTICS 1"
+        )
+    };
+    let complete = check("perf_complete_statistics", &prepare(300), &[]);
+    let sampled = check("perf_sampled_statistics", &prepare(301), &[]);
+    let warns = |report: &Report| {
+        report
+            .notes
+            .iter()
+            .any(|note| note.contains("finding identities may vary"))
+    };
+    assert!(!warns(&complete));
+    assert!(warns(&sampled));
+}
+
+#[test]
+fn loaded_data_and_statistics_repeat_for_the_same_seed() {
+    let server = Server {
+        url: std::env::var("PERF_DATABASE_URL").expect("PERF_DATABASE_URL names the server"),
+        prefix: "perf_repeated_load".to_owned(),
+        template: "schema_template".to_owned(),
+    };
+    let mut previous = None;
+    for _ in 0..2 {
+        server
+            .load(7, Sizes::smoke(), "", &Core)
+            .expect("data loads");
+        let mut state = Vec::new();
+        for pass in connetto_schema_perf::generate::Pass::ALL {
+            let mut connection = server
+                .connect(&server.database(pass))
+                .expect("database connects");
+            let tables = connection
+                .client
+                .query(
+                    "SELECT format('%I.%I', schemaname, tablename) FROM pg_tables
+                 WHERE schemaname NOT IN ('pg_catalog', 'information_schema') ORDER BY 1",
+                    &[],
+                )
+                .expect("tables load");
+            for table in tables {
+                let table: String = table.get(0);
+                let checksum: String = connection.client.query_one(
+                    &format!("SELECT md5(coalesce(string_agg(row_to_json(record)::text, E'\\n' ORDER BY row_to_json(record)::text), '')) FROM {table} record"),
+                    &[],
+                ).expect("rows hash").get(0);
+                state.push((pass, table, checksum));
+            }
+            let statistics: String = connection.client.query_one(
+                "SELECT md5(string_agg(row_to_json(statistics)::text, E'\\n' ORDER BY schemaname, tablename, attname, inherited))
+                 FROM pg_stats statistics WHERE schemaname NOT IN ('pg_catalog', 'information_schema')",
+                &[],
+            ).expect("statistics hash").get(0);
+            state.push((pass, "statistics".to_owned(), statistics));
+        }
+        if let Some(previous) = &previous {
+            assert_eq!(previous, &state);
+        }
+        previous = Some(state);
+    }
+}
+
+#[test]
+fn finding_identities_do_not_depend_on_preceding_queries() {
+    let change = include_str!("../queries/broad_admin_change_grant.sql");
+    let isolated = check("perf_isolated", "", &[("broad_admin_change_grant", change)]);
+    let preceded = check(
+        "perf_preceded",
+        "",
+        &[
+            (
+                "broad_admin_archive_wide_folder",
+                include_str!("../queries/broad_admin_archive_wide_folder.sql"),
+            ),
+            ("broad_admin_change_grant", change),
+        ],
+    );
+    let identities = |report: &Report| {
+        report
+            .findings
+            .iter()
+            .filter(|finding| finding.source.contains("broad_admin_change_grant"))
+            .flat_map(|finding| {
+                finding.failures.iter().map(|failure| {
+                    (
+                        finding.source.clone(),
+                        finding.persona.clone(),
+                        failure.assertion,
+                        failure.pass,
+                        failure.subject.clone(),
+                    )
+                })
+            })
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    assert_eq!(identities(&isolated), identities(&preceded));
+}
+
+#[test]
 fn resources_select_before_pr_37_fails_naming_its_policy_and_helper() {
     let report = check(
         "perf_pr37",

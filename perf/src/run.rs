@@ -52,10 +52,9 @@ pub struct Settings {
     pub prepare: String,
 }
 
-/// The databases of a loaded run with one measuring session each.
+/// The frozen datasets, personas and reach snapshots of a run.
 struct Databases<'a> {
     settings: &'a Settings,
-    sessions: BTreeMap<Pass, Session>,
     personas: BTreeMap<Pass, Vec<Persona>>,
     catalogs: BTreeMap<Pass, Catalog>,
 }
@@ -68,24 +67,21 @@ impl Databases<'_> {
             .ok_or_else(|| Error::MissingPersona(name.to_owned()))
     }
 
-    fn session(&mut self, pass: Pass) -> &mut Session {
-        self.sessions
-            .get_mut(&pass)
-            .expect("every pass has a session")
-    }
-
     /// The catalog of `pass`, snapshotting its reach on first use.
     fn catalog(&mut self, pass: Pass) -> Result<&Catalog, Error> {
         if !self.catalogs.contains_key(&pass) {
             let personas = &self.personas[&pass];
-            let client = &mut self
-                .sessions
-                .get_mut(&pass)
-                .expect("every pass has a session")
-                .connection
-                .client;
+            let server = &self.settings.server;
+            let database = server.database(pass);
+            let mut connection = server.connect(&database)?;
+            let client = &mut connection.client;
             let catalog = Catalog::read(client)?;
             catalog.snapshot(client, personas)?;
+            client.batch_execute("VACUUM (FREEZE, ANALYZE)")?;
+            client.batch_execute(&format!(
+                "ALTER DATABASE {} IS_TEMPLATE true",
+                database::quote(&database)
+            ))?;
             self.catalogs.insert(pass, catalog);
         }
         Ok(&self.catalogs[&pass])
@@ -98,8 +94,36 @@ impl Databases<'_> {
         statement: &str,
         options: &Options<'_>,
     ) -> Result<Run, Error> {
-        let persona = self.persona(pass, persona)?.clone();
-        self.session(pass).settled(&persona, statement, options)
+        self.isolated(pass, persona, |session, persona| {
+            session.settled(persona, statement, options)
+        })
+    }
+
+    fn run_once(
+        &mut self,
+        pass: Pass,
+        persona: &str,
+        statement: &str,
+        options: &Options<'_>,
+    ) -> Result<Run, Error> {
+        self.isolated(pass, persona, |session, persona| {
+            session.run(persona, statement, options)
+        })
+    }
+
+    fn isolated(
+        &mut self,
+        pass: Pass,
+        persona: &str,
+        measure: impl FnOnce(&mut Session, &Persona) -> Result<Run, Error>,
+    ) -> Result<Run, Error> {
+        self.catalog(pass)?;
+        let server = &self.settings.server;
+        let persona = self.persona(pass, persona)?;
+        server.isolated(&server.database(pass), |connection| {
+            let mut session = Session::new(connection)?;
+            measure(&mut session, persona)
+        })
     }
 
     /// Runs one known query in one variant on `passes`, after the setup each
@@ -137,9 +161,9 @@ impl Databases<'_> {
                 observation.runs.insert(*pass, counted.measurement);
                 continue;
             }
-            let persona = self.persona(*pass, &query.persona)?.clone();
-            let built = self.session(*pass).run(
-                &persona,
+            let built = self.run_once(
+                *pass,
+                &query.persona,
                 statement,
                 &Options {
                     setup,
@@ -197,10 +221,6 @@ fn refuse_errors(
 /// # Errors
 ///
 /// Returns an error of the check itself, never a finding.
-///
-/// # Panics
-///
-/// Panics if a pass loses its session, which no step does.
 pub fn run(settings: &Settings, extension: &dyn Extension) -> Result<Report, Error> {
     let server = &settings.server;
     server.load(settings.seed, settings.sizes, &settings.prepare, extension)?;
@@ -212,7 +232,6 @@ pub fn run(settings: &Settings, extension: &dyn Extension) -> Result<Report, Err
     };
     let mut databases = Databases {
         settings,
-        sessions: BTreeMap::new(),
         personas: BTreeMap::new(),
         catalogs: BTreeMap::new(),
     };
@@ -240,27 +259,22 @@ pub fn run(settings: &Settings, extension: &dyn Extension) -> Result<Report, Err
         databases
             .personas
             .insert(pass, database::personas(&mut connection.client)?);
-        databases.sessions.insert(pass, Session::new(connection)?);
+        if pass == Pass::Base {
+            report.major = connection
+                .client
+                .query_one(
+                    "SELECT current_setting('server_version_num')::integer / 10000",
+                    &[],
+                )?
+                .get(0);
+        }
     }
-    report.major = databases
-        .session(Pass::Base)
-        .connection
-        .client
-        .query_one(
-            "SELECT current_setting('server_version_num')::integer / 10000",
-            &[],
-        )?
-        .get(0);
     if settings.phase != Phase::Smith {
         known(&mut databases, &mut report)?;
     }
     if settings.phase != Phase::Known {
-        let real = databases
-            .sessions
-            .remove(&Pass::Base)
-            .expect("every pass has a session");
         let mut pair = Pair {
-            real,
+            real: Session::new(server.connect(&base)?)?,
             comparator: Session::new(server.connect(&comparator)?)?,
             timeout: settings.comparison_timeout,
         };
@@ -271,6 +285,29 @@ pub fn run(settings: &Settings, extension: &dyn Extension) -> Result<Report, Err
             &mut pair,
             &mut report,
         )?;
+    }
+    for pass in Pass::ALL {
+        let mut connection = server.connect(&server.database(pass))?;
+        let sampled: bool = connection.client.query_one(
+            "SELECT EXISTS (
+               SELECT FROM pg_class relation
+               JOIN pg_namespace namespace ON namespace.oid = relation.relnamespace
+               WHERE relation.relkind = 'r'
+                 AND namespace.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
+                 AND relation.reltuples > 300 * (
+                   SELECT max(coalesce(nullif(attribute.attstattarget, -1), current_setting('default_statistics_target')::integer))
+                   FROM pg_attribute attribute
+                   WHERE attribute.attrelid = relation.oid AND attribute.attnum > 0 AND NOT attribute.attisdropped
+                 )
+             )",
+            &[],
+        )?.get(0);
+        if sampled {
+            report.notes.push(
+                "`ANALYZE` samples tables larger than 300 times their statistics target, so finding identities may vary between runs.".to_owned(),
+            );
+            break;
+        }
     }
     Ok(report)
 }
@@ -291,7 +328,10 @@ fn known(databases: &mut Databases<'_>, report: &mut Report) -> Result<(), Error
     let settings = databases.settings;
     let queries = queries::read_all(&settings.queries)?;
     let (anchors, large) = {
-        let client = &mut databases.session(Pass::Base).connection.client;
+        let mut connection = settings
+            .server
+            .connect(&settings.server.database(Pass::Base))?;
+        let client = &mut connection.client;
         let anchors = database::anchors(client)?;
         let large: BTreeSet<String> = client
             .query(
@@ -486,10 +526,10 @@ fn localize_known(
             blamed.push(unit);
         }
     }
-    let persona = databases.persona(worst, &measured.query.persona)?.clone();
     let timeout = Some(databases.settings.known_timeout);
-    let nested = databases.session(worst).run(
-        &persona,
+    let nested = databases.run_once(
+        worst,
+        &measured.query.persona,
         measured.statement,
         &Options {
             nested: true,

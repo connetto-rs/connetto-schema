@@ -111,12 +111,36 @@ pub const SETS_WITHIN: &[(&str, &str)] = &[
         "authz.organization_resources_with('ownable', 'reader')",
     ),
     (
-        "authz.residual_read_resources('admin')",
-        "authz.residual_read_resources('writer')",
+        "authz.residual_read_resources('admin', true)",
+        "authz.residual_read_resources('writer', true)",
     ),
     (
-        "authz.residual_read_resources('writer')",
-        "authz.residual_read_resources('reader')",
+        "authz.residual_read_resources('writer', true)",
+        "authz.residual_read_resources('reader', true)",
+    ),
+    (
+        "authz.residual_read_resources('admin', false)",
+        "authz.residual_read_resources('admin', true)",
+    ),
+    (
+        "authz.residual_read_resources('writer', false)",
+        "authz.residual_read_resources('writer', true)",
+    ),
+    (
+        "authz.residual_read_resources('reader', false)",
+        "authz.residual_read_resources('reader', true)",
+    ),
+    (
+        "authz.granted_resources('admin', false)",
+        "authz.granted_resources('admin', true)",
+    ),
+    (
+        "authz.granted_resources('writer', false)",
+        "authz.granted_resources('writer', true)",
+    ),
+    (
+        "authz.granted_resources('reader', false)",
+        "authz.granted_resources('reader', true)",
     ),
     (
         "authz.organizations_with('admin')",

@@ -39,6 +39,7 @@ CREATE TABLE resources (
 );
 CREATE INDEX ON resources (parent_namespace_id, parent_id);
 CREATE INDEX ON resources (created_by_id);
+CREATE INDEX ON resources (namespace_id, id) WHERE writers_can_share;
 ALTER TABLE resources ENABLE ROW LEVEL SECURITY;
 ALTER TABLE resources FORCE ROW LEVEL SECURITY;
 

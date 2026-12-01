@@ -48,10 +48,76 @@ pub const TENANT_TABLES: &[&str] = &[
 /// Lint groups raised to [`Level::Warn`] beside the default ones.
 pub const RAISED_GROUPS: [LintGroup; 2] = [LintGroup::Pedantic, LintGroup::Restriction];
 
-/// Helper sets each yielding only values the second yields. Every helper
-/// tests `role >= min_role`, an organization grant is a grant on the
-/// organization's own resource, and a team admin holds an active membership.
+/// Role thresholds nest, organization resources share their organization's key and reader entry cap, and team admins hold active memberships.
 pub const SETS_WITHIN: &[(&str, &str)] = &[
+    (
+        "authz.organization_resources_with('organization', 'admin')",
+        "authz.organization_resources_with('organization', 'reader')",
+    ),
+    (
+        "authz.organization_resources_with('organization', 'writer')",
+        "authz.organization_resources_with('organization', 'reader')",
+    ),
+    (
+        "authz.organization_resources_with('organization', 'reader')",
+        "authz.organizations_with('reader')",
+    ),
+    (
+        "authz.organization_resources_with('folder', 'admin')",
+        "authz.organization_resources_with('folder', 'reader')",
+    ),
+    (
+        "authz.organization_resources_with('folder', 'writer')",
+        "authz.organization_resources_with('folder', 'reader')",
+    ),
+    (
+        "authz.organization_resources_with('folder', 'reader')",
+        "authz.organizations_with('reader')",
+    ),
+    (
+        "authz.organization_resources_with('project', 'admin')",
+        "authz.organization_resources_with('project', 'reader')",
+    ),
+    (
+        "authz.organization_resources_with('project', 'writer')",
+        "authz.organization_resources_with('project', 'reader')",
+    ),
+    (
+        "authz.organization_resources_with('project', 'reader')",
+        "authz.organizations_with('reader')",
+    ),
+    (
+        "authz.organizations_with('reader')",
+        "authz.granted_resources('reader', true)",
+    ),
+    (
+        "authz.organization_resources_with('ownable', 'reader')",
+        "authz.organizations_with('reader')",
+    ),
+    (
+        "authz.granted_resources('admin', true)",
+        "authz.granted_resources('writer', true)",
+    ),
+    (
+        "authz.granted_resources('writer', true)",
+        "authz.granted_resources('reader', true)",
+    ),
+    (
+        "authz.organization_resources_with('ownable', 'admin')",
+        "authz.organization_resources_with('ownable', 'writer')",
+    ),
+    (
+        "authz.organization_resources_with('ownable', 'writer')",
+        "authz.organization_resources_with('ownable', 'reader')",
+    ),
+    (
+        "authz.residual_read_resources('admin')",
+        "authz.residual_read_resources('writer')",
+    ),
+    (
+        "authz.residual_read_resources('writer')",
+        "authz.residual_read_resources('reader')",
+    ),
     (
         "authz.organizations_with('admin')",
         "authz.organizations_with('reader')",

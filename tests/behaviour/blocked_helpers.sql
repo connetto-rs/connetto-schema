@@ -2,7 +2,7 @@
 SET search_path = public, test_tools;
 BEGIN;
 \ir ../fixture.sql
-SELECT plan(26);
+SELECT plan(28);
 
 -- User 1 founds organization 1 with folder 1, project 1 and ownable 1, where user 2 is a member,
 -- team admin, organization admin and holder of a second pending invitation. User 3 founds organization 2 and shares
@@ -107,6 +107,8 @@ SELECT set_config('app.installation_namespace_id', pg_temp.namespace_of('1000000
 SELECT set_config('app.installation_id', '90000000-0000-7000-8000-000000000001', false);
 SELECT is_empty($query$SELECT 1 FROM authz.capped_kinds('reader') capped WHERE capped.organization_namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AND capped.organization_id = '20000000-0000-7000-8000-000000000001'$query$,
   'an installation acting for a blocked user holds no capability in a blocking organization');
+SELECT is_empty($query$SELECT * FROM authz.granted_resources('reader', true)$query$,
+  'an installation acting for a blocked user receives no grant');
 RESET ROLE;
 
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000001');
@@ -130,6 +132,7 @@ SELECT results_eq($query$SELECT * FROM authz.blocking_organizations()$query$,
   $values$VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001'::uuid)$values$,
   'an installation block reaches the blocking organization');
 SELECT is_empty($query$SELECT * FROM authz.capped_kinds('reader')$query$, 'a blocked installation holds no capability');
+SELECT is_empty($query$SELECT * FROM authz.granted_resources('reader', true)$query$, 'a blocked installation receives no grant');
 DELETE FROM installation_blocks;
 RESET ROLE;
 SELECT is((SELECT count(*) FROM installation_blocks), 1::bigint, 'a blocked installation cannot lift its block');

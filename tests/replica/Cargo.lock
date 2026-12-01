@@ -799,7 +799,7 @@ checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 [[package]]
 name = "rls2fga"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/rls2fga?branch=main#da03a408dd1c28454f41f79a15418647aa263a12"
+source = "git+https://github.com/connetto-rs/rls2fga?branch=main#ac2a36b9153fc3f18165f6a27d75e7687ef1766e"
 dependencies = [
  "rls2fga-types",
  "serde",
@@ -814,7 +814,7 @@ dependencies = [
 [[package]]
 name = "rls2fga-types"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/rls2fga?branch=main#da03a408dd1c28454f41f79a15418647aa263a12"
+source = "git+https://github.com/connetto-rs/rls2fga?branch=main#ac2a36b9153fc3f18165f6a27d75e7687ef1766e"
 dependencies = [
  "serde",
  "sql-values",
@@ -964,7 +964,7 @@ dependencies = [
 [[package]]
 name = "sqlippy"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/SQLippy?branch=main#ebfffd1b131d6d0a53988a5a2f16f6064143f63c"
+source = "git+https://github.com/connetto-rs/SQLippy?branch=main#4426507297920f18efd0cf6ebf512b8aa0ecbcb8"
 dependencies = [
  "heck",
  "inflection-rs",

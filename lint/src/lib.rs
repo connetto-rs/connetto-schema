@@ -90,6 +90,14 @@ pub const SETS_WITHIN: &[(&str, &str)] = &[
     ),
 ];
 
+/// Tables beside conditions whose rows their permissive `SELECT` policies
+/// admit, where no single policy arm admits them all.
+/// `tests/behaviour/readable_resources.sql` holds the policies to it.
+pub const READABLE_ROWS: &[(&str, &str)] = &[(
+    "resources",
+    "(namespace_id, id) IN (SELECT * FROM authz.resources_with('reader'))",
+)];
+
 /// The roles requests run as and the typed session settings they carry. A
 /// request names its installation by both installation settings or by
 /// neither, and `app.link_ids` holds the share links it presents as a JSON
@@ -193,6 +201,11 @@ pub fn deployment(cluster: &ParserDB) -> Deployment {
         deployment = deployment
             .with_set_within(narrower, wider)
             .expect("helper set parses");
+    }
+    for (table, condition) in READABLE_ROWS {
+        deployment = deployment
+            .with_readable_rows("public", *table, condition)
+            .expect("readable rows condition parses");
     }
     deployment
         .with_requests(requests())

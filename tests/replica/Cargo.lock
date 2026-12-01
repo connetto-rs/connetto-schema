@@ -933,7 +933,7 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 [[package]]
 name = "sql-traits"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/sql-traits?branch=main#3c8c93a04688674275f4248f29a6f9821db68044"
+source = "git+https://github.com/connetto-rs/sql-traits?branch=main#86459d0f153eff91423ae5538ffc64907590c1da"
 dependencies = [
  "geometric-traits",
  "once_cell",
@@ -964,7 +964,7 @@ dependencies = [
 [[package]]
 name = "sqlippy"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/SQLippy?branch=main#4a71c568a9767b9eca2e56de120827c086431a28"
+source = "git+https://github.com/connetto-rs/SQLippy?branch=main#ebfffd1b131d6d0a53988a5a2f16f6064143f63c"
 dependencies = [
  "heck",
  "inflection-rs",
@@ -1011,7 +1011,7 @@ dependencies = [
 [[package]]
 name = "sqlparser-expr-eval"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/sqlparser-expr-eval?branch=main#4c697d6963387d1f8ce66224e2a3ffb5ef3a7099"
+source = "git+https://github.com/connetto-rs/sqlparser-expr-eval?branch=main#f9995eb1d61b28de40d18a6641cd5a003d745c7c"
 dependencies = [
  "quine-mc_cluskey",
  "rpds",

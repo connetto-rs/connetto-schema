@@ -501,7 +501,7 @@ fn member(key: &[String], reach: &str) -> String {
 
 fn create(client: &mut Client, reach: &str, table: &Table) -> Result<(), Error> {
     client.batch_execute(&format!(
-        "CREATE TABLE {reach} AS SELECT NULL::text AS persona, {} FROM {} WITH NO DATA",
+        "CREATE TABLE {reach} WITH (autovacuum_enabled = false) AS SELECT NULL::text AS persona, {} FROM {} WITH NO DATA",
         keys(&table.key),
         table.quoted()
     ))?;

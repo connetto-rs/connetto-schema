@@ -1,14 +1,21 @@
 //! Connections and the databases a run loads, through the `postgres` driver
 //! since every statement is known only at run time.
 
-use std::{fmt::Write as _, io::Write as _, sync::Arc};
+use std::{
+    fmt::Write as _,
+    io::Write as _,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 
 use parking_lot::Mutex;
 use postgres::{Client, Config, NoTls};
 
 use crate::{
     error::Error,
-    generate::{Anchor, Audiences, Extension, Generator, Pass, Persona, copy::Batch},
+    generate::{
+        Anchor, Audiences, Extension, Generator, Pass, Persona, copy::Batch, organization::PAST,
+    },
 };
 
 /// One connection, keeping the notices the server sends it.
@@ -79,17 +86,32 @@ impl Server {
     ///
     /// Returns the error of dropping or creating it.
     pub fn create(&self, database: &str, template: &str) -> Result<(), Error> {
-        let mut postgres = self.connect("postgres")?;
-        postgres.client.batch_execute(&format!(
-            "DROP DATABASE IF EXISTS {} WITH (FORCE)",
-            quote(database)
-        ))?;
-        postgres.client.batch_execute(&format!(
-            "CREATE DATABASE {} TEMPLATE {}",
-            quote(database),
-            quote(template)
-        ))?;
-        Ok(())
+        let mut connection = self.connect("postgres")?;
+        create(&mut connection.client, database, template)
+    }
+
+    /// Runs `measure` in a disposable physical copy of `template`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error creating, measuring or removing the copy.
+    pub fn isolated<T>(
+        &self,
+        template: &str,
+        measure: impl FnOnce(Connection) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let name = format!("{}_measurement", self.prefix);
+        let cleanup = format!("DROP DATABASE IF EXISTS {} WITH (FORCE)", quote(&name));
+        let mut database = MeasurementDatabase {
+            administrator: self.connect("postgres")?,
+            name,
+            cleanup,
+            cleanup_attempted: false,
+        };
+        create(&mut database.administrator.client, &database.name, template)?;
+        let measured = measure(self.connect(&database.name)?);
+        database.remove()?;
+        measured
     }
 
     /// Creates the base database from the schema template, runs `prepare` on
@@ -117,6 +139,7 @@ impl Server {
              REVOKE ALL ON FUNCTION pg_catalog.pg_sleep(double precision), pg_catalog.pg_sleep_for(interval),
                pg_catalog.pg_sleep_until(timestamp with time zone) FROM PUBLIC;",
         )?;
+        disable_maintenance(&mut connection.client)?;
         let audiences = audiences(&mut connection.client)?;
         let generator = Generator::new(seed, sizes, audiences)?;
         drop(connection);
@@ -130,6 +153,76 @@ impl Server {
         }
         Ok(())
     }
+}
+
+struct MeasurementDatabase {
+    administrator: Connection,
+    name: String,
+    cleanup: String,
+    cleanup_attempted: bool,
+}
+
+impl MeasurementDatabase {
+    fn remove(&mut self) -> Result<(), Error> {
+        if !self.cleanup_attempted {
+            self.cleanup_attempted = true;
+            let deadline = Instant::now() + Duration::from_secs(2);
+            loop {
+                let active: bool = self
+                    .administrator
+                    .client
+                    .query_one(
+                        "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE datname = $1)",
+                        &[&self.name],
+                    )?
+                    .get(0);
+                let remaining = deadline
+                    .checked_duration_since(Instant::now())
+                    .filter(|remaining| !remaining.is_zero())
+                    .ok_or_else(|| Error::BackendExitTimeout {
+                        database: self.name.clone(),
+                    })?;
+                if !active {
+                    break;
+                }
+                // PostgreSQL exposes no SQL notification for completed backend exit.
+                std::thread::sleep(remaining.min(Duration::from_millis(1)));
+            }
+            self.administrator.client.batch_execute(&self.cleanup)?;
+        }
+        Ok(())
+    }
+}
+
+impl Drop for MeasurementDatabase {
+    fn drop(&mut self) {
+        let _ = self.remove();
+    }
+}
+
+fn create(client: &mut Client, database: &str, template: &str) -> Result<(), Error> {
+    if client
+        .query_opt(
+            "SELECT datistemplate FROM pg_database WHERE datname = $1",
+            &[&database],
+        )?
+        .is_some_and(|row| row.get::<_, bool>(0))
+    {
+        client.batch_execute(&format!(
+            "ALTER DATABASE {} IS_TEMPLATE false",
+            quote(database)
+        ))?;
+    }
+    client.batch_execute(&format!(
+        "DROP DATABASE IF EXISTS {} WITH (FORCE)",
+        quote(database)
+    ))?;
+    client.batch_execute(&format!(
+        "CREATE DATABASE {} TEMPLATE {} STRATEGY FILE_COPY",
+        quote(database),
+        quote(template)
+    ))?;
+    Ok(())
 }
 
 fn audiences(client: &mut Client) -> Result<Audiences, Error> {
@@ -175,9 +268,41 @@ fn write(
     client.batch_execute(&toggle("DISABLE"))?;
     let (personas, anchors) =
         generator.write(pass, extension, &mut |batch| copy(client, &batch))?;
+    let mut transaction = client.transaction()?;
+    transaction.batch_execute(&format!(
+        "SET LOCAL session_replication_role = replica;
+         UPDATE public.organizations
+           SET founded_at = TIMESTAMPTZ {past}
+           WHERE founded_at IS NOT NULL;
+         UPDATE public.resources
+           SET archived_at = TIMESTAMPTZ {past}
+           WHERE archived_at IS NOT NULL;
+         UPDATE public.share_links
+           SET revoked_at = TIMESTAMPTZ {past}
+           WHERE revoked_at IS NOT NULL;",
+        past = literal(PAST),
+    ))?;
+    transaction.commit()?;
     client.batch_execute(&toggle("ENABLE"))?;
     record(client, &personas, &anchors)?;
     client.batch_execute("VACUUM (FREEZE, ANALYZE)")?;
+    disable_maintenance(client)?;
+    Ok(())
+}
+
+fn disable_maintenance(client: &mut Client) -> Result<(), Error> {
+    client.batch_execute(
+        "DO $maintenance$ DECLARE relation regclass; BEGIN
+           FOR relation IN
+             SELECT class.oid::regclass FROM pg_class class
+             JOIN pg_namespace namespace ON namespace.oid = class.relnamespace
+             WHERE class.relkind = 'r'
+               AND namespace.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
+           LOOP
+             EXECUTE format('ALTER TABLE %s SET (autovacuum_enabled = false)', relation);
+           END LOOP;
+         END $maintenance$",
+    )?;
     Ok(())
 }
 

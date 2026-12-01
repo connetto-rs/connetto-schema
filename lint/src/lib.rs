@@ -134,10 +134,6 @@ pub fn requests() -> Requests {
                 },
             ),
             unset(
-                "app.original_actor_id",
-                SettingValue::Scalar(DataType::Uuid),
-            ),
-            unset(
                 "app.link_ids",
                 SettingValue::RowSet {
                     fields: vec![key("namespace_id"), key("id")],

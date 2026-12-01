@@ -32,11 +32,6 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT CASE WHEN id IS NOT NULL THEN namespace_id END FROM authz.acting_installation()
 $$;
 
-CREATE FUNCTION authz.original_actor_id() RETURNS UUID
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT NULLIF(current_setting('app.original_actor_id', true), '')::uuid
-$$;
-
 -- A JSON array of objects, each naming one link by `namespace_id` and `id` together. An object missing either names no
 -- link, since a pair holding NULL matches no row.
 CREATE FUNCTION authz.link_ids() RETURNS TABLE (namespace_id UUID, id UUID)
@@ -369,7 +364,6 @@ ALTER FUNCTION authz.acting_installation() OWNER TO authz_owner;
 ALTER FUNCTION authz.acting_installation_id() OWNER TO authz_owner;
 ALTER FUNCTION authz.acting_installation_namespace_id() OWNER TO authz_owner;
 ALTER FUNCTION authz.caller_namespace() OWNER TO authz_owner;
-ALTER FUNCTION authz.original_actor_id() OWNER TO authz_owner;
 ALTER FUNCTION authz.link_ids() OWNER TO authz_owner;
 ALTER FUNCTION authz.verified_email() OWNER TO authz_owner;
 ALTER FUNCTION authz.max_tree_depth() OWNER TO authz_owner;

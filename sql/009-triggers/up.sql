@@ -5,7 +5,7 @@ ALTER DEFAULT PRIVILEGES FOR ROLE authz_writer REVOKE EXECUTE ON FUNCTIONS FROM 
 GRANT USAGE ON SCHEMA authz_write TO authz_writer;
 GRANT USAGE ON SCHEMA authz TO authz_writer;
 GRANT EXECUTE ON FUNCTION authz.resources_with(authz.role), authz.sharable_grants(), authz.administered_teams(),
-  authz.caller_id(), authz.acting_installation_id(), authz.acting_installation_namespace_id(), authz.original_actor_id(),
+  authz.caller_id(), authz.acting_installation_id(), authz.acting_installation_namespace_id(),
   authz.max_tree_depth() TO authz_writer;
 
 GRANT INSERT, DELETE ON grantees TO authz_writer;
@@ -502,12 +502,11 @@ BEGIN
   END IF;
   INSERT INTO public.audit_events
     (at, organization_namespace_id, organization_id, actor_id,
-      original_actor_id, installation_namespace_id, installation_id,
+      installation_namespace_id, installation_id,
       table_name, operation, old_row, new_row)
   VALUES (
     now(), changed.organization_namespace_id, changed.organization_id,
     authz.caller_id(),
-    authz.original_actor_id(),
     authz.acting_installation_namespace_id(), authz.acting_installation_id(),
     TG_TABLE_NAME, TG_OP::authz.audit_operation,
     CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE to_jsonb(OLD) END,
@@ -521,12 +520,11 @@ CREATE FUNCTION authz_write.record_platform_audit_event() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
   INSERT INTO public.platform_audit_events
-    (at, actor_id, original_actor_id,
+    (at, actor_id,
       installation_namespace_id, installation_id, table_name, operation, old_row, new_row)
   VALUES (
     now(),
     authz.caller_id(),
-    authz.original_actor_id(),
     authz.acting_installation_namespace_id(), authz.acting_installation_id(),
     TG_TABLE_NAME, TG_OP::authz.audit_operation,
     CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE to_jsonb(OLD) END,

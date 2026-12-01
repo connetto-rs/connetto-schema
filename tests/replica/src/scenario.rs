@@ -7,7 +7,7 @@
 //!   `tests/fixture.sql` helpers.
 //! - `--! client user=<uuid> expect=ok` opens SQLite statements one
 //!   principal's client runs in one transaction. Besides `user` a header may
-//!   name `installation_namespace`, `installation`, `original`, `links` and
+//!   name `installation_namespace`, `installation`, `links` and
 //!   `email`, the other [`crate::SETTINGS`]. `expect` is `ok` or the SQLSTATE both engines
 //!   refuse with. `upload=<SQLSTATE>` in its place is a write the replica
 //!   accepts and the server refuses at upload, after which the client reverts

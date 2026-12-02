@@ -9,7 +9,11 @@ use std::{
 
 use serde::Serialize;
 
-use crate::{assess::Failure, error::Error};
+use crate::{
+    assess::Failure,
+    error::Error,
+    timing::{Latency, Outcome, Timing},
+};
 
 /// One statement whose cost the check rejects.
 #[derive(Clone, Debug, Default, Serialize)]
@@ -75,6 +79,9 @@ pub struct Report {
     /// Known queries that raised an error, so the list needs fixing.
     pub broken: Vec<String>,
     pub smith: Vec<SmithRun>,
+    /// The answer latency of each known query, variant and pass through
+    /// row-level security.
+    pub timings: Vec<Timing>,
 }
 
 impl Report {
@@ -228,10 +235,40 @@ impl Report {
                 );
             }
         }
+        timings(&mut text, &self.timings);
         text
     }
 }
 
+/// Appends the table of `timings` to `text`, nothing when the run timed no
+/// answer.
+fn timings(text: &mut String, timings: &[Timing]) {
+    if timings.is_empty() {
+        return;
+    }
+    text.push_str("\n## Answer latency\n\nMilliseconds per round trip over the timed samples.\n\n| query | pass | answer | RLS median | RLS p95 |\n|---|---|---|---|---|\n");
+    for timing in timings {
+        let answer = match &timing.outcome {
+            Outcome::Rows(rows) => format!("{rows} rows"),
+            Outcome::Refused(sqlstate) => format!("refused {sqlstate}"),
+            Outcome::TimedOut => "timed out".to_owned(),
+        };
+        let (median, p95) = timing.rls.as_ref().map_or_else(
+            || ("-".to_owned(), "-".to_owned()),
+            |latency: &Latency| {
+                (
+                    format!("{:.2}", latency.median_ms),
+                    format!("{:.2}", latency.p95_ms),
+                )
+            },
+        );
+        let _ = writeln!(
+            text,
+            "| {} | {} | {answer} | {median} | {p95} |",
+            timing.source, timing.pass
+        );
+    }
+}
 fn create(path: &Path) -> Result<(), Error> {
     fs::create_dir_all(path).map_err(|source| Error::File {
         path: path.to_owned(),

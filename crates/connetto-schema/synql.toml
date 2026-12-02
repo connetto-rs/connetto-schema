@@ -328,8 +328,8 @@ CREATE TABLE installation_blocks (
   installation_id UUID NOT NULL,
   expires_at TIMESTAMPTZ,
   PRIMARY KEY (organization_namespace_id, organization_id, installation_namespace_id, installation_id),
-  FOREIGN KEY (organization_namespace_id, organization_id) REFERENCES organizations (namespace_id, id),
-  FOREIGN KEY (installation_namespace_id, installation_id) REFERENCES app_installations (namespace_id, id) ON DELETE CASCADE
+  FOREIGN KEY (organization_namespace_id, organization_id, installation_namespace_id, installation_id)
+    REFERENCES app_installations (organization_namespace_id, organization_id, namespace_id, id) ON DELETE CASCADE
 );
 CREATE INDEX ON installation_blocks (installation_namespace_id, installation_id);
 ALTER TABLE installation_blocks ENABLE ROW LEVEL SECURITY;
@@ -1103,7 +1103,7 @@ CREATE POLICY platform_audit_events_select ON platform_audit_events FOR SELECT T
 CREATE POLICY resources_archived_update ON resources AS RESTRICTIVE FOR UPDATE TO app
   USING (NOT inherits_archive);
 CREATE POLICY resources_archived_delete ON resources AS RESTRICTIVE FOR DELETE TO app
-  USING (NOT archived);
+  USING (NOT inherits_archive);
 CREATE POLICY resources_archived_insert ON resources AS RESTRICTIVE FOR INSERT TO app
   WITH CHECK (NOT parent_archived);
 CREATE POLICY grants_archived_insert ON grants AS RESTRICTIVE FOR INSERT TO app

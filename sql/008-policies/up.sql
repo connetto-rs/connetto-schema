@@ -328,7 +328,7 @@ CREATE POLICY platform_audit_events_select ON platform_audit_events FOR SELECT T
 CREATE POLICY resources_archived_update ON resources AS RESTRICTIVE FOR UPDATE TO app
   USING (NOT inherits_archive);
 CREATE POLICY resources_archived_delete ON resources AS RESTRICTIVE FOR DELETE TO app
-  USING (NOT archived);
+  USING (NOT inherits_archive);
 CREATE POLICY resources_archived_insert ON resources AS RESTRICTIVE FOR INSERT TO app
   WITH CHECK (NOT parent_archived);
 CREATE POLICY grants_archived_insert ON grants AS RESTRICTIVE FOR INSERT TO app

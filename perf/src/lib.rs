@@ -16,3 +16,4 @@ pub mod report;
 pub mod run;
 pub mod smith;
 pub mod sql;
+pub mod timing;

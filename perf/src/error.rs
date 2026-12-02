@@ -78,6 +78,12 @@ pub enum Error {
     },
     #[error("writing tuples")]
     Tuples(#[source] Box<openfga_client::error::Error>),
+    #[error("{statement} answered {first} once and {later} later")]
+    UnstableAnswer {
+        statement: String,
+        first: String,
+        later: String,
+    },
     #[error("an OpenFGA writer task failed")]
     Join(#[source] tokio::task::JoinError),
 }

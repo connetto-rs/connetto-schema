@@ -9,7 +9,12 @@ use std::{
 
 use serde::Serialize;
 
-use crate::{assess::Failure, error::Error, fga::Load};
+use crate::{
+    assess::Failure,
+    error::Error,
+    fga::Load,
+    timing::{Latency, Outcome, Timing},
+};
 
 /// One statement whose cost the check rejects.
 #[derive(Clone, Debug, Default, Serialize)]
@@ -77,6 +82,9 @@ pub struct Report {
     pub smith: Vec<SmithRun>,
     /// The `OpenFGA` store each pass loaded, when the run compares it.
     pub fga: Vec<Load>,
+    /// The answer latency of each known query, variant and pass, when the run
+    /// compares `OpenFGA` with row-level security.
+    pub timings: Vec<Timing>,
 }
 
 impl Report {
@@ -231,6 +239,7 @@ impl Report {
             }
         }
         stores(&mut text, &self.fga);
+        timings(&mut text, &self.timings);
         text
     }
 }
@@ -254,6 +263,36 @@ fn stores(text: &mut String, loads: &[Load]) {
             load.upload_ms,
             load.rows,
             load.conditional
+        );
+    }
+}
+
+/// Appends the table of `timings` to `text`, nothing when the run timed no
+/// answer.
+fn timings(text: &mut String, timings: &[Timing]) {
+    if timings.is_empty() {
+        return;
+    }
+    text.push_str("\n## Answer latency\n\nMilliseconds per round trip over the timed samples.\n\n| query | pass | answer | RLS median | RLS p95 |\n|---|---|---|---|---|\n");
+    for timing in timings {
+        let answer = match &timing.outcome {
+            Outcome::Rows(rows) => format!("{rows} rows"),
+            Outcome::Refused(sqlstate) => format!("refused {sqlstate}"),
+            Outcome::TimedOut => "timed out".to_owned(),
+        };
+        let (median, p95) = timing.rls.as_ref().map_or_else(
+            || ("-".to_owned(), "-".to_owned()),
+            |latency: &Latency| {
+                (
+                    format!("{:.2}", latency.median_ms),
+                    format!("{:.2}", latency.p95_ms),
+                )
+            },
+        );
+        let _ = writeln!(
+            text,
+            "| {} | {} | {answer} | {median} | {p95} |",
+            timing.source, timing.pass
         );
     }
 }

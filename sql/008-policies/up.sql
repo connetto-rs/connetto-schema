@@ -128,12 +128,12 @@ GRANT SELECT, INSERT (namespace_id, id, kind, organization_namespace_id, organiz
   ON resources TO app;
 CREATE POLICY resources_select ON resources FOR SELECT TO app
   USING ((kind = 'ownable'::authz.resource_kind
-      AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.organization_resources_with('ownable')))
+      AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.organization_resources_with('ownable', 'reader')))
     OR (kind IN ('organization'::authz.resource_kind, 'folder'::authz.resource_kind, 'project'::authz.resource_kind)
       AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('reader'))
       AND ((SELECT authz.acting_installation_id()) IS NULL
         OR (organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.capped_kinds('reader'))))
-    OR (namespace_id, id) IN (SELECT * FROM authz.residual_read_resources())
+    OR (namespace_id, id) IN (SELECT * FROM authz.residual_read_resources('reader', true))
     OR ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.founded_organizations())
       AND (SELECT authz.acting_installation_id()) IS NULL));
 CREATE POLICY resources_insert ON resources FOR INSERT TO app

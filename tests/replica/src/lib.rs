@@ -40,11 +40,10 @@ use sql_traits::structs::ParserDB;
 
 /// The session settings a request carries, each beside the key a scenario
 /// names it by.
-pub const SETTINGS: [(&str, &str); 6] = [
+pub const SETTINGS: [(&str, &str); 5] = [
     ("user", "app.user_id"),
     ("installation_namespace", "app.installation_namespace_id"),
     ("installation", "app.installation_id"),
-    ("original", "app.original_actor_id"),
     ("links", "app.link_ids"),
     ("email", "app.verified_email"),
 ];

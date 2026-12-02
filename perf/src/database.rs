@@ -356,12 +356,11 @@ fn record(client: &mut Client, personas: &[Persona], anchors: &[Anchor]) -> Resu
 ///
 /// Returns the error reading `perf.personas`.
 pub fn personas(client: &mut Client) -> Result<Vec<Persona>, Error> {
-    const SETTINGS: [&str; 6] = [
+    const SETTINGS: [&str; 5] = [
         "app.user_id",
         "app.installation_namespace_id",
         "app.installation_id",
         "app.link_ids",
-        "app.original_actor_id",
         "app.verified_email",
     ];
     let mut personas = Vec::new();

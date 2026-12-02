@@ -1,7 +1,7 @@
 CREATE FUNCTION pg_temp.act(principal TEXT) RETURNS VOID LANGUAGE sql AS $$
   SELECT set_config('app.user_id', coalesce(principal, ''), false), set_config('app.installation_namespace_id', '', false),
          set_config('app.installation_id', '', false), set_config('app.link_ids', '', false),
-         set_config('app.original_actor_id', '', false), set_config('app.verified_email', '', false)
+         set_config('app.verified_email', '', false)
 $$;
 -- Provisions each user as the identity service does at sign-in, as identity_writer with the user as the session subject.
 CREATE FUNCTION pg_temp.provision(VARIADIC principals UUID[]) RETURNS VOID LANGUAGE plpgsql AS $$

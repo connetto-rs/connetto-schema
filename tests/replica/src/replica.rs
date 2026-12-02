@@ -36,10 +36,6 @@ diesel::define_sql_function! {
     fn app_installation_id() -> Nullable<Text>;
 }
 diesel::define_sql_function! {
-    /// Answers `app.original_actor_id`.
-    fn app_original_actor_id() -> Nullable<Text>;
-}
-diesel::define_sql_function! {
     /// Answers `app.link_ids`.
     fn app_link_ids() -> Nullable<Text>;
 }
@@ -363,10 +359,6 @@ fn register_settings(
     let installation = value("app.installation_id");
     app_installation_id_utils::register_nondeterministic_impl(connection, move || {
         installation.clone()
-    })?;
-    let original = value("app.original_actor_id");
-    app_original_actor_id_utils::register_nondeterministic_impl(connection, move || {
-        original.clone()
     })?;
     let links = value("app.link_ids");
     app_link_ids_utils::register_nondeterministic_impl(connection, move || links.clone())?;

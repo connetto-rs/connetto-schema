@@ -16,7 +16,7 @@ use sqlparser::{
 
 use crate::error::Error;
 
-fn parse(text: &str) -> Option<Statement> {
+pub(crate) fn parse(text: &str) -> Option<Statement> {
     let mut statements = Parser::parse_sql(&PostgreSqlDialect {}, text).ok()?;
     (statements.len() == 1).then(|| statements.remove(0))
 }

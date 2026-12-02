@@ -11,6 +11,7 @@ pub mod generate;
 pub mod measure;
 pub mod plan;
 pub mod queries;
+pub mod question;
 pub mod reach;
 pub mod report;
 pub mod run;

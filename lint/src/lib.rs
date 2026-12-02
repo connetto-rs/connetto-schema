@@ -326,18 +326,20 @@ fn allow(constrainer: &mut DefaultConstrainer<ParserDB>) {
         "app_installations_app_namespace_id_app_id_fkey",
     );
     // Uninstalling removes the installation's blocks, which belong to the organization whose admins uninstall it
-    constrainer.allow_foreign_key(
+    constrainer.allow_referential_action(
         "cascade_into_row_level_security_table",
         table("installation_blocks"),
         "installation_blocks_organization_namespace_id_organization_fkey",
+        ReferentialEvent::Delete,
     );
     // Removing a membership removes its team memberships
-    constrainer.allow_foreign_key(
+    constrainer.allow_referential_action(
         "cascade_into_row_level_security_table",
         table("team_members"),
         "team_members_organization_namespace_id_organization_id_use_fkey",
+        ReferentialEvent::Delete,
     );
-    // Archive copies stay equal through the cascading resource key, and deleting a resource, an archived root included, takes its subtree and grants
+    // Deleting a resource, an archived root included, takes its subtree and grants
     for (key_table, key) in [
         (
             "grants",
@@ -349,10 +351,11 @@ fn allow(constrainer: &mut DefaultConstrainer<ParserDB>) {
         ),
         ("resources", "resources_parent_archive_fkey"),
     ] {
-        constrainer.allow_foreign_key(
+        constrainer.allow_referential_action(
             "cascade_into_row_level_security_table",
             table(key_table),
             key,
+            ReferentialEvent::Delete,
         );
     }
     constrainer.allow_foreign_key(
@@ -367,18 +370,6 @@ fn allow(constrainer: &mut DefaultConstrainer<ParserDB>) {
     );
     // Published apps form one catalog every caller reads, and apps_blocked hides only the apps of organizations blocking the caller
     constrainer.allow_policy("deny_list_policy", table("apps"), "apps_blocked");
-    // Each insert policy pins the column beside the key to an organization or project the caller already sees
-    constrainer.allow_index(
-        "unscoped_unique_constraint_on_row_level_security_table",
-        table("invitations"),
-        "invitations_organization_namespace_id_organization_id_names_key",
-    );
-    // Only the caller's own unaccepted invitation passes memberships_insert, so the policy refuses before the key is checked
-    constrainer.allow_index(
-        "unscoped_unique_constraint_on_row_level_security_table",
-        table("memberships"),
-        "memberships_invitation_namespace_id_invitation_id_key",
-    );
     // No role writes owned_namespace_id, which every user takes from gen_random_uuid()
     constrainer.allow_index(
         "unscoped_unique_constraint_on_row_level_security_table",

@@ -325,15 +325,11 @@ fn allow(constrainer: &mut DefaultConstrainer<ParserDB>) {
         table("app_installations"),
         "app_installations_app_namespace_id_app_id_fkey",
     );
-    constrainer.allow_foreign_key(
-        "tenant_local_reference",
-        table("installation_blocks"),
-        "installation_blocks_installation_namespace_id_installation_fkey",
-    );
+    // Uninstalling removes the installation's blocks, which belong to the organization whose admins uninstall it
     constrainer.allow_foreign_key(
         "cascade_into_row_level_security_table",
         table("installation_blocks"),
-        "installation_blocks_installation_namespace_id_installation_fkey",
+        "installation_blocks_organization_namespace_id_organization_fkey",
     );
     // Removing a membership removes its team memberships
     constrainer.allow_foreign_key(

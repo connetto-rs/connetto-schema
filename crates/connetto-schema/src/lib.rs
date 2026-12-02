@@ -1211,17 +1211,15 @@ pub mod installation_blocks_model {
     )]
     #[table_model(
         foreign_key(
-            (organization_namespace_id, organization_id),
             (
-                ::connetto_schema::organizations::namespace_id,
-                ::connetto_schema::organizations::id
-            )
-        )
-    )]
-    #[table_model(
-        foreign_key(
-            (installation_namespace_id, installation_id),
+                organization_namespace_id,
+                organization_id,
+                installation_namespace_id,
+                installation_id
+            ),
             (
+                ::connetto_schema::app_installations::organization_namespace_id,
+                ::connetto_schema::app_installations::organization_id,
                 ::connetto_schema::app_installations::namespace_id,
                 ::connetto_schema::app_installations::id
             )
@@ -1242,9 +1240,6 @@ pub mod installation_blocks_model {
     }
     ::diesel::allow_tables_to_appear_in_same_query!(
         installation_blocks, ::connetto_schema::app_installations
-    );
-    ::diesel::allow_tables_to_appear_in_same_query!(
-        installation_blocks, ::connetto_schema::organizations
     );
 }
 #[cfg(feature = "models")]

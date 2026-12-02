@@ -14,7 +14,8 @@ use postgres::{Client, SimpleQueryMessage};
 use serde::Serialize;
 
 use crate::{
-    database::literal, error::Error, generate::Persona, measure::CANCELLED, queries::Class,
+    database::literal, error::Error, generate::Persona, measure::CANCELLED, probe::Probed,
+    queries::Class,
 };
 
 /// Runs before the timed samples, to settle caches and plans.
@@ -83,6 +84,8 @@ pub struct Timing {
     /// The row-level security round trip, absent when the statement timed
     /// out.
     pub rls: Option<Latency>,
+    /// The policy probe of a write.
+    pub probe: Option<Probed>,
 }
 
 /// Times `statement` as `persona` through row-level security on `client`,
@@ -121,10 +124,18 @@ pub fn rls(
     Ok((outcome, Latency::of(&mut samples)))
 }
 
-/// The statements preparing one run, the session settings of the
-/// instrumented runs without their statistics tracking, then the persona's
-/// request settings.
-fn setup(persona: &Persona, timeout: Duration) -> String {
+/// The statements preparing one run as `persona`, the session settings of
+/// the instrumented runs without their statistics tracking, then the
+/// persona's request settings and role.
+pub(crate) fn setup(persona: &Persona, timeout: Duration) -> String {
+    let mut setup = bypassed(persona, timeout);
+    setup.push_str("SET LOCAL ROLE app;");
+    setup
+}
+
+/// [`setup`] without taking the persona's role, so that row-level security
+/// does not apply.
+pub(crate) fn bypassed(persona: &Persona, timeout: Duration) -> String {
     let mut setup = format!(
         "SET LOCAL jit = off; SET LOCAL max_parallel_workers_per_gather = 0; SET LOCAL work_mem = '64MB';
          SET LOCAL track_functions = 'none'; SET LOCAL statement_timeout = {};
@@ -139,7 +150,6 @@ fn setup(persona: &Persona, timeout: Duration) -> String {
             literal(value)
         );
     }
-    setup.push_str("SET LOCAL ROLE app;");
     setup
 }
 
@@ -164,14 +174,23 @@ fn run(client: &mut Client, setup: &str, statement: &str) -> Result<(Outcome, Du
                 })
                 .unwrap_or_default(),
         ),
-        Err(error) => match error.as_db_error() {
-            Some(database) if database.code().code() == CANCELLED => Outcome::TimedOut,
-            Some(database) => Outcome::Refused(database.code().code().to_owned()),
-            None => return Err(error.into()),
-        },
+        Err(error) => refusal(error)?,
     };
     transaction.rollback()?;
     Ok((outcome, elapsed))
+}
+
+/// What a statement raising `error` answered.
+///
+/// # Errors
+///
+/// Returns `error` when the server did not raise it.
+pub(crate) fn refusal(error: postgres::Error) -> Result<Outcome, Error> {
+    match error.as_db_error() {
+        Some(database) if database.code().code() == CANCELLED => Ok(Outcome::TimedOut),
+        Some(database) => Ok(Outcome::Refused(database.code().code().to_owned())),
+        None => Err(error.into()),
+    }
 }
 
 #[cfg(test)]

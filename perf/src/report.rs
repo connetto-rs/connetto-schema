@@ -13,6 +13,7 @@ use crate::{
     assess::Failure,
     error::Error,
     fga::Load,
+    probe::Probed,
     timing::{Latency, Outcome, Timing},
 };
 
@@ -273,28 +274,47 @@ fn timings(text: &mut String, timings: &[Timing]) {
     if timings.is_empty() {
         return;
     }
-    text.push_str("\n## Answer latency\n\nMilliseconds per round trip over the timed samples.\n\n| query | pass | answer | RLS median | RLS p95 |\n|---|---|---|---|---|\n");
+    text.push_str("\n## Answer latency\n\nMilliseconds per round trip over the timed samples. The probe of a write evaluates its policies over the rows it reads and produces.\n\n| query | pass | answer | RLS median | RLS p95 | probe median | probe p95 |\n|---|---|---|---|---|---|---|\n");
     for timing in timings {
-        let answer = match &timing.outcome {
-            Outcome::Rows(rows) => format!("{rows} rows"),
-            Outcome::Refused(sqlstate) => format!("refused {sqlstate}"),
-            Outcome::TimedOut => "timed out".to_owned(),
+        let (median, p95) = statistics(timing.rls.as_ref());
+        let (probe_median, probe_p95) = match &timing.probe {
+            None => (String::new(), String::new()),
+            Some(Probed::Timed(latency)) => statistics(latency.as_ref()),
+            Some(Probed::Disagrees(probed)) => {
+                (format!("answers {}", answer(probed)), String::new())
+            }
+            Some(Probed::Unpaired(why)) => (format!("unpaired, {why}"), String::new()),
         };
-        let (median, p95) = timing.rls.as_ref().map_or_else(
-            || ("-".to_owned(), "-".to_owned()),
-            |latency: &Latency| {
-                (
-                    format!("{:.2}", latency.median_ms),
-                    format!("{:.2}", latency.p95_ms),
-                )
-            },
-        );
         let _ = writeln!(
             text,
-            "| {} | {} | {answer} | {median} | {p95} |",
-            timing.source, timing.pass
+            "| {} | {} | {} | {median} | {p95} | {probe_median} | {probe_p95} |",
+            timing.source,
+            timing.pass,
+            answer(&timing.outcome)
         );
     }
+}
+
+fn answer(outcome: &Outcome) -> String {
+    match outcome {
+        Outcome::Rows(rows) => format!("{rows} rows"),
+        Outcome::Refused(sqlstate) => format!("refused {sqlstate}"),
+        Outcome::TimedOut => "timed out".to_owned(),
+    }
+}
+
+/// The median and 95th percentile of `latency`, `-` where the statement
+/// timed out.
+fn statistics(latency: Option<&Latency>) -> (String, String) {
+    latency.map_or_else(
+        || ("-".to_owned(), "-".to_owned()),
+        |latency| {
+            (
+                format!("{:.2}", latency.median_ms),
+                format!("{:.2}", latency.p95_ms),
+            )
+        },
+    )
 }
 
 fn create(path: &Path) -> Result<(), Error> {

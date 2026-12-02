@@ -17,7 +17,9 @@ use crate::{
     generate::{Extension, Pass, Persona, Sizes},
     measure::{Build, CANCELLED, Measurement, Options, Run, Session},
     plan,
+    probe::{self, Probed},
     queries::{self, Class, Query, Variant},
+    question::Question,
     reach::{Catalog, Command as PolicyCommand, Unit},
     report::{Finding, KnownRun, Report, SmithRun},
     smith::{self, Smith},
@@ -376,6 +378,21 @@ fn time_answers(databases: &mut Databases<'_>, report: &mut Report) -> Result<()
                         &statement,
                         settings.known_timeout,
                     )?;
+                    let probe = match query.class {
+                        Class::SingleRowWrite | Class::BulkWrite => {
+                            Some(match Question::of(query.class, &statement) {
+                                Ok(question) => probe::time(
+                                    &mut connection.client,
+                                    persona,
+                                    &question,
+                                    &outcome,
+                                    settings.known_timeout,
+                                )?,
+                                Err(why) => Probed::Unpaired(why.to_string()),
+                            })
+                        }
+                        Class::PointRead | Class::ListRead | Class::ReachRead => None,
+                    };
                     timed.push(Timing {
                         source: format!("{} ({})", query.name, variant.name()),
                         persona: query.persona.clone(),
@@ -383,6 +400,7 @@ fn time_answers(databases: &mut Databases<'_>, report: &mut Report) -> Result<()
                         pass: pass.name().to_owned(),
                         outcome,
                         rls,
+                        probe,
                     });
                 }
             }

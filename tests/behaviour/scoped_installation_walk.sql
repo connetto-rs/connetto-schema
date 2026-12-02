@@ -24,9 +24,9 @@ SELECT set_config('app.installation_id', '90000000-0000-7000-8000-000000000001',
 SELECT results_eq($query$SELECT id FROM resources WHERE kind = 'ownable'$query$,
   $$VALUES ('40000000-0000-7000-8000-000000000003'::UUID)$$, 'installation reads the ownable inside the folder it cannot read');
 SELECT is_empty($query$SELECT 1 FROM resources WHERE kind IN ('folder', 'project')$query$, 'installation cannot read the folder or the project');
-SELECT throws_ok($query$SELECT authz.containers_with('reader', true)$query$, '42501', NULL,
+SELECT throws_ok($query$SELECT authz.residual_read_containers('reader', true)$query$, '42501', NULL,
   'installation cannot list the containers its scope hides');
-SELECT throws_ok($query$SELECT authz.reached_with('reader', true)$query$, '42501', NULL,
+SELECT throws_ok($query$SELECT authz.residual_read_reached('reader', true)$query$, '42501', NULL,
   'installation cannot list the resources its scope hides');
 
 RESET ROLE;

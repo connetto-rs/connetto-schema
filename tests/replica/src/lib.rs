@@ -137,7 +137,8 @@ pub static TRANSLATION: LazyLock<Translation> = LazyLock::new(|| {
         .expect("source translates");
     let manifest = translator
         .translation_manifest(&replica_options)
-        .expect("manifest");
+        .expect("manifest")
+        .tables;
     let schema = translator.build_schema().expect("schema");
     Translation {
         translator,

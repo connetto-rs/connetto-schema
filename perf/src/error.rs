@@ -51,4 +51,33 @@ pub enum Error {
     Argument(String),
     #[error("SQLsmith exited with {0}")]
     Smith(std::process::ExitStatus),
+    #[error("connecting diesel to read the catalog")]
+    CatalogConnect(#[from] diesel::ConnectionError),
+    #[error("reading the catalog")]
+    Catalog(#[from] pg_diesel::database::PgDatabaseBuildError),
+    #[error("rls2fga cannot plan the model")]
+    Planning(#[from] rls2fga::translator::PlanningError),
+    #[error("rls2fga answers other than PostgreSQL on {database}: {}", notes.join("; "))]
+    Untranslated {
+        database: String,
+        notes: Vec<String>,
+    },
+    #[error("starting the OpenFGA client runtime")]
+    Runtime(#[source] io::Error),
+    #[error("connecting to OpenFGA")]
+    OpenfgaConnect(#[source] Box<openfga_client::tonic::transport::Error>),
+    #[error("OpenFGA refused a request")]
+    Openfga(#[source] Box<openfga_client::tonic::Status>),
+    #[error("writing the authorization model")]
+    WriteModel(#[source] Box<rls2fga::client::WriteModelError>),
+    #[error("a row of the tuple query {query} spells no tuple, {reason}, {row}")]
+    TupleRow {
+        query: String,
+        row: String,
+        reason: String,
+    },
+    #[error("writing tuples")]
+    Tuples(#[source] Box<openfga_client::error::Error>),
+    #[error("an OpenFGA writer task failed")]
+    Join(#[source] tokio::task::JoinError),
 }

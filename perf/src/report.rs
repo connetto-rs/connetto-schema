@@ -9,7 +9,7 @@ use std::{
 
 use serde::Serialize;
 
-use crate::{assess::Failure, error::Error};
+use crate::{assess::Failure, error::Error, fga::Load};
 
 /// One statement whose cost the check rejects.
 #[derive(Clone, Debug, Default, Serialize)]
@@ -75,6 +75,8 @@ pub struct Report {
     /// Known queries that raised an error, so the list needs fixing.
     pub broken: Vec<String>,
     pub smith: Vec<SmithRun>,
+    /// The `OpenFGA` store each pass loaded, when the run compares it.
+    pub fga: Vec<Load>,
 }
 
 impl Report {
@@ -228,7 +230,31 @@ impl Report {
                 );
             }
         }
+        stores(&mut text, &self.fga);
         text
+    }
+}
+
+/// Appends the table of `loads` to `text`, nothing when the run loaded no
+/// store.
+fn stores(text: &mut String, loads: &[Load]) {
+    if loads.is_empty() {
+        return;
+    }
+    text.push_str("\n## OpenFGA stores\n\nMilliseconds per stage, tuple query rows and distinct tuples written.\n\n| pass | translation | model | extraction | upload | rows | tuples | conditional |\n|---|---|---|---|---|---|---|---|\n");
+    for load in loads {
+        let tuples: usize = load.tuples.values().sum();
+        let _ = writeln!(
+            text,
+            "| {} | {:.0} | {:.0} | {:.0} | {:.0} | {} | {tuples} | {} |",
+            load.pass,
+            load.translation_ms,
+            load.installation_ms,
+            load.extraction_ms,
+            load.upload_ms,
+            load.rows,
+            load.conditional
+        );
     }
 }
 

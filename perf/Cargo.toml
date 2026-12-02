@@ -6,15 +6,23 @@ publish = false
 description = "Finds connetto-schema policies and definer helpers whose cost grows with data, on generated data with SQLsmith and a known query list"
 
 [dependencies]
+connetto-schema-lint = { path = "../lint" }
+diesel = { version = "2", default-features = false, features = ["postgres"] }
+openfga-client = "0.6.1"
 parking_lot = "0.12"
+pg_diesel = { git = "https://github.com/connetto-rs/pg_diesel", branch = "main" }
 postgres = { version = "0.19", features = ["with-serde_json-1"] }
+rls2fga = { git = "https://github.com/connetto-rs/rls2fga", branch = "main", features = ["client"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sqlparser = { git = "https://github.com/apache/datafusion-sqlparser-rs", branch = "main", features = ["visitor"] }
 thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread"] }
 
 [patch.crates-io]
+diesel = { git = "https://github.com/diesel-rs/diesel", branch = "main" }
 sqlparser = { git = "https://github.com/apache/datafusion-sqlparser-rs", branch = "main" }
+sql-values = { git = "https://github.com/connetto-rs/sql-values", branch = "main" }
 
 [lints.clippy]
 pedantic = { level = "warn", priority = -1 }

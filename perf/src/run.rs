@@ -13,6 +13,7 @@ use crate::{
     compare::{self, Outcome, Pair, Volatile},
     database::{self, Server},
     error::Error,
+    fga,
     generate::{Extension, Pass, Persona, Sizes},
     measure::{Build, CANCELLED, Measurement, Options, Run, Session},
     plan,
@@ -50,6 +51,9 @@ pub struct Settings {
     /// Statements run on the base database before loading, which tests use
     /// to set a policy or helper back to a slow form.
     pub prepare: String,
+    /// The gRPC endpoint of the `OpenFGA` each pass loads a store into, when
+    /// the run compares it with row-level security.
+    pub openfga: Option<String>,
 }
 
 /// The frozen datasets, personas and reach snapshots of a run.
@@ -269,6 +273,9 @@ pub fn run(settings: &Settings, extension: &dyn Extension) -> Result<Report, Err
                 .get(0);
         }
     }
+    if let Some(openfga) = &settings.openfga {
+        load_stores(server, openfga, &mut report)?;
+    }
     if settings.phase != Phase::Smith {
         known(&mut databases, &mut report)?;
     }
@@ -322,6 +329,15 @@ fn commit() -> String {
             || "unknown".to_owned(),
             |output| String::from_utf8_lossy(&output.stdout).trim().to_owned(),
         )
+}
+
+/// Loads one `OpenFGA` store per pass from that pass's database.
+fn load_stores(server: &Server, openfga: &str, report: &mut Report) -> Result<(), Error> {
+    let service = fga::Service::connect(openfga)?;
+    for pass in Pass::ALL {
+        report.fga.push(service.load(server, pass)?.load);
+    }
+    Ok(())
 }
 
 fn known(databases: &mut Databases<'_>, report: &mut Report) -> Result<(), Error> {

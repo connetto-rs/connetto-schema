@@ -20,7 +20,8 @@ const USAGE: &str =
   [--seed <n>] [--sizes full|smoke] [--report <dir>] [--queries <dir>]...
   [--phase known|smith|all] [--smith-command <words>] [--smith-server <libpq words>]
   [--smith-max-queries <n>] [--smith-seconds <n>] [--comparison-timeout-ms <n>]
-  [--known-timeout-ms <n>] [--large-table-rows <n>] [--reduce-budget <n>]";
+  [--known-timeout-ms <n>] [--large-table-rows <n>] [--reduce-budget <n>]
+  [--openfga <grpc url>]";
 
 fn main() -> ExitCode {
     match arguments().and_then(|(settings, report)| Ok((run(&settings, &Core)?, report))) {
@@ -74,6 +75,7 @@ fn arguments() -> Result<(Settings, PathBuf), Error> {
     let mut known_timeout = Duration::from_secs(60);
     let mut large_table_rows = 10_000.0;
     let mut reduce_budget = 300;
+    let mut openfga = None;
     let mut words = std::env::args().skip(1);
     while let Some(flag) = words.next() {
         let mut value = || {
@@ -125,6 +127,7 @@ fn arguments() -> Result<(Settings, PathBuf), Error> {
             }
             "--large-table-rows" => large_table_rows = number(&flag, &value()?)?,
             "--reduce-budget" => reduce_budget = number(&flag, &value()?)?,
+            "--openfga" => openfga = Some(value()?),
             _ => return Err(Error::Argument(format!("unknown argument {flag}\n{USAGE}"))),
         }
     }
@@ -155,6 +158,7 @@ fn arguments() -> Result<(Settings, PathBuf), Error> {
         large_table_rows,
         reduce_budget,
         prepare: String::new(),
+        openfga,
     };
     Ok((settings, report))
 }

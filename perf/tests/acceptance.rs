@@ -44,6 +44,7 @@ fn check(prefix: &str, prepare: &str, queries: &[(&str, &str)]) -> Report {
         large_table_rows: 10_000.0,
         reduce_budget: 0,
         prepare: prepare.to_owned(),
+        openfga: None,
     };
     run(&settings, &Core).expect("the check runs")
 }

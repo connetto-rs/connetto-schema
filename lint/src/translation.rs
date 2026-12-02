@@ -41,8 +41,9 @@ pub const ATTRIBUTE_COLUMNS: &[(&str, &str)] = &[
 /// A registry confirming [`ATTRIBUTE_COLUMNS`] and declaring every
 /// set-returning helper of the `authz` schema in `database` but
 /// `authz.caller_namespace()`, which the translator expands into its lookups.
+/// `database` is parsed DDL or a live catalog alike.
 #[must_use]
-pub fn registry(database: &ParserDB) -> FunctionRegistry {
+pub fn registry<Database: DatabaseLike>(database: &Database) -> FunctionRegistry {
     let mut registry = FunctionRegistry::new();
     for (table, column) in ATTRIBUTE_COLUMNS {
         registry.register_attribute_column(*table, *column);

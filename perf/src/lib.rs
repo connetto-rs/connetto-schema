@@ -6,6 +6,7 @@ pub mod assess;
 pub mod compare;
 pub mod database;
 pub mod error;
+pub mod fga;
 pub mod generate;
 pub mod measure;
 pub mod plan;

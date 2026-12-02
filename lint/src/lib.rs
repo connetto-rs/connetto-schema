@@ -337,7 +337,7 @@ fn allow(constrainer: &mut DefaultConstrainer<ParserDB>) {
         table("team_members"),
         "team_members_organization_namespace_id_organization_id_use_fkey",
     );
-    // Archive copies remain equal through the cascading resource key.
+    // Archive copies stay equal through the cascading resource key, and deleting a resource, an archived root included, takes its subtree and grants
     for (key_table, key) in [
         (
             "grants",

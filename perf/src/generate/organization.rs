@@ -474,7 +474,8 @@ impl Organization {
             emit_user_grant(batch, self.namespace, self.id, grant);
             self.audit(batch, clock, "user_grants", grant.resource);
         }
-        if let Some(&blocked) = self.deactivated.first() {
+        let blocked = self.deactivated.first().copied();
+        if let Some(blocked) = blocked {
             batch.push(
                 Table::UserBlocks,
                 &[
@@ -485,6 +486,29 @@ impl Organization {
                 ],
             );
         }
+        // Lapsed blocks give the block writes of the known queries a row to
+        // address without blocking anyone.
+        if blocked != Some(1) {
+            batch.push(
+                Table::UserBlocks,
+                &[
+                    self.namespace.into(),
+                    self.id.into(),
+                    self.users[1].into(),
+                    PAST.into(),
+                ],
+            );
+        }
+        batch.push(
+            Table::InstallationBlocks,
+            &[
+                self.namespace.into(),
+                self.id.into(),
+                self.namespace.into(),
+                self.installation.into(),
+                PAST.into(),
+            ],
+        );
         for (position, invitation) in self.invitations.iter().enumerate() {
             let email = format!("invite-{}-{position}@example.com", self.group);
             batch.push(

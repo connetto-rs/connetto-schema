@@ -1159,6 +1159,24 @@ fn entities(organization: &Organization) -> Vec<(&'static str, String)> {
         ),
         ("team_namespace", organization.namespace.to_string()),
         ("team", organization.teams[0].id.to_string()),
+        (
+            "team_member",
+            organization.users[organization.teams[0]
+                .members
+                .first()
+                .expect("the first team has a member")
+                .0]
+                .to_string(),
+        ),
+        (
+            "leaf_team",
+            organization
+                .teams
+                .last()
+                .expect("every organization has a team")
+                .id
+                .to_string(),
+        ),
         ("user", organization.users[1].to_string()),
         ("founder", organization.founder().to_string()),
         (

@@ -335,8 +335,7 @@ fn allow(constrainer: &mut DefaultConstrainer<ParserDB>) {
         "team_members_organization_namespace_id_organization_id_use_fkey",
         ReferentialEvent::Delete,
     );
-    // Deleting a resource, an archived root included, takes its subtree and grants.
-    // Archiving or restoring one rewrites only the archive flag its subtree and grants copy, the one referenced column app changes
+    // Deleting a resource, an archived root included, takes its subtree and grants
     for (key_table, key) in [
         (
             "grants",
@@ -348,25 +347,13 @@ fn allow(constrainer: &mut DefaultConstrainer<ParserDB>) {
         ),
         ("resources", "resources_parent_archive_fkey"),
     ] {
-        for event in [ReferentialEvent::Delete, ReferentialEvent::Update] {
-            constrainer.allow_referential_action(
-                "cascade_into_row_level_security_table",
-                table(key_table),
-                key,
-                event,
-            );
-        }
+        constrainer.allow_referential_action(
+            "cascade_into_row_level_security_table",
+            table(key_table),
+            key,
+            ReferentialEvent::Delete,
+        );
     }
-    constrainer.allow_foreign_key(
-        "copied_column_through_superkey",
-        table("grants"),
-        "grants_organization_namespace_id_organization_id_resource__fkey",
-    );
-    constrainer.allow_foreign_key(
-        "copied_column_through_superkey",
-        table("user_grants"),
-        "user_grants_organization_namespace_id_organization_id_reso_fkey",
-    );
     // Published apps form one catalog every caller reads, and apps_blocked hides only the apps of organizations blocking the caller
     constrainer.allow_policy("deny_list_policy", table("apps"), "apps_blocked");
     // A bearer reads back only the link ids it presented, kept while unrevoked and unexpired, which share_links_select hides from it

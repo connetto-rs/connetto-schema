@@ -339,7 +339,8 @@ fn allow(constrainer: &mut DefaultConstrainer<ParserDB>) {
         "team_members_organization_namespace_id_organization_id_use_fkey",
         ReferentialEvent::Delete,
     );
-    // Deleting a resource, an archived root included, takes its subtree and grants
+    // Deleting a resource, an archived root included, takes its subtree and grants.
+    // Archiving or restoring one rewrites only the archive flag its subtree and grants copy, the one referenced column app changes
     for (key_table, key) in [
         (
             "grants",
@@ -351,12 +352,14 @@ fn allow(constrainer: &mut DefaultConstrainer<ParserDB>) {
         ),
         ("resources", "resources_parent_archive_fkey"),
     ] {
-        constrainer.allow_referential_action(
-            "cascade_into_row_level_security_table",
-            table(key_table),
-            key,
-            ReferentialEvent::Delete,
-        );
+        for event in [ReferentialEvent::Delete, ReferentialEvent::Update] {
+            constrainer.allow_referential_action(
+                "cascade_into_row_level_security_table",
+                table(key_table),
+                key,
+                event,
+            );
+        }
     }
     constrainer.allow_foreign_key(
         "copied_column_through_superkey",
@@ -370,12 +373,6 @@ fn allow(constrainer: &mut DefaultConstrainer<ParserDB>) {
     );
     // Published apps form one catalog every caller reads, and apps_blocked hides only the apps of organizations blocking the caller
     constrainer.allow_policy("deny_list_policy", table("apps"), "apps_blocked");
-    // No role writes owned_namespace_id, which every user takes from gen_random_uuid()
-    constrainer.allow_index(
-        "unscoped_unique_constraint_on_row_level_security_table",
-        table("users"),
-        "users_owned_namespace_id_key",
-    );
     // A bearer reads back only the link ids it presented, kept while unrevoked and unexpired, which share_links_select hides from it
     constrainer.allow_function(
         "exposed_definer_over_protected_table",

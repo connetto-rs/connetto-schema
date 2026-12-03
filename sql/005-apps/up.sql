@@ -119,7 +119,9 @@ CREATE TABLE installation_blocks (
   installation_namespace_id UUID NOT NULL,
   installation_id UUID NOT NULL,
   expires_at TIMESTAMPTZ,
-  PRIMARY KEY (organization_namespace_id, organization_id, installation_namespace_id, installation_id)
+  PRIMARY KEY (organization_namespace_id, organization_id, installation_namespace_id, installation_id),
+  FOREIGN KEY (organization_namespace_id, organization_id, installation_namespace_id, installation_id)
+    REFERENCES app_installations (organization_namespace_id, organization_id, namespace_id, id) ON DELETE CASCADE
 );
 CREATE INDEX ON installation_blocks (installation_namespace_id, installation_id);
 ALTER TABLE installation_blocks ENABLE ROW LEVEL SECURITY;

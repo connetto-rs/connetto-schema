@@ -2,7 +2,7 @@
 SET search_path = public, test_tools;
 BEGIN;
 \ir ../fixture.sql
-SELECT plan(21);
+SELECT plan(24);
 
 SELECT pg_temp.provision('10000000-0000-7000-8000-000000000001', '10000000-0000-7000-8000-000000000002');
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000001');
@@ -63,6 +63,11 @@ INSERT INTO resources (id, kind, organization_namespace_id, organization_id, arc
 SELECT lives_ok('SET CONSTRAINTS ALL IMMEDIATE', 'a folder created archived satisfies its archive keys');
 SET CONSTRAINTS ALL DEFERRED;
 SELECT results_eq($query$SELECT archived, parent_archived FROM resources WHERE kind IN ('folder', 'project') AND namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AND id = '40000000-0000-7000-8000-000000000006'$query$, $expected$VALUES (TRUE, FALSE)$expected$, 'an archived folder retains its unarchived parent');
+SELECT results_eq($query$DELETE FROM resources WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AND id = '40000000-0000-7000-8000-000000000006' RETURNING id$query$, $expected$VALUES ('40000000-0000-7000-8000-000000000006'::uuid)$expected$, 'an archived root is deleted whole');
+UPDATE resources SET archived_at = now() WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AND id = '40000000-0000-7000-8000-000000000002';
+SELECT lives_ok($statement$DELETE FROM resources WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AND id = '40000000-0000-7000-8000-000000000001'; SET CONSTRAINTS ALL IMMEDIATE$statement$, 'an ancestor of an archived folder is deleted');
+SET CONSTRAINTS ALL DEFERRED;
+SELECT is_empty($query$SELECT id FROM resources WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AND id IN ('40000000-0000-7000-8000-000000000002', '40000000-0000-7000-8000-000000000005', '50000000-0000-7000-8000-000000000001', '60000000-0000-7000-8000-000000000002')$query$, 'deleting an ancestor removes the archived folder below it with its contents');
 
 RESET ROLE;
 SELECT max(id) AS audit_mark FROM audit_events \gset

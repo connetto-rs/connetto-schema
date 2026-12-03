@@ -37,8 +37,7 @@ erDiagram
     organizations ||--o{ share_links : "issues"
     organizations ||--o{ user_blocks : "blocks"
     users ||--o{ user_blocks : "blocked"
-    organizations ||--o{ installation_blocks : "blocks"
-    app_installations ||--o{ installation_blocks : "blocked"
+    app_installations ||--o| installation_blocks : "blocked"
 
     organizations ||--o{ apps : "publishes"
     apps ||--o{ app_installations : "installed as"

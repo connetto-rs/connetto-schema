@@ -334,7 +334,7 @@ CREATE POLICY platform_audit_events_select ON platform_audit_events FOR SELECT T
 CREATE POLICY resources_archived_update ON resources AS RESTRICTIVE FOR UPDATE TO authenticated, bot_installation, delegated
   USING (NOT inherits_archive);
 CREATE POLICY resources_archived_delete ON resources AS RESTRICTIVE FOR DELETE TO authenticated, bot_installation, delegated
-  USING (NOT archived);
+  USING (NOT inherits_archive);
 CREATE POLICY resources_archived_insert ON resources AS RESTRICTIVE FOR INSERT TO authenticated, bot_installation, delegated
   WITH CHECK (NOT parent_archived);
 CREATE POLICY grants_archived_insert ON grants AS RESTRICTIVE FOR INSERT TO authenticated, bot_installation, delegated

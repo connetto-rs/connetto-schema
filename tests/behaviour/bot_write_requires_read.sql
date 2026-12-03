@@ -42,7 +42,7 @@ SELECT throws_ok($query$INSERT INTO installation_blocks (organization_namespace_
   VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '90000000-0000-7000-8000-000000000002')$query$,
   '42501', NULL, 'write-only bot cannot insert');
 ROLLBACK TO SAVEPOINT blind_insert;
-SELECT set_config('app.bot_list', 'resources:read,users:read,installation_blocks:read,installation_blocks:insert,installation_blocks:update,installation_blocks:delete', true);
+SELECT set_config('app.bot_list', 'resources:read,users:read,app_installations:read,installation_blocks:read,installation_blocks:insert,installation_blocks:update,installation_blocks:delete', true);
 SELECT lives_ok($query$INSERT INTO installation_blocks (organization_namespace_id, organization_id, installation_namespace_id, installation_id)
   VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '90000000-0000-7000-8000-000000000002')$query$,
   'read and write bot can insert');
@@ -51,14 +51,14 @@ SAVEPOINT blind_update;
 SELECT is(pg_temp.affected_rows($query$UPDATE installation_blocks SET expires_at = '2099-01-01'::timestamptz$query$), 0::BIGINT,
   'write-only bot cannot update without a filter');
 ROLLBACK TO SAVEPOINT blind_update;
-SELECT set_config('app.bot_list', 'resources:read,users:read,installation_blocks:read,installation_blocks:insert,installation_blocks:update,installation_blocks:delete', true);
+SELECT set_config('app.bot_list', 'resources:read,users:read,app_installations:read,installation_blocks:read,installation_blocks:insert,installation_blocks:update,installation_blocks:delete', true);
 SELECT is(pg_temp.affected_rows($query$UPDATE installation_blocks SET expires_at = '2099-01-01'::timestamptz$query$), 1::BIGINT,
   'read and write bot can update');
 SELECT set_config('app.bot_list', 'resources:read,users:read,installation_blocks:insert,installation_blocks:update,installation_blocks:delete', true);
 SAVEPOINT blind_delete;
 SELECT is(pg_temp.affected_rows('DELETE FROM installation_blocks'), 0::BIGINT, 'write-only bot cannot delete without a filter');
 ROLLBACK TO SAVEPOINT blind_delete;
-SELECT set_config('app.bot_list', 'resources:read,users:read,installation_blocks:read,installation_blocks:insert,installation_blocks:update,installation_blocks:delete', true);
+SELECT set_config('app.bot_list', 'resources:read,users:read,app_installations:read,installation_blocks:read,installation_blocks:insert,installation_blocks:update,installation_blocks:delete', true);
 SELECT is(pg_temp.affected_rows('DELETE FROM installation_blocks'), 1::BIGINT, 'read and write bot can delete');
 RESET ROLE;
 SELECT is_empty($query$

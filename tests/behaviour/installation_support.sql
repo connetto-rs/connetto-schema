@@ -43,7 +43,7 @@ SELECT is((SELECT count(*) FROM resources WHERE id = '50000000-0000-7000-8000-00
 SELECT ok(EXISTS (SELECT FROM resources resource JOIN app_installations installation ON resource.namespace_id = installation.owned_namespace_id WHERE resource.id = '50000000-0000-7000-8000-000000000001' AND resource.created_by_installation_namespace_id = installation.namespace_id AND resource.created_by_installation_id = installation.id AND resource.created_by_id IS NULL), 'creation uses owned namespace and installation attribution');
 SELECT set_config('app.bot_list', 'app_installations:read', true);
 SET ROLE delegated;
-SELECT throws_ok($query$SELECT * FROM app_installations$query$, '42501', NULL, 'delegated still lacks registry privileges');
+SELECT is((SELECT count(*) FROM app_installations), 0::bigint, 'delegated without live consent reads no installation');
 RESET ROLE;
 SELECT set_config('app.bot_list', '', true);
 SET ROLE bot;

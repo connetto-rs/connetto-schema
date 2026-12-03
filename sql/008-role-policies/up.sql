@@ -127,7 +127,13 @@ CREATE POLICY app_installations_bot_select ON app_installations FOR SELECT TO bo
   USING (app_namespace_id = (SELECT authz.acting_app_namespace_id())
     AND app_id = (SELECT authz.acting_app_id()));
 CREATE POLICY app_installations_own_select ON app_installations FOR SELECT TO bot_installation
-  USING (namespace_id = (SELECT authz.acting_installation_namespace_id()) AND id = (SELECT authz.acting_installation_id()));
+  USING ((namespace_id = (SELECT authz.acting_installation_namespace_id()) AND id = (SELECT authz.acting_installation_id()))
+    OR ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('admin'))
+      AND (namespace_id, id) IN (SELECT * FROM authz.visible_installations())));
+GRANT SELECT ON app_installations TO delegated;
+CREATE POLICY app_installations_blockable_select ON app_installations FOR SELECT TO delegated
+  USING ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('admin'))
+    AND (namespace_id, id) IN (SELECT * FROM authz.visible_installations()));
 GRANT SELECT ON installation_permissions TO bot_installation, delegated;
 CREATE POLICY installation_permissions_own_select ON installation_permissions FOR SELECT TO bot_installation, delegated
   USING (installation_namespace_id = (SELECT authz.acting_installation_namespace_id())

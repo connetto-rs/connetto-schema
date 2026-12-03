@@ -73,6 +73,7 @@ INSERT INTO expected_access (kind, relation, readable)
 VALUES ('bot_installation', 'installation_permissions', '{*}'),
   ('delegated', 'installation_permissions', '{*}'),
   ('delegated', 'agent_consents', '{*}'),
+  ('delegated', 'app_installations', '{*}'),
   ('delegated', 'app_blocks', '{*}');
 INSERT INTO expected_access (kind, relation, readable, updatable, deletable)
 VALUES ('bot_installation', 'invitations', '{*}', '{}', TRUE),

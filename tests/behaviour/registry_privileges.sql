@@ -69,7 +69,7 @@ RESET ROLE;
 SET ROLE bot_installation;
 SELECT is((SELECT count(*) FROM app_blocks), 1::bigint, 'installation reads its live app block without a list');
 RESET ROLE;
-SELECT is(has_table_privilege(kind, relation, 'SELECT'), kind = 'anon' AND relation IN ('apps', 'app_list_versions', 'app_list_entries'), kind || ' exact registry read grant on ' || relation)
+SELECT is(has_table_privilege(kind, relation, 'SELECT'), (kind = 'anon' AND relation IN ('apps', 'app_list_versions', 'app_list_entries')) OR (kind = 'delegated' AND relation = 'app_installations'), kind || ' exact registry read grant on ' || relation)
 FROM (VALUES ('anon'), ('delegated')) kinds(kind)
 CROSS JOIN (VALUES ('apps'), ('app_installations'), ('app_registration_codes'), ('app_list_versions'), ('app_list_entries'), ('installation_optional_tables')) relations(relation);
 SELECT ok(NOT has_any_column_privilege(kind, relation, operation), kind || ' lacks ' || operation || ' on ' || relation)

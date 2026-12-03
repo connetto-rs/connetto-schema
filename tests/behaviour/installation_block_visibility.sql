@@ -31,7 +31,7 @@ SELECT set_config('app.app_namespace_id', pg_temp.namespace_of('10000000-0000-70
 SELECT set_config('app.app_id', '20000000-0000-7000-8000-000000000001', true);
 SELECT set_config('app.installation_namespace_id', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001')::text, true);
 SELECT set_config('app.installation_id', '90000000-0000-7000-8000-000000000001', true);
-SELECT set_config('app.bot_list', 'resources:read,installation_blocks:read,installation_blocks:insert', true);
+SELECT set_config('app.bot_list', 'resources:read,app_installations:read,installation_blocks:read,installation_blocks:insert', true);
 SET ROLE authenticated;
 SELECT is((pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '90000000-0000-7000-8000-000000000003'::uuid) IN (SELECT * FROM authz.visible_installations()),
   EXISTS (SELECT FROM app_installations WHERE id = '90000000-0000-7000-8000-000000000003'), 'authenticated lookup matches its readable installation');
@@ -41,6 +41,8 @@ RESET ROLE;
 SET ROLE delegated;
 SELECT ok((pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '90000000-0000-7000-8000-000000000003'::uuid) IN (SELECT * FROM authz.visible_installations()), 'delegated lookup admits the same installation inside reach');
 SELECT ok(NOT ((pg_temp.namespace_of('10000000-0000-7000-8000-000000000002'), '90000000-0000-7000-8000-000000000002'::uuid) IN (SELECT * FROM authz.visible_installations())), 'delegated lookup refuses the same installation outside reach');
+SELECT ok(EXISTS (SELECT FROM app_installations WHERE id = '90000000-0000-7000-8000-000000000003'), 'delegated reads an installation it may block');
+SELECT ok(NOT EXISTS (SELECT FROM app_installations WHERE id = '90000000-0000-7000-8000-000000000002'), 'delegated reads no installation of another organization');
 SELECT lives_ok($query$INSERT INTO installation_blocks VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '90000000-0000-7000-8000-000000000003', NULL)$query$, 'delegated inserts a block within its admitted scope');
 RESET ROLE;
 DELETE FROM installation_blocks;
@@ -51,20 +53,26 @@ SELECT throws_ok($query$INSERT INTO installation_blocks VALUES (pg_temp.namespac
 RESET ROLE;
 INSERT INTO installation_permissions (installation_namespace_id, installation_id, organization_namespace_id, organization_id, kind, max_role)
 SELECT namespace_id, id, organization_namespace_id, organization_id, 'organization', 'admin' FROM app_installations WHERE id = '90000000-0000-7000-8000-000000000001';
-SELECT set_config('app.bot_list', 'resources:read,installation_blocks:read', true);
+SELECT set_config('app.bot_list', 'resources:read,app_installations:read,installation_blocks:read', true);
 SET ROLE delegated;
 SELECT throws_ok($query$INSERT INTO installation_blocks VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '90000000-0000-7000-8000-000000000003', NULL)$query$, '42501', NULL, 'delegated cannot insert a block without its list verb');
 RESET ROLE;
-SELECT set_config('app.bot_list', 'installation_blocks:read,installation_blocks:insert', true);
+SELECT set_config('app.bot_list', 'app_installations:read,installation_blocks:read,installation_blocks:insert', true);
 SET ROLE delegated;
 SELECT ok(NOT ((pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '90000000-0000-7000-8000-000000000003'::uuid) IN (SELECT * FROM authz.visible_installations())), 'the resources read entry caps delegated lookup reach');
 SELECT throws_ok($query$INSERT INTO installation_blocks VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '90000000-0000-7000-8000-000000000003', NULL)$query$, '42501', NULL, 'delegated cannot insert a block without resource reach');
 RESET ROLE;
 SELECT set_config('app.bot_list', 'resources:read,installation_blocks:read,installation_blocks:insert', true);
+SET ROLE delegated;
+SELECT ok(NOT EXISTS (SELECT FROM app_installations WHERE id = '90000000-0000-7000-8000-000000000003'), 'the installation read entry caps delegated installation reads');
+SELECT throws_ok($query$INSERT INTO installation_blocks VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '90000000-0000-7000-8000-000000000003', NULL)$query$, '42501', NULL, 'delegated cannot block an installation it cannot read');
+RESET ROLE;
+SELECT set_config('app.bot_list', 'resources:read,app_installations:read,installation_blocks:read,installation_blocks:insert', true);
 SELECT set_config('app.user_id', '10000000-0000-7000-8000-000000000002', true);
 SET ROLE bot_installation;
 SELECT ok((pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '90000000-0000-7000-8000-000000000003'::uuid) IN (SELECT * FROM authz.visible_installations()), 'installation lookup uses its own principal despite a foreign user setting');
 SELECT ok(NOT ((pg_temp.namespace_of('10000000-0000-7000-8000-000000000002'), '90000000-0000-7000-8000-000000000002'::uuid) IN (SELECT * FROM authz.visible_installations())), 'a user setting cannot extend installation lookup reach');
+SELECT ok(EXISTS (SELECT FROM app_installations WHERE id = '90000000-0000-7000-8000-000000000003'), 'an installation reads the installations it may block');
 RESET ROLE;
 SELECT set_config('app.user_id', '', true);
 SET ROLE bot_installation;

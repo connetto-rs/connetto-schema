@@ -280,7 +280,9 @@ CREATE POLICY installation_blocks_select ON installation_blocks FOR SELECT TO au
       AND installation_id = (SELECT authz.acting_installation_id())));
 CREATE POLICY installation_blocks_insert ON installation_blocks FOR INSERT TO authenticated, bot_installation, delegated
   WITH CHECK ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('admin'))
-    AND (installation_namespace_id, installation_id) IN (SELECT * FROM authz.visible_installations()));
+    AND (organization_namespace_id, organization_id, installation_namespace_id, installation_id) IN (
+      SELECT installation.organization_namespace_id, installation.organization_id, installation.namespace_id, installation.id
+      FROM app_installations installation));
 CREATE POLICY installation_blocks_update ON installation_blocks FOR UPDATE TO authenticated, bot_installation, delegated
   USING ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('admin')))
   WITH CHECK ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('admin')));

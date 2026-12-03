@@ -71,12 +71,13 @@ GRANT SELECT ON apps TO authz_owner;
 CREATE FUNCTION authz_private.visible_apps(caller_kind TEXT) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT app.namespace_id, app.id FROM public.apps app
-  WHERE caller_kind IN ('authenticated', 'anon')
-    AND (app.listed
-      OR (app.organization_namespace_id, app.organization_id) IN (SELECT * FROM authz_private.member_organizations(caller_kind))
-      OR (app.namespace_id, app.id) IN (
-        SELECT installation.app_namespace_id, installation.app_id FROM public.app_installations installation
-        WHERE (installation.organization_namespace_id, installation.organization_id) IN (SELECT * FROM authz_private.member_organizations(caller_kind))))
+  WHERE ((caller_kind IN ('authenticated', 'anon') AND app.listed)
+      OR (caller_kind = 'authenticated'
+        AND (app.organization_namespace_id, app.organization_id) IN (SELECT * FROM authz_private.member_organizations(caller_kind)))
+      OR (caller_kind = 'authenticated'
+        AND (app.namespace_id, app.id) IN (
+          SELECT installation.app_namespace_id, installation.app_id FROM public.app_installations installation
+          WHERE (installation.organization_namespace_id, installation.organization_id) IN (SELECT * FROM authz_private.member_organizations(caller_kind)))))
     AND NOT ((app.organization_namespace_id, app.organization_id) IN (SELECT * FROM authz_private.blocking_organizations(caller_kind)))
 $$;
 ALTER FUNCTION authz_private.visible_apps(TEXT) OWNER TO authz_owner;

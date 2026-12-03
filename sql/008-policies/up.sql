@@ -180,10 +180,10 @@ ALTER VIEW resource_moves OWNER TO authz_mover;
 GRANT SELECT, UPDATE (parent_namespace_id, parent_id) ON resources TO authz_mover;
 GRANT SELECT, UPDATE (parent_namespace_id, parent_id) ON resource_moves TO authenticated, bot_installation, delegated;
 CREATE POLICY resources_move_read ON resources FOR SELECT TO authz_mover
-  USING ((SELECT authz.move_scope('read'::authz.list_verb)));
+  USING ((SELECT authz.scope_allows('resource_moves', 'read'::authz.list_verb)));
 CREATE POLICY resources_move_update ON resources FOR UPDATE TO authz_mover
-  USING ((SELECT authz.move_scope('update'::authz.list_verb)))
-  WITH CHECK ((SELECT authz.move_scope('update'::authz.list_verb)));
+  USING ((SELECT authz.scope_allows('resource_moves', 'update'::authz.list_verb)))
+  WITH CHECK ((SELECT authz.scope_allows('resource_moves', 'update'::authz.list_verb)));
 
 GRANT SELECT,
   INSERT (resource_namespace_id, resource_id, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id, grantee_kind, role,

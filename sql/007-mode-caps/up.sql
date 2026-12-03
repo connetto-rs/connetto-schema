@@ -33,21 +33,21 @@ ALTER FUNCTION authz.app_unblocked() OWNER TO authz_owner;
 GRANT EXECUTE ON FUNCTION authz.app_unblocked() TO bot, bot_installation, delegated;
 
 GRANT SELECT ON agent_consents, app_blocks TO authz_owner;
-CREATE FUNCTION authz_private.move_scope(caller_kind TEXT, verb authz.list_verb) RETURNS BOOLEAN
+CREATE FUNCTION authz_private.scope_allows(caller_kind TEXT, table_name TEXT, verb authz.list_verb) RETURNS BOOLEAN
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT authz_private.list_allows(caller_kind, 'resource_moves', verb)
+  SELECT authz_private.list_allows(caller_kind, table_name, verb)
     AND CASE WHEN caller_kind IN ('bot_installation', 'delegated')
       THEN authz.app_unblocked() ELSE TRUE END
     AND CASE WHEN caller_kind = 'delegated'
       THEN authz.has_live_consent() ELSE TRUE END
 $$;
-ALTER FUNCTION authz_private.move_scope(TEXT, authz.list_verb) OWNER TO authz_owner;
-CREATE FUNCTION authz.move_scope(verb authz.list_verb) RETURNS BOOLEAN
+ALTER FUNCTION authz_private.scope_allows(TEXT, TEXT, authz.list_verb) OWNER TO authz_owner;
+CREATE FUNCTION authz.scope_allows(table_name TEXT, verb authz.list_verb) RETURNS BOOLEAN
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT authz_private.move_scope(authz.caller_kind(), verb)
+  SELECT authz_private.scope_allows(authz.caller_kind(), table_name, verb)
 $$;
-ALTER FUNCTION authz.move_scope(authz.list_verb) OWNER TO authz_owner;
-GRANT EXECUTE ON FUNCTION authz.move_scope(authz.list_verb) TO authenticated, bot_installation, delegated;
+ALTER FUNCTION authz.scope_allows(TEXT, authz.list_verb) OWNER TO authz_owner;
+GRANT EXECUTE ON FUNCTION authz.scope_allows(TEXT, authz.list_verb) TO authenticated, bot_installation, delegated;
 
 CREATE FUNCTION authz_private.visible_installations(caller_kind TEXT) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$

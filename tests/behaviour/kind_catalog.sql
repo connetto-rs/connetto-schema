@@ -150,8 +150,8 @@ INSERT INTO expected_helpers VALUES
 INSERT INTO expected_helpers VALUES
   ('authenticated', 'authz.pending_invitations()'), ('authenticated', 'authz.is_platform_operator()'),
   ('authenticated', 'authz.verified_email()'), ('authenticated', 'authz.link_ids()'), ('anon', 'authz.link_ids()'),
-  ('authenticated', 'authz.move_scope(authz.list_verb)'),
-  ('bot_installation', 'authz.move_scope(authz.list_verb)'), ('delegated', 'authz.move_scope(authz.list_verb)'),
+  ('authenticated', 'authz.scope_allows(text,authz.list_verb)'),
+  ('bot_installation', 'authz.scope_allows(text,authz.list_verb)'), ('delegated', 'authz.scope_allows(text,authz.list_verb)'),
   ('delegated', 'authz.has_live_consent()'), ('bot', 'authz.app_unblocked()'),
   ('bot_installation', 'authz.app_unblocked()'), ('delegated', 'authz.app_unblocked()');
 INSERT INTO expected_helpers

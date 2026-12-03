@@ -808,7 +808,7 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 [[package]]
 name = "sql-traits"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/sql-traits?branch=main#d8b9726431f3bee992c9cd0672cb0c62d4e7fcee"
+source = "git+https://github.com/connetto-rs/sql-traits?branch=main#8f79c9b311e6ffc9f0bcfba41ef06c9191822237"
 dependencies = [
  "geometric-traits",
  "once_cell",
@@ -839,7 +839,7 @@ dependencies = [
 [[package]]
 name = "sql_relations"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/synql?branch=main#bdd19f4d4be1169fae36a9a0ddf680b1b2859e7f"
+source = "git+https://github.com/connetto-rs/synql?branch=main#5e6f0439d8b15f79aeb02036d39700fb7dd10970"
 dependencies = [
  "sql-traits",
  "sqlparser",
@@ -848,7 +848,7 @@ dependencies = [
 [[package]]
 name = "sqlparser"
 version = "0.64.0"
-source = "git+https://github.com/apache/datafusion-sqlparser-rs?branch=main#a07efa5daca89e32998be3e7cc135d7aa36227c6"
+source = "git+https://github.com/apache/datafusion-sqlparser-rs?branch=main#6b929349c1e063e9d9b3d4f683316c9fe3eaacd8"
 dependencies = [
  "log",
  "recursive",
@@ -871,7 +871,7 @@ dependencies = [
 [[package]]
 name = "sqlparser-expr-eval"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/sqlparser-expr-eval?branch=main#f984a33589fbee0f4038e19d41af1ca45540477e"
+source = "git+https://github.com/connetto-rs/sqlparser-expr-eval?branch=main#049327ec8c2cf057df15ccb4ca63ca3a1b7cb563"
 dependencies = [
  "quine-mc_cluskey",
  "recursive",
@@ -905,7 +905,7 @@ dependencies = [
 [[package]]
 name = "sqlparser_derive"
 version = "0.7.0"
-source = "git+https://github.com/apache/datafusion-sqlparser-rs?branch=main#a07efa5daca89e32998be3e7cc135d7aa36227c6"
+source = "git+https://github.com/apache/datafusion-sqlparser-rs?branch=main#6b929349c1e063e9d9b3d4f683316c9fe3eaacd8"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -989,7 +989,7 @@ dependencies = [
 [[package]]
 name = "synql"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/synql?branch=main#bdd19f4d4be1169fae36a9a0ddf680b1b2859e7f"
+source = "git+https://github.com/connetto-rs/synql?branch=main#5e6f0439d8b15f79aeb02036d39700fb7dd10970"
 dependencies = [
  "enumflags2",
  "geometric-traits",
@@ -998,6 +998,8 @@ dependencies = [
  "prettyplease",
  "proc-macro2",
  "quote",
+ "regex",
+ "regex-syntax",
  "serde",
  "sql-traits",
  "sql_relations",

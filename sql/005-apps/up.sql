@@ -110,6 +110,7 @@ CREATE TABLE installation_permissions (
   FOREIGN KEY (organization_namespace_id, organization_id, installation_namespace_id, installation_id)
     REFERENCES app_installations (organization_namespace_id, organization_id, namespace_id, id) ON DELETE CASCADE
 );
+CREATE INDEX ON installation_permissions (installation_namespace_id, installation_id);
 ALTER TABLE installation_permissions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE installation_permissions FORCE ROW LEVEL SECURITY;
 
@@ -137,6 +138,7 @@ CREATE TABLE installation_optional_tables (
   FOREIGN KEY (organization_namespace_id, organization_id, installation_namespace_id, installation_id)
     REFERENCES app_installations (organization_namespace_id, organization_id, namespace_id, id) ON DELETE CASCADE
 );
+CREATE INDEX ON installation_optional_tables (installation_namespace_id, installation_id);
 ALTER TABLE installation_optional_tables ENABLE ROW LEVEL SECURITY;
 ALTER TABLE installation_optional_tables FORCE ROW LEVEL SECURITY;
 

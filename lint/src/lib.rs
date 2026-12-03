@@ -265,7 +265,7 @@ pub fn reader_bootstrap() -> String {
 ///
 /// # Panics
 ///
-/// Panics if the reader bootstrap or a credential or request setting expression cannot be parsed.
+/// Panics if the reader bootstrap or a credential expression cannot be parsed.
 #[must_use]
 pub fn deployment(cluster: &ParserDB) -> Deployment {
     let cluster = cluster
@@ -305,11 +305,14 @@ pub fn deployment(cluster: &ParserDB) -> Deployment {
             ["organization_namespace_id", "organization_id"],
         );
     }
+    // The server sets the acting installation only after authenticating it, by its bot key or by the app session.
     for credential in [
         "authz.caller_id()",
         "authz.user_id()",
         "NULLIF(current_setting('app.user_id', true), '')::uuid",
         "authz.verified_email()",
+        "authz.acting_installation_id()",
+        "authz.acting_installation_namespace_id()",
     ] {
         deployment = deployment
             .with_credential(credential)
@@ -327,10 +330,6 @@ pub fn deployment(cluster: &ParserDB) -> Deployment {
     }
     deployment
         .with_requests(requests())
-        .with_request_setting("authz.acting_installation_id()")
-        .expect("request setting parses")
-        .with_request_setting("authz.acting_installation_namespace_id()")
-        .expect("request namespace setting parses")
         .with_principal_accessor("authz.caller_namespace()")
         .expect("principal accessor parses")
         .with_principal_accessor("authz.caller_id()")

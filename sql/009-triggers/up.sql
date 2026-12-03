@@ -770,6 +770,8 @@ CREATE TRIGGER app_list_entries_audit AFTER INSERT ON app_list_entries
   FOR EACH ROW EXECUTE FUNCTION authz_write.record_audit_event();
 CREATE TRIGGER installation_optional_tables_audit AFTER INSERT OR DELETE ON installation_optional_tables
   FOR EACH ROW EXECUTE FUNCTION authz_write.record_audit_event();
+CREATE TRIGGER installation_optional_tables_update_audit AFTER UPDATE ON installation_optional_tables
+  FOR EACH ROW WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION authz_write.record_audit_event();
 CREATE TRIGGER agent_consents_audit AFTER INSERT OR DELETE ON agent_consents
   FOR EACH ROW EXECUTE FUNCTION authz_write.record_audit_event();
 CREATE TRIGGER agent_consents_update_audit AFTER UPDATE ON agent_consents

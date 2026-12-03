@@ -3089,12 +3089,20 @@ pub mod grants_model {
                 organization_namespace_id,
                 organization_id,
                 resource_namespace_id,
-                resource_id,
-                resource_archived
+                resource_id
             ),
             (
                 ::connetto_schema::resources::organization_namespace_id,
                 ::connetto_schema::resources::organization_id,
+                ::connetto_schema::resources::namespace_id,
+                ::connetto_schema::resources::id
+            )
+        )
+    )]
+    #[table_model(
+        foreign_key(
+            (resource_namespace_id, resource_id, resource_archived),
+            (
                 ::connetto_schema::resources::namespace_id,
                 ::connetto_schema::resources::id,
                 ::connetto_schema::resources::archived
@@ -5071,17 +5079,21 @@ pub mod resources_model {
                 organization_id,
                 parent_namespace_id,
                 parent_id,
-                parent_kind,
-                parent_archived
+                parent_kind
             ),
             (
                 resources::organization_namespace_id,
                 resources::organization_id,
                 resources::namespace_id,
                 resources::id,
-                resources::kind,
-                resources::archived
+                resources::kind
             )
+        )
+    )]
+    #[table_model(
+        foreign_key(
+            (parent_namespace_id, parent_id, parent_archived),
+            (resources::namespace_id, resources::id, resources::archived)
         )
     )]
     #[diesel(table_name = resources)]
@@ -5136,6 +5148,17 @@ pub mod resources_model {
         #[infallible]
         writers_can_share: bool,
     }
+    ::diesel_builders::prelude::unique_index!(
+        resources::organization_namespace_id, resources::organization_id,
+        resources::namespace_id, resources::id
+    );
+    ::diesel_builders::prelude::unique_index!(
+        resources::organization_namespace_id, resources::organization_id,
+        resources::namespace_id, resources::id, resources::kind
+    );
+    ::diesel_builders::prelude::unique_index!(
+        resources::namespace_id, resources::id, resources::archived
+    );
     ::diesel_builders::prelude::unique_index!(
         resources::organization_namespace_id, resources::organization_id,
         resources::namespace_id, resources::id, resources::archived
@@ -6633,12 +6656,20 @@ pub mod user_grants_model {
                 organization_namespace_id,
                 organization_id,
                 resource_namespace_id,
-                resource_id,
-                resource_archived
+                resource_id
             ),
             (
                 ::connetto_schema::resources::organization_namespace_id,
                 ::connetto_schema::resources::organization_id,
+                ::connetto_schema::resources::namespace_id,
+                ::connetto_schema::resources::id
+            )
+        )
+    )]
+    #[table_model(
+        foreign_key(
+            (resource_namespace_id, resource_id, resource_archived),
+            (
                 ::connetto_schema::resources::namespace_id,
                 ::connetto_schema::resources::id,
                 ::connetto_schema::resources::archived

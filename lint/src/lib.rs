@@ -383,15 +383,9 @@ fn allow(constrainer: &mut DefaultConstrainer<ParserDB>) {
     );
     // Deleting a resource, an archived root included, takes its subtree and grants
     for (key_table, key) in [
-        (
-            "grants",
-            "grants_organization_namespace_id_organization_id_resource__fkey",
-        ),
-        (
-            "user_grants",
-            "user_grants_organization_namespace_id_organization_id_reso_fkey",
-        ),
-        ("resources", "resources_parent_archive_fkey"),
+        ("grants", "grants_resource_fkey"),
+        ("user_grants", "user_grants_resource_fkey"),
+        ("resources", "resources_parent_fkey"),
     ] {
         constrainer.allow_referential_action(
             "cascade_into_row_level_security_table",
@@ -399,6 +393,13 @@ fn allow(constrainer: &mut DefaultConstrainer<ParserDB>) {
             key,
             ReferentialEvent::Delete,
         );
+    }
+    // A grant names only a resource sharable_grants lets its writer share, which the writer reads with its organization
+    for (key_table, key) in [
+        ("grants", "grants_resource_fkey"),
+        ("user_grants", "user_grants_resource_fkey"),
+    ] {
+        constrainer.allow_foreign_key("foreign_key_existence_oracle", table(key_table), key);
     }
     // A bearer reads back only the link ids it presented, kept while unrevoked and unexpired, which share_links_select hides from it
     constrainer.allow_function(

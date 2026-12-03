@@ -16,6 +16,10 @@ CREATE TABLE resources (
   archived BOOLEAN GENERATED ALWAYS AS (archived_at IS NOT NULL OR inherits_archive) STORED NOT NULL,
   writers_can_share BOOLEAN NOT NULL DEFAULT FALSE,
   PRIMARY KEY (namespace_id, id),
+  UNIQUE (organization_namespace_id, organization_id, namespace_id, id),
+  UNIQUE (organization_namespace_id, organization_id, namespace_id, id, kind),
+  UNIQUE (namespace_id, id, archived),
+  -- Extension schemas carry a resource's organization and archive in one key through these.
   UNIQUE (organization_namespace_id, organization_id, namespace_id, id, archived),
   UNIQUE (organization_namespace_id, organization_id, namespace_id, id, kind, archived),
   -- Extension schemas pin their copy of a resource's parent through this key, so moving the resource rewrites the copy.
@@ -36,9 +40,13 @@ CREATE TABLE resources (
   CHECK (inherits_archive = parent_archived),
   CHECK (kind <> 'organization'::authz.resource_kind OR NOT parent_archived),
   FOREIGN KEY (organization_namespace_id, organization_id) REFERENCES organizations (namespace_id, id) ON DELETE CASCADE,
+  CONSTRAINT resources_parent_fkey
+    FOREIGN KEY (organization_namespace_id, organization_id, parent_namespace_id, parent_id, parent_kind)
+    REFERENCES resources (organization_namespace_id, organization_id, namespace_id, id, kind) ON DELETE CASCADE,
+  -- Checked at commit, as an archive cascades to a descendant along more than one path. Deletion follows resources_parent_fkey.
   CONSTRAINT resources_parent_archive_fkey
-    FOREIGN KEY (organization_namespace_id, organization_id, parent_namespace_id, parent_id, parent_kind, parent_archived)
-    REFERENCES resources (organization_namespace_id, organization_id, namespace_id, id, kind, archived) ON UPDATE CASCADE ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED
+    FOREIGN KEY (parent_namespace_id, parent_id, parent_archived)
+    REFERENCES resources (namespace_id, id, archived) ON UPDATE CASCADE DEFERRABLE INITIALLY DEFERRED
 );
 CREATE INDEX ON resources (parent_namespace_id, parent_id);
 CREATE INDEX ON resources (created_by_id);

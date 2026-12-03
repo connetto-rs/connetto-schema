@@ -1,21 +1,17 @@
-//! The `SQLippy` and `rls2fga` configuration connetto-schema is written for,
-//! shared with schemas applied on top of it.
+//! The `SQLippy` configuration connetto-schema is written for, shared with
+//! schemas applied on top of it.
 //!
 //! A downstream schema extends [`deployment()`] with its own tenant tables,
 //! builds the constrainer with [`constrainer()`], adds its own allowances,
-//! and reads the remaining diagnostics with `diagnostics`. The
-//! [`translation`] module holds the `rls2fga` side, and [`requests()`] the
-//! settings a request carries.
+//! and reads the remaining diagnostics with `diagnostics`. [`requests()`]
+//! holds the settings a request carries.
 
-pub use rls2fga;
 pub use sql_traits;
 use sql_traits::structs::{Deployment as Requests, RowField, SessionSetting, SettingValue};
 pub use sqlippy;
 use sqlippy::prelude::*;
 pub use sqlparser;
 use sqlparser::ast::DataType;
-
-pub mod translation;
 
 /// The role every request runs as.
 pub const ACTING_ROLE: &str = "app";

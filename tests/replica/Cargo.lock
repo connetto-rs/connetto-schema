@@ -105,7 +105,6 @@ name = "connetto-schema-lint"
 version = "0.0.0"
 dependencies = [
  "connetto-schema-source",
- "rls2fga",
  "sql-traits",
  "sqlippy",
  "sqlparser",
@@ -833,32 +832,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
-name = "rls2fga"
-version = "0.1.0"
-source = "git+https://github.com/connetto-rs/rls2fga?branch=main#a7575627b1f75f13b4ec66f2d91ed666377fbd95"
-dependencies = [
- "rls2fga-types",
- "serde",
- "serde_json",
- "sql-traits",
- "sql-values",
- "sqlparser",
- "sqlparser-canonicalize",
- "sqlparser-expr-eval",
- "thiserror",
-]
-
-[[package]]
-name = "rls2fga-types"
-version = "0.1.0"
-source = "git+https://github.com/connetto-rs/rls2fga?branch=main#a7575627b1f75f13b4ec66f2d91ed666377fbd95"
-dependencies = [
- "serde",
- "sql-values",
- "thiserror",
-]
-
-[[package]]
 name = "rpds"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -902,7 +875,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
 dependencies = [
  "serde_core",
- "serde_derive",
 ]
 
 [[package]]
@@ -1030,7 +1002,6 @@ source = "git+https://github.com/apache/datafusion-sqlparser-rs?branch=main#a07e
 dependencies = [
  "log",
  "recursive",
- "serde",
  "sqlparser_derive",
 ]
 

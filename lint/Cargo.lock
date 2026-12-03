@@ -564,7 +564,7 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 [[package]]
 name = "sql-traits"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/sql-traits?branch=main#0b4a01f8a4a0e1cbafd3bdc5d00f02b3533106d2"
+source = "git+https://github.com/connetto-rs/sql-traits?branch=main#cdbf8673f934fc8da2bdfb1a5403eb1723fadeaa"
 dependencies = [
  "geometric-traits",
  "once_cell",
@@ -586,7 +586,7 @@ dependencies = [
 [[package]]
 name = "sql-values"
 version = "0.8.0"
-source = "git+https://github.com/connetto-rs/sql-values?branch=main#4d65d2241db2f2d7a6a4bf04426eb3ae196ee974"
+source = "git+https://github.com/connetto-rs/sql-values?branch=main#25abb87acd1a84857635bef5fed8a32710a294d6"
 dependencies = [
  "jiff",
  "thiserror",
@@ -595,7 +595,7 @@ dependencies = [
 [[package]]
 name = "sqlippy"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/SQLippy?branch=main#4136280d0d74bbdbe8d833047a9392b223b98562"
+source = "git+https://github.com/connetto-rs/SQLippy?branch=main#38b0b2bf79a508832a12446e8e08059b0c786279"
 dependencies = [
  "heck",
  "inflection-rs",
@@ -620,7 +620,7 @@ dependencies = [
 [[package]]
 name = "sqlparser-canonicalize"
 version = "0.2.1"
-source = "git+https://github.com/connetto-rs/sqlparser-canonicalize?branch=main#fd4807c195be15d6aa9e4060a9e53afade8eb87a"
+source = "git+https://github.com/connetto-rs/sqlparser-canonicalize?branch=main#c7a0bf0758357b92b1d7c8dfe8dc11671d438ed0"
 dependencies = [
  "recursive",
  "seahash",
@@ -633,7 +633,7 @@ dependencies = [
 [[package]]
 name = "sqlparser-expr-eval"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/sqlparser-expr-eval?branch=main#d314ee2652befc1bc5e102cffeaecf516e461307"
+source = "git+https://github.com/connetto-rs/sqlparser-expr-eval?branch=main#36581bfa65a579217449fae1ce416e30881848f8"
 dependencies = [
  "quine-mc_cluskey",
  "recursive",

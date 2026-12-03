@@ -7,7 +7,9 @@
 //! holds the settings a request carries.
 
 pub use sql_traits;
-use sql_traits::structs::{Deployment as Requests, RowField, SessionSetting, SettingValue};
+use sql_traits::structs::{
+    Deployment as Requests, RowField, SessionSetting, SetPacking, SettingValue,
+};
 pub use sqlippy;
 use sqlippy::prelude::*;
 pub use sqlparser;
@@ -232,7 +234,13 @@ pub fn requests() -> Requests {
             ),
             unset("app.app_namespace_id", SettingValue::Scalar(DataType::Uuid)),
             unset("app.app_id", SettingValue::Scalar(DataType::Uuid)),
-            unset("app.bot_list", SettingValue::Scalar(DataType::Text)),
+            unset(
+                "app.bot_list",
+                SettingValue::Set {
+                    element: DataType::Text,
+                    packing: SetPacking::Delimited(",".into()),
+                },
+            ),
             unset(
                 "app.link_ids",
                 SettingValue::RowSet {

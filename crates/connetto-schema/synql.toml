@@ -400,6 +400,7 @@ CREATE TABLE installation_permissions (
   FOREIGN KEY (organization_namespace_id, organization_id, installation_namespace_id, installation_id)
     REFERENCES app_installations (organization_namespace_id, organization_id, namespace_id, id) ON DELETE CASCADE
 );
+CREATE INDEX ON installation_permissions (installation_namespace_id, installation_id);
 ALTER TABLE installation_permissions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE installation_permissions FORCE ROW LEVEL SECURITY;
 
@@ -427,6 +428,7 @@ CREATE TABLE installation_optional_tables (
   FOREIGN KEY (organization_namespace_id, organization_id, installation_namespace_id, installation_id)
     REFERENCES app_installations (organization_namespace_id, organization_id, namespace_id, id) ON DELETE CASCADE
 );
+CREATE INDEX ON installation_optional_tables (installation_namespace_id, installation_id);
 ALTER TABLE installation_optional_tables ENABLE ROW LEVEL SECURITY;
 ALTER TABLE installation_optional_tables FORCE ROW LEVEL SECURITY;
 
@@ -3413,6 +3415,8 @@ CREATE TRIGGER app_list_entries_audit AFTER INSERT ON app_list_entries
   FOR EACH ROW EXECUTE FUNCTION authz_write.record_audit_event();
 CREATE TRIGGER installation_optional_tables_audit AFTER INSERT OR DELETE ON installation_optional_tables
   FOR EACH ROW EXECUTE FUNCTION authz_write.record_audit_event();
+CREATE TRIGGER installation_optional_tables_update_audit AFTER UPDATE ON installation_optional_tables
+  FOR EACH ROW WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION authz_write.record_audit_event();
 CREATE TRIGGER agent_consents_audit AFTER INSERT OR DELETE ON agent_consents
   FOR EACH ROW EXECUTE FUNCTION authz_write.record_audit_event();
 CREATE TRIGGER agent_consents_update_audit AFTER UPDATE ON agent_consents

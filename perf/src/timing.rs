@@ -127,8 +127,7 @@ pub fn rls(
 fn setup(persona: &Persona, timeout: Duration) -> String {
     let mut setup = format!(
         "SET LOCAL jit = off; SET LOCAL max_parallel_workers_per_gather = 0; SET LOCAL work_mem = '64MB';
-         SET LOCAL track_functions = 'none'; SET LOCAL statement_timeout = {};
-         SET CONSTRAINTS ALL IMMEDIATE;",
+         SET LOCAL track_functions = 'none'; SET LOCAL statement_timeout = {};",
         timeout.as_millis()
     );
     for (name, value) in &persona.settings {
@@ -147,14 +146,20 @@ fn setup(persona: &Persona, timeout: Duration) -> String {
 /// afterwards, with the time the statement's call took. The statement goes
 /// over the simple query protocol, one round trip parsing, planning and
 /// running it as an ad hoc application query does, and every row it returns
-/// is received.
+/// is received. Deferred constraints are checked after the timed call, as a
+/// commit checks them, and a violation answers as the statement's refusal.
 fn run(client: &mut Client, setup: &str, statement: &str) -> Result<(Outcome, Duration), Error> {
     let mut transaction = client.transaction()?;
     transaction.batch_execute(setup)?;
     let started = Instant::now();
     let answered = transaction.simple_query(statement);
     let elapsed = started.elapsed();
-    let outcome = match answered {
+    let checked = answered.and_then(|messages| {
+        transaction
+            .batch_execute("SET CONSTRAINTS ALL IMMEDIATE")
+            .map(|()| messages)
+    });
+    let outcome = match checked {
         Ok(messages) => Outcome::Rows(
             messages
                 .iter()

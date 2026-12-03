@@ -38,7 +38,7 @@ CREATE TABLE resources (
   FOREIGN KEY (organization_namespace_id, organization_id) REFERENCES organizations (namespace_id, id) ON DELETE CASCADE,
   CONSTRAINT resources_parent_archive_fkey
     FOREIGN KEY (organization_namespace_id, organization_id, parent_namespace_id, parent_id, parent_kind, parent_archived)
-    REFERENCES resources (organization_namespace_id, organization_id, namespace_id, id, kind, archived) ON UPDATE CASCADE ON DELETE CASCADE
+    REFERENCES resources (organization_namespace_id, organization_id, namespace_id, id, kind, archived) ON UPDATE CASCADE ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED
 );
 CREATE INDEX ON resources (parent_namespace_id, parent_id);
 CREATE INDEX ON resources (created_by_id);

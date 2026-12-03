@@ -11,7 +11,7 @@ CREATE TABLE grants (
   resource_archived BOOLEAN NOT NULL DEFAULT FALSE,
   PRIMARY KEY (resource_namespace_id, resource_id, grantee_namespace_id, grantee_id),
   FOREIGN KEY (organization_namespace_id, organization_id, resource_namespace_id, resource_id, resource_archived)
-    REFERENCES resources (organization_namespace_id, organization_id, namespace_id, id, archived) ON UPDATE CASCADE ON DELETE CASCADE,
+    REFERENCES resources (organization_namespace_id, organization_id, namespace_id, id, archived) ON UPDATE CASCADE ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
   FOREIGN KEY (grantee_namespace_id, grantee_id, grantee_kind) REFERENCES grantees (namespace_id, id, kind) ON DELETE CASCADE,
   CHECK (grantee_kind NOT IN ('everyone'::authz.grantee_kind, 'signed_in'::authz.grantee_kind, 'link'::authz.grantee_kind) OR role < 'admin'::authz.role)
 );
@@ -30,7 +30,7 @@ CREATE TABLE user_grants (
   resource_archived BOOLEAN NOT NULL DEFAULT FALSE,
   PRIMARY KEY (resource_namespace_id, resource_id, user_id),
   FOREIGN KEY (organization_namespace_id, organization_id, resource_namespace_id, resource_id, resource_archived)
-    REFERENCES resources (organization_namespace_id, organization_id, namespace_id, id, archived) ON UPDATE CASCADE ON DELETE CASCADE
+    REFERENCES resources (organization_namespace_id, organization_id, namespace_id, id, archived) ON UPDATE CASCADE ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED
 );
 CREATE INDEX ON user_grants (user_id);
 ALTER TABLE user_grants ENABLE ROW LEVEL SECURITY;

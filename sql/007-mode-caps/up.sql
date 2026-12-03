@@ -33,41 +33,56 @@ ALTER FUNCTION authz.app_unblocked() OWNER TO authz_owner;
 GRANT EXECUTE ON FUNCTION authz.app_unblocked() TO bot, bot_installation, delegated;
 
 GRANT SELECT ON agent_consents, app_blocks TO authz_owner;
+CREATE FUNCTION authz_private.move_scope(caller_kind TEXT, verb authz.list_verb) RETURNS BOOLEAN
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT authz_private.list_allows(caller_kind, 'resource_moves', verb)
+    AND CASE WHEN caller_kind IN ('bot_installation', 'delegated')
+      THEN authz.app_unblocked() ELSE TRUE END
+    AND CASE WHEN caller_kind = 'delegated'
+      THEN authz.has_live_consent() ELSE TRUE END
+$$;
+ALTER FUNCTION authz_private.move_scope(TEXT, authz.list_verb) OWNER TO authz_owner;
 CREATE FUNCTION authz.move_scope(verb authz.list_verb) RETURNS BOOLEAN
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-  SELECT authz.list_allows('resource_moves', verb)
-    AND CASE WHEN authz.caller_kind() IN ('bot_installation', 'delegated')
-      THEN authz.app_unblocked() ELSE TRUE END
-    AND CASE WHEN authz.caller_kind() = 'delegated'
-      THEN authz.has_live_consent() ELSE TRUE END
+  SELECT authz_private.move_scope(authz.caller_kind(), verb)
 $$;
 ALTER FUNCTION authz.move_scope(authz.list_verb) OWNER TO authz_owner;
 GRANT EXECUTE ON FUNCTION authz.move_scope(authz.list_verb) TO authenticated, bot_installation, delegated;
 
-CREATE FUNCTION authz.visible_installations() RETURNS TABLE (namespace_id UUID, id UUID)
+CREATE FUNCTION authz_private.visible_installations(caller_kind TEXT) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT installation.namespace_id, installation.id FROM public.app_installations installation
-  WHERE ((installation.organization_namespace_id, installation.organization_id) IN (SELECT * FROM authz.organizations_with('admin'))
-    OR (authz.caller_kind() = 'authenticated'
-      AND (installation.organization_namespace_id, installation.organization_id) IN (SELECT * FROM authz.member_organizations()))
+  WHERE ((installation.organization_namespace_id, installation.organization_id) IN (SELECT * FROM authz_private.organizations_with(caller_kind, 'admin'))
+    OR (caller_kind = 'authenticated'
+      AND (installation.organization_namespace_id, installation.organization_id) IN (SELECT * FROM authz_private.member_organizations(caller_kind)))
     OR (installation.namespace_id = (SELECT authz.acting_installation_namespace_id())
       AND installation.id = (SELECT authz.acting_installation_id())))
-    AND NOT ((installation.organization_namespace_id, installation.organization_id) IN (SELECT * FROM authz.blocking_organizations()))
+    AND NOT ((installation.organization_namespace_id, installation.organization_id) IN (SELECT * FROM authz_private.blocking_organizations(caller_kind)))
+$$;
+ALTER FUNCTION authz_private.visible_installations(TEXT) OWNER TO authz_owner;
+CREATE FUNCTION authz.visible_installations() RETURNS TABLE (namespace_id UUID, id UUID)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT * FROM authz_private.visible_installations(authz.caller_kind())
 $$;
 ALTER FUNCTION authz.visible_installations() OWNER TO authz_owner;
 GRANT EXECUTE ON FUNCTION authz.visible_installations() TO authenticated, bot_installation, delegated;
 
 GRANT SELECT ON apps TO authz_owner;
-CREATE FUNCTION authz.visible_apps() RETURNS TABLE (namespace_id UUID, id UUID)
+CREATE FUNCTION authz_private.visible_apps(caller_kind TEXT) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT app.namespace_id, app.id FROM public.apps app
-  WHERE authz.caller_kind() IN ('authenticated', 'anon')
+  WHERE caller_kind IN ('authenticated', 'anon')
     AND (app.listed
-      OR (app.organization_namespace_id, app.organization_id) IN (SELECT * FROM authz.member_organizations())
+      OR (app.organization_namespace_id, app.organization_id) IN (SELECT * FROM authz_private.member_organizations(caller_kind))
       OR (app.namespace_id, app.id) IN (
         SELECT installation.app_namespace_id, installation.app_id FROM public.app_installations installation
-        WHERE (installation.organization_namespace_id, installation.organization_id) IN (SELECT * FROM authz.member_organizations())))
-    AND NOT ((app.organization_namespace_id, app.organization_id) IN (SELECT * FROM authz.blocking_organizations()))
+        WHERE (installation.organization_namespace_id, installation.organization_id) IN (SELECT * FROM authz_private.member_organizations(caller_kind))))
+    AND NOT ((app.organization_namespace_id, app.organization_id) IN (SELECT * FROM authz_private.blocking_organizations(caller_kind)))
+$$;
+ALTER FUNCTION authz_private.visible_apps(TEXT) OWNER TO authz_owner;
+CREATE FUNCTION authz.visible_apps() RETURNS TABLE (namespace_id UUID, id UUID)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT * FROM authz_private.visible_apps(authz.caller_kind())
 $$;
 ALTER FUNCTION authz.visible_apps() OWNER TO authz_owner;
 GRANT EXECUTE ON FUNCTION authz.visible_apps() TO authenticated, anon;

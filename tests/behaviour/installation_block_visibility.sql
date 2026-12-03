@@ -79,5 +79,19 @@ SET ROLE bot_installation;
 SELECT ok((pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '90000000-0000-7000-8000-000000000003'::uuid) IN (SELECT * FROM authz.visible_installations()), 'installation lookup keeps its own reach without a user');
 SELECT ok(NOT ((pg_temp.namespace_of('10000000-0000-7000-8000-000000000002'), '90000000-0000-7000-8000-000000000002'::uuid) IN (SELECT * FROM authz.visible_installations())), 'installation lookup keeps refusing foreign reach without a user');
 RESET ROLE;
+INSERT INTO installation_blocks VALUES
+  (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '90000000-0000-7000-8000-000000000001', NULL),
+  (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '90000000-0000-7000-8000-000000000003', NULL)
+ON CONFLICT DO NOTHING;
+SET ROLE anon;
+SELECT results_eq($query$SELECT installation_id FROM installation_blocks$query$, $expected$VALUES ('90000000-0000-7000-8000-000000000001'::uuid)$expected$, 'a signed-out visitor reads only the blocks of the app it uses');
+RESET ROLE;
+SET ROLE anon;
+SELECT results_eq($query$SELECT DISTINCT installation_id FROM installation_permissions$query$, $expected$VALUES ('90000000-0000-7000-8000-000000000001'::uuid)$expected$, 'a signed-out visitor reads only the permissions of the app it uses');
+RESET ROLE;
+SELECT set_config('app.installation_namespace_id', '', true), set_config('app.installation_id', '', true);
+SET ROLE anon;
+SELECT is_empty($query$SELECT 1 FROM installation_blocks$query$, 'a signed-out visitor outside an app reads no block');
+RESET ROLE;
 SELECT * FROM finish();
 ROLLBACK;

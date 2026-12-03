@@ -62,7 +62,7 @@ WHERE expected_access.kind = 'authenticated'
 
 INSERT INTO expected_access (kind, relation, readable)
 SELECT 'anon', relation, ARRAY['*']
-FROM unnest(ARRAY['grantees', 'grants', 'namespaces', 'organizations', 'resources', 'share_links', 'teams', 'apps', 'app_list_versions', 'app_list_entries']) AS relations(relation);
+FROM unnest(ARRAY['grantees', 'grants', 'namespaces', 'organizations', 'resources', 'share_links', 'teams', 'apps', 'app_list_versions', 'app_list_entries', 'installation_blocks', 'installation_permissions']) AS relations(relation);
 
 INSERT INTO expected_access (kind, relation, readable)
 SELECT kind, relation, ARRAY['*']

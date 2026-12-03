@@ -134,8 +134,8 @@ GRANT SELECT ON app_installations TO delegated;
 CREATE POLICY app_installations_blockable_select ON app_installations FOR SELECT TO delegated
   USING ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('admin'))
     AND (namespace_id, id) IN (SELECT * FROM authz.visible_installations()));
-GRANT SELECT ON installation_permissions TO bot_installation, delegated;
-CREATE POLICY installation_permissions_own_select ON installation_permissions FOR SELECT TO bot_installation, delegated
+GRANT SELECT ON installation_permissions TO anon, bot_installation, delegated;
+CREATE POLICY installation_permissions_own_select ON installation_permissions FOR SELECT TO anon, bot_installation, delegated
   USING (installation_namespace_id = (SELECT authz.acting_installation_namespace_id())
     AND installation_id = (SELECT authz.acting_installation_id()));
 CREATE POLICY share_links_presented_select ON share_links FOR SELECT TO anon
@@ -146,6 +146,10 @@ CREATE POLICY share_links_presented_select ON share_links FOR SELECT TO anon
           IN (SELECT * FROM authz.capped_kinds('reader'))))
     OR ((namespace_id, id) IN (SELECT * FROM authz.link_ids())
       AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > (SELECT now()))));
+GRANT SELECT ON installation_blocks TO anon;
+CREATE POLICY installation_blocks_in_use_select ON installation_blocks FOR SELECT TO anon
+  USING (installation_namespace_id = (SELECT authz.acting_installation_namespace_id())
+    AND installation_id = (SELECT authz.acting_installation_id()));
 
 CREATE POLICY grants_delegated_insert_grantee ON grants AS RESTRICTIVE FOR INSERT TO delegated
   WITH CHECK (grantee_kind <> 'installation'::authz.grantee_kind);

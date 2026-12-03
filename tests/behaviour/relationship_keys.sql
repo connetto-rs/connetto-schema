@@ -9,7 +9,7 @@ SELECT plan(6);
 SELECT pg_temp.provision('10000000-0000-7000-8000-000000000001', '10000000-0000-7000-8000-000000000002',
   '10000000-0000-7000-8000-000000000003');
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000002');
-SET ROLE app;
+SET ROLE authenticated;
 SELECT pg_temp.found_organization(pg_temp.namespace_of('10000000-0000-7000-8000-000000000002'), '20000000-0000-7000-8000-000000000002');
 SELECT pg_temp.add_member(pg_temp.namespace_of('10000000-0000-7000-8000-000000000002'), '20000000-0000-7000-8000-000000000002', '10000000-0000-7000-8000-000000000003');
 INSERT INTO teams (namespace_id, id, organization_namespace_id, organization_id) VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000002'), '30000000-0000-7000-8000-000000000002', pg_temp.namespace_of('10000000-0000-7000-8000-000000000002'), '20000000-0000-7000-8000-000000000002');
@@ -17,15 +17,19 @@ INSERT INTO team_members (team_namespace_id, team_id, organization_namespace_id,
   (pg_temp.namespace_of('10000000-0000-7000-8000-000000000002'), '30000000-0000-7000-8000-000000000002', pg_temp.namespace_of('10000000-0000-7000-8000-000000000002'), '20000000-0000-7000-8000-000000000002', '10000000-0000-7000-8000-000000000003', 'member');
 INSERT INTO apps (id, organization_namespace_id, organization_id, name, namespace_id) VALUES
   ('80000000-0000-7000-8000-000000000002', pg_temp.namespace_of('10000000-0000-7000-8000-000000000002'), '20000000-0000-7000-8000-000000000002', 'hidden app', pg_temp.namespace_of('10000000-0000-7000-8000-000000000002'));
-INSERT INTO app_installations (namespace_id, id, app_id, organization_namespace_id, organization_id, app_namespace_id) VALUES
-  (pg_temp.namespace_of('10000000-0000-7000-8000-000000000002'), '90000000-0000-7000-8000-000000000002', '80000000-0000-7000-8000-000000000002', pg_temp.namespace_of('10000000-0000-7000-8000-000000000002'), '20000000-0000-7000-8000-000000000002', pg_temp.namespace_of('10000000-0000-7000-8000-000000000002'));
+RESET ROLE;
+INSERT INTO app_list_versions (app_namespace_id, app_id, organization_namespace_id, organization_id, version)
+  SELECT namespace_id, id, organization_namespace_id, organization_id, 1 FROM apps;
+SET ROLE authenticated;
+INSERT INTO app_installations (namespace_id, id, app_id, organization_namespace_id, organization_id, app_namespace_id, accepted_version) VALUES
+  (pg_temp.namespace_of('10000000-0000-7000-8000-000000000002'), '90000000-0000-7000-8000-000000000002', '80000000-0000-7000-8000-000000000002', pg_temp.namespace_of('10000000-0000-7000-8000-000000000002'), '20000000-0000-7000-8000-000000000002', pg_temp.namespace_of('10000000-0000-7000-8000-000000000002'), 1);
 INSERT INTO installation_permissions (installation_namespace_id, installation_id, organization_namespace_id, organization_id, kind, max_role) VALUES
   (pg_temp.namespace_of('10000000-0000-7000-8000-000000000002'), '90000000-0000-7000-8000-000000000002', pg_temp.namespace_of('10000000-0000-7000-8000-000000000002'), '20000000-0000-7000-8000-000000000002', 'project', 'writer');
 SET CONSTRAINTS ALL IMMEDIATE;
 SET CONSTRAINTS ALL DEFERRED;
 RESET ROLE;
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000001');
-SET ROLE app;
+SET ROLE authenticated;
 SELECT pg_temp.found_organization(pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001');
 SELECT pg_temp.add_member(pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', '10000000-0000-7000-8000-000000000003');
 SET CONSTRAINTS ALL IMMEDIATE;

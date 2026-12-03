@@ -87,7 +87,6 @@ name = "connetto-schema-lint"
 version = "0.0.0"
 dependencies = [
  "connetto-schema-source",
- "rls2fga",
  "sql-traits",
  "sqlippy",
  "sqlparser",
@@ -239,12 +238,6 @@ dependencies = [
  "lazy_static",
  "regex",
 ]
-
-[[package]]
-name = "itoa"
-version = "1.0.19"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
 name = "jiff"
@@ -504,32 +497,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
-name = "rls2fga"
-version = "0.1.0"
-source = "git+https://github.com/connetto-rs/rls2fga?branch=main#a7575627b1f75f13b4ec66f2d91ed666377fbd95"
-dependencies = [
- "rls2fga-types",
- "serde",
- "serde_json",
- "sql-traits",
- "sql-values",
- "sqlparser",
- "sqlparser-canonicalize",
- "sqlparser-expr-eval",
- "thiserror",
-]
-
-[[package]]
-name = "rls2fga-types"
-version = "0.1.0"
-source = "git+https://github.com/connetto-rs/rls2fga?branch=main#a7575627b1f75f13b4ec66f2d91ed666377fbd95"
-dependencies = [
- "serde",
- "sql-values",
- "thiserror",
-]
-
-[[package]]
 name = "rpds"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -552,16 +519,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1c107b6f4780854c8b126e228ea8869f4d7b71260f962fefb57b996b8959ba6b"
 
 [[package]]
-name = "serde"
-version = "1.0.229"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
-dependencies = [
- "serde_core",
- "serde_derive",
-]
-
-[[package]]
 name = "serde_core"
 version = "1.0.229"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -579,19 +536,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
-]
-
-[[package]]
-name = "serde_json"
-version = "1.0.154"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
-dependencies = [
- "itoa",
- "memchr",
- "serde",
- "serde_core",
- "zmij",
 ]
 
 [[package]]
@@ -620,7 +564,7 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 [[package]]
 name = "sql-traits"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/sql-traits?branch=main#0ec8b278d6eb7a50b37190e0732af345a53625ea"
+source = "git+https://github.com/connetto-rs/sql-traits?branch=main#1ab093826846f3b833db15e66e3527e8effbe671"
 dependencies = [
  "geometric-traits",
  "once_cell",
@@ -651,7 +595,7 @@ dependencies = [
 [[package]]
 name = "sqlippy"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/SQLippy?branch=main#dae670eccf47fdde14c1c311da431713bdc6a4b5"
+source = "git+https://github.com/connetto-rs/SQLippy?branch=main#23936bcf2b935212d1562be2bfb768467a974745"
 dependencies = [
  "heck",
  "inflection-rs",
@@ -666,11 +610,10 @@ dependencies = [
 [[package]]
 name = "sqlparser"
 version = "0.64.0"
-source = "git+https://github.com/apache/datafusion-sqlparser-rs?branch=main#0356951082ebcceb3f24b5fb85d7de4527078ca8"
+source = "git+https://github.com/apache/datafusion-sqlparser-rs?branch=main#a07efa5daca89e32998be3e7cc135d7aa36227c6"
 dependencies = [
  "log",
  "recursive",
- "serde",
  "sqlparser_derive",
 ]
 
@@ -724,7 +667,7 @@ dependencies = [
 [[package]]
 name = "sqlparser_derive"
 version = "0.7.0"
-source = "git+https://github.com/apache/datafusion-sqlparser-rs?branch=main#0356951082ebcceb3f24b5fb85d7de4527078ca8"
+source = "git+https://github.com/apache/datafusion-sqlparser-rs?branch=main#a07efa5daca89e32998be3e7cc135d7aa36227c6"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -873,12 +816,6 @@ name = "zerofrom"
 version = "0.1.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0ec05a11813ea801ff6d75110ad09cd0824ddba17dfe17128ea0d5f68e6c5272"
-
-[[package]]
-name = "zmij"
-version = "1.0.23"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 
 [[patch.unused]]
 name = "diesel"

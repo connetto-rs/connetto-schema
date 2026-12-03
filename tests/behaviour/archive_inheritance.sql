@@ -6,7 +6,7 @@ SELECT plan(21);
 
 SELECT pg_temp.provision('10000000-0000-7000-8000-000000000001', '10000000-0000-7000-8000-000000000002');
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000001');
-SET ROLE app;
+SET ROLE authenticated;
 SELECT pg_temp.found_organization(pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001');
 SELECT pg_temp.add_member(pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', '10000000-0000-7000-8000-000000000002');
 SELECT pg_temp.create_child_resource('40000000-0000-7000-8000-000000000001', 'folder', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001');
@@ -47,15 +47,17 @@ SELECT lives_ok($statement$INSERT INTO user_grants (resource_id, organization_na
 
 UPDATE resources SET archived_at = now() WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AND id = '40000000-0000-7000-8000-000000000001';
 RESET ROLE;
-SELECT pg_temp.create_ownable('60000000-0000-7000-8000-000000000002', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '50000000-0000-7000-8000-000000000001', '10000000-0000-7000-8000-000000000001');
+INSERT INTO resources (namespace_id, id, kind, organization_namespace_id, organization_id, parent_namespace_id, parent_id, parent_kind, created_by_id)
+VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '60000000-0000-7000-8000-000000000002', 'ownable', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '50000000-0000-7000-8000-000000000001', 'project', '10000000-0000-7000-8000-000000000001');
 SELECT lives_ok('SET CONSTRAINTS ALL IMMEDIATE', 'an ownable written into an archived project satisfies its archive keys');
 SELECT results_eq($query$SELECT inherits_archive, archived FROM resources WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AND id = '60000000-0000-7000-8000-000000000002'$query$, $expected$VALUES (TRUE, TRUE)$expected$, 'an ownable written into an archived project inherits its archive');
 SET CONSTRAINTS ALL DEFERRED;
-SELECT pg_temp.create_child_resource('40000000-0000-7000-8000-000000000005', 'folder', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '40000000-0000-7000-8000-000000000002');
+INSERT INTO resources (namespace_id, id, kind, organization_namespace_id, organization_id, parent_namespace_id, parent_id, parent_kind)
+VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '40000000-0000-7000-8000-000000000005', 'folder', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '40000000-0000-7000-8000-000000000002', 'folder');
 SELECT lives_ok('SET CONSTRAINTS ALL IMMEDIATE', 'a folder written below an archived folder satisfies its archive keys');
 SELECT results_eq($query$SELECT inherits_archive, archived FROM resources WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AND id = '40000000-0000-7000-8000-000000000005'$query$, $expected$VALUES (TRUE, TRUE)$expected$, 'a folder written below an archived folder inherits its archive');
 SET CONSTRAINTS ALL DEFERRED;
-SET ROLE app;
+SET ROLE authenticated;
 UPDATE resources SET archived_at = NULL WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AND id = '40000000-0000-7000-8000-000000000001';
 INSERT INTO resources (id, kind, organization_namespace_id, organization_id, archived_at, parent_id, parent_kind, namespace_id, parent_namespace_id) VALUES ('40000000-0000-7000-8000-000000000006', 'folder', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', now(), '20000000-0000-7000-8000-000000000001', 'organization', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'));
 SELECT lives_ok('SET CONSTRAINTS ALL IMMEDIATE', 'a folder created archived satisfies its archive keys');
@@ -64,7 +66,7 @@ SELECT results_eq($query$SELECT archived, parent_archived FROM resources WHERE k
 
 RESET ROLE;
 SELECT max(id) AS audit_mark FROM audit_events \gset
-SET ROLE app;
+SET ROLE authenticated;
 UPDATE resources SET archived_at = now() WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AND id = '20000000-0000-7000-8000-000000000001';
 RESET ROLE;
 SELECT results_eq(format($query$SELECT table_name, operation::text, old_row ->> 'id' FROM audit_events WHERE id > %s$query$, :audit_mark), $expected$VALUES ('resources'::text, 'UPDATE'::text, '20000000-0000-7000-8000-000000000001'::text)$expected$, 'organization archive audits only the archived row');

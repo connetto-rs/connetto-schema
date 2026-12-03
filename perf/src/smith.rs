@@ -32,8 +32,7 @@ pub fn login(persona: &Persona) -> String {
     format!("perf_{}", persona.name)
 }
 
-/// Creates a login role per persona that becomes `app` with the persona's
-/// settings when it connects to `database`.
+/// Creates a login role with the persona's caller kind and settings.
 ///
 /// # Errors
 ///
@@ -41,9 +40,10 @@ pub fn login(persona: &Persona) -> String {
 pub fn prepare(client: &mut Client, database: &str, personas: &[Persona]) -> Result<(), Error> {
     for persona in personas {
         let role = quote(&login(persona));
+        let kind = persona.role();
         let mut statements = format!(
-            "DROP ROLE IF EXISTS {role}; CREATE ROLE {role} LOGIN IN ROLE app;
-             ALTER ROLE {role} IN DATABASE {database} SET role = 'app';",
+            "DROP ROLE IF EXISTS {role}; CREATE ROLE {role} LOGIN IN ROLE {kind};
+             ALTER ROLE {role} IN DATABASE {database} SET role = '{kind}';",
             database = quote(database)
         );
         for (name, value) in &persona.settings {

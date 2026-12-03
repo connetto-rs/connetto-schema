@@ -1,12 +1,12 @@
 //! Runs the connetto-schema core on the SQLite replica pg2sqlite translates it
 //! into, beside PostgreSQL.
 //!
-//! [`TRANSLATION`] translates `cluster/roles.sql` and every slice under `sql/`
+//! Each caller kind translates `cluster/roles.sql` and every slice under `sql/`
 //! with the options the replica runs under. A scenario under
 //! `tests/replica/scenarios` then drives a PostgreSQL database cloned from the
 //! template `tests/run.sh` builds and one replica per acting principal through
 //! the same steps. A client step runs on its principal's replica and, reverse
-//! translated, as `app` on PostgreSQL, and both engines have to give the
+//! translated, as its caller kind on PostgreSQL, and both engines have to give the
 //! verdict the step expects and show the principal the same rows. A write
 //! only the server can refuse, because it rests on rows the principal never
 //! receives, has to be accepted by the replica and refused by PostgreSQL.
@@ -22,12 +22,12 @@ mod server;
 
 use std::sync::LazyLock;
 
-use connetto_schema_lint::{ACTING_ROLE, requests};
+use connetto_schema_lint::{ACTING_ROLES, reader_bootstrap, requests};
 
 pub use error::HarnessError;
 pub use model::{
-    CLOCK_SKEW_SECONDS, Cell, ColumnKind, Mismatch, Moment, Principal, TableShape, Verdict,
-    ViewRows,
+    CLOCK_SKEW_SECONDS, Cell, ColumnKind, Mismatch, Moment, Principal, PrincipalError, TableShape,
+    Verdict, ViewRows,
 };
 use pg2sqlite::prelude::{
     ArrayRepresentation, CaseFoldFunctions, JsonbFunctions, Pg2Sqlite, Pg2SqliteOptions, Script,
@@ -40,10 +40,13 @@ use sql_traits::structs::ParserDB;
 
 /// The session settings a request carries, each beside the key a scenario
 /// names it by.
-pub const SETTINGS: [(&str, &str); 5] = [
+pub const SETTINGS: [(&str, &str); 8] = [
     ("user", "app.user_id"),
     ("installation_namespace", "app.installation_namespace_id"),
     ("installation", "app.installation_id"),
+    ("app_namespace", "app.app_namespace_id"),
+    ("app", "app.app_id"),
+    ("bot_list", "app.bot_list"),
     ("links", "app.link_ids"),
     ("email", "app.verified_email"),
 ];
@@ -75,8 +78,7 @@ pub fn case_fold_functions() -> CaseFoldFunctions {
     CaseFoldFunctions::new("pg_lower", "pg_upper")
 }
 
-/// The options a client's statement reverse translates under, which name no
-/// acting role because the server runs the statement as [`ACTING_ROLE`].
+/// The options for statements the server runs as the principal's kind.
 ///
 /// # Panics
 ///
@@ -121,17 +123,23 @@ pub struct Translation {
     pub manifest: Vec<TableManifestEntry>,
 }
 
-/// The translation every test shares, made on first use.
-///
-/// # Panics
-///
-/// Panics if the server version cannot be read or pg2sqlite refuses the source.
-pub static TRANSLATION: LazyLock<Translation> = LazyLock::new(|| {
-    let translator = Pg2Sqlite::default()
-        .sql(&connetto_schema_source::schema().expect("schema source"))
-        .expect("source parses");
+static TRANSLATIONS: [LazyLock<Translation>; 5] = [
+    LazyLock::new(|| translate(ACTING_ROLES[0])),
+    LazyLock::new(|| translate(ACTING_ROLES[1])),
+    LazyLock::new(|| translate(ACTING_ROLES[2])),
+    LazyLock::new(|| translate(ACTING_ROLES[3])),
+    LazyLock::new(|| translate(ACTING_ROLES[4])),
+];
+
+fn translate(kind: &str) -> Translation {
+    let source = format!(
+        "{}\n{}",
+        connetto_schema_source::schema().expect("schema source"),
+        reader_bootstrap()
+    );
+    let translator = Pg2Sqlite::default().sql(&source).expect("source parses");
     let query_options = query_options();
-    let replica_options = query_options.clone().with_acting_role(ACTING_ROLE);
+    let replica_options = query_options.clone().with_acting_role(kind);
     let report = translator
         .translate_with_report(&replica_options)
         .expect("source translates");
@@ -149,4 +157,4 @@ pub static TRANSLATION: LazyLock<Translation> = LazyLock::new(|| {
         script: report.script,
         manifest,
     }
-});
+}

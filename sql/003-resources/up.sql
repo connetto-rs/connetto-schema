@@ -8,6 +8,8 @@ CREATE TABLE resources (
   parent_id UUID,
   parent_kind authz.resource_kind,
   created_by_id UUID,
+  created_by_installation_namespace_id UUID,
+  created_by_installation_id UUID,
   archived_at TIMESTAMPTZ,
   parent_archived BOOLEAN NOT NULL DEFAULT FALSE,
   inherits_archive BOOLEAN NOT NULL DEFAULT FALSE,
@@ -28,18 +30,22 @@ CREATE TABLE resources (
     OR (kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind) AND parent_kind IN ('organization'::authz.resource_kind, 'folder'::authz.resource_kind))
     OR (kind = 'ownable'::authz.resource_kind AND parent_kind = 'project'::authz.resource_kind)
   ),
-  CHECK ((kind = 'ownable'::authz.resource_kind) = (created_by_id IS NOT NULL)),
+  CHECK ((created_by_installation_namespace_id IS NULL) = (created_by_installation_id IS NULL)),
+  CHECK (created_by_id IS NULL OR created_by_installation_id IS NULL),
+  CHECK ((kind = 'ownable'::authz.resource_kind) = (created_by_id IS NOT NULL OR created_by_installation_id IS NOT NULL)),
   CHECK (inherits_archive = parent_archived),
   CHECK (kind <> 'organization'::authz.resource_kind OR NOT parent_archived),
-  FOREIGN KEY (organization_namespace_id, organization_id) REFERENCES organizations (namespace_id, id),
-  FOREIGN KEY (created_by_id) REFERENCES users (id),
+  FOREIGN KEY (organization_namespace_id, organization_id) REFERENCES organizations (namespace_id, id) ON DELETE CASCADE,
   CONSTRAINT resources_parent_archive_fkey
     FOREIGN KEY (organization_namespace_id, organization_id, parent_namespace_id, parent_id, parent_kind, parent_archived)
     REFERENCES resources (organization_namespace_id, organization_id, namespace_id, id, kind, archived) ON UPDATE CASCADE ON DELETE CASCADE
 );
 CREATE INDEX ON resources (parent_namespace_id, parent_id);
 CREATE INDEX ON resources (created_by_id);
+CREATE INDEX ON resources (created_by_installation_namespace_id, created_by_installation_id);
 CREATE INDEX ON resources (namespace_id, id) WHERE writers_can_share;
 ALTER TABLE resources ENABLE ROW LEVEL SECURITY;
 ALTER TABLE resources FORCE ROW LEVEL SECURITY;
 
+REVOKE ALL ON TABLE resources
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar;

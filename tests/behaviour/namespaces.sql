@@ -21,7 +21,7 @@ SELECT owned_namespace_id AS first_namespace FROM users WHERE id = '10000000-000
 SELECT owned_namespace_id AS second_namespace FROM users WHERE id = '10000000-0000-7000-8000-000000000002' \gset
 SELECT throws_ok(format('UPDATE users SET owned_namespace_id = %L WHERE id = %L', :'second_namespace', '10000000-0000-7000-8000-000000000001'), '23505', NULL, 'a user cannot share another user''s namespace');
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000001');
-SET ROLE app;
+SET ROLE authenticated;
 SELECT is((SELECT authz.caller_namespace()), :'first_namespace'::uuid, 'caller receives its own namespace');
 SELECT throws_ok(format('INSERT INTO namespaces (id) VALUES (%L)', :'second_namespace'), '42501', NULL, 'client cannot claim another namespace');
 SELECT throws_ok(format('UPDATE namespaces SET reserved = true WHERE id = %L', :'second_namespace'), '42501', NULL, 'client cannot reassign another namespace');
@@ -30,14 +30,18 @@ SELECT throws_ok('SELECT authz_write.insert_namespace()', '42501', NULL, 'client
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000002');
 SELECT is((SELECT authz.caller_namespace()), :'second_namespace'::uuid, 'changing caller resolves the other namespace');
 SELECT pg_temp.act(NULL);
+RESET ROLE;
+SET ROLE anon;
 SELECT is((SELECT authz.caller_namespace()), NULL::uuid, 'anonymous caller has no namespace');
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000003');
+RESET ROLE;
+SET ROLE authenticated;
 SELECT is((SELECT authz.caller_namespace()), NULL::uuid, 'unprovisioned caller has no namespace');
 RESET ROLE;
 SELECT lives_ok($statement$DELETE FROM users WHERE id = '10000000-0000-7000-8000-000000000001'$statement$, 'owner can delete a provisioned user');
 SELECT is((SELECT count(*) FROM namespaces WHERE id = :'first_namespace'::uuid AND NOT reserved), 1::bigint, 'namespace survives detached from its deleted user');
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000001');
-SET ROLE app;
+SET ROLE authenticated;
 SELECT is_empty(format('SELECT id FROM namespaces WHERE id = %L', :'first_namespace'), 'deleted user cannot read its detached namespace');
 SELECT is((SELECT authz.caller_namespace()), NULL::uuid, 'deleted user has no caller namespace');
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000002');
@@ -45,6 +49,8 @@ SELECT is_empty(format('SELECT id FROM namespaces WHERE id = %L', :'first_namesp
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000003');
 SELECT is_empty(format('SELECT id FROM namespaces WHERE id = %L', :'first_namespace'), 'unprovisioned user cannot read the detached namespace');
 SELECT pg_temp.act(NULL);
+RESET ROLE;
+SET ROLE anon;
 SELECT is_empty(format('SELECT id FROM namespaces WHERE id = %L', :'first_namespace'), 'anonymous caller cannot read the detached namespace');
 SELECT results_eq($query$SELECT id FROM namespaces$query$, $expected$VALUES ('bc3cf2e2-768c-4af9-bf86-65f23378a212'::uuid)$expected$, 'anonymous caller reads only the reserved namespace');
 RESET ROLE;

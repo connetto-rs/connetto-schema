@@ -5,7 +5,7 @@
 [![Generated crates](https://github.com/connetto-rs/connetto-schema/actions/workflows/crates.yml/badge.svg)](https://github.com/connetto-rs/connetto-schema/actions/workflows/crates.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-A PostgreSQL core schema for multi-tenant applications whose access rules live in row-level security. Its policies are written to translate one to one into an OpenFGA model through [rls2fga](https://github.com/connetto-rs/rls2fga), and [pg2sqlite](https://github.com/connetto-rs/pg2sqlite) turns the schema into the SQLite replica a client holds offline. Application schemas are applied on top of it.
+A PostgreSQL core schema for multi-tenant applications whose access rules live in row-level security. [pg2sqlite](https://github.com/connetto-rs/pg2sqlite) turns the schema into the SQLite replica a client holds offline. Application schemas are applied on top of it.
 
 ```mermaid
 erDiagram
@@ -101,6 +101,6 @@ Users receive access through `user_grants` and other principals through `grants`
 |---|---|
 | [`sql/`](sql) | The schema, one slice per directory, applied in name order after [`cluster/roles.sql`](cluster/roles.sql) |
 | [`crates/`](crates) | The [synql](https://github.com/connetto-rs/synql) crate `connetto-schema`, written by [`generate/`](generate). Its default `models` feature holds the Diesel models of every table and enum, `sqlite` adds their SQLite conversions, and with `default-features = false` it holds only the `DESCRIPTION` a schema generated on top of it reads |
-| [`lint/`](lint) | The SQLippy and rls2fga configuration this schema is written for, which a schema built on top of it extends |
+| [`lint/`](lint) | The SQLippy configuration this schema is written for, which a schema built on top of it extends |
 | [`perf/`](perf) | The performance check, which finds policies and helpers whose cost grows with unrelated tenants or with the caller's reach, run before every pull request as [`CONTRIBUTING.md`](CONTRIBUTING.md) describes |
 | [`tests/`](tests) | pgTAP behaviour tests, isolation specs, and scenarios run on PostgreSQL and on the SQLite replica side by side |

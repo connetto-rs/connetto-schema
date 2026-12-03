@@ -1,13 +1,11 @@
-//! The `SQLippy` and `rls2fga` configuration connetto-schema is written for,
-//! shared with schemas applied on top of it.
+//! The `SQLippy` configuration connetto-schema is written for, shared with
+//! schemas applied on top of it.
 //!
 //! A downstream schema extends [`deployment()`] with its own tenant tables,
 //! builds the constrainer with [`constrainer()`], adds its own allowances,
-//! and reads the remaining diagnostics with `diagnostics`. The
-//! [`translation`] module holds the `rls2fga` side, and [`requests()`] the
-//! settings a request carries.
+//! and reads the remaining diagnostics with `diagnostics`. [`requests()`]
+//! holds the settings a request carries.
 
-pub use rls2fga;
 pub use sql_traits;
 use sql_traits::structs::{Deployment as Requests, RowField, SessionSetting, SettingValue};
 pub use sqlippy;
@@ -15,10 +13,16 @@ use sqlippy::prelude::*;
 pub use sqlparser;
 use sqlparser::ast::DataType;
 
-pub mod translation;
+mod expected_contract;
 
-/// The role every request runs as.
-pub const ACTING_ROLE: &str = "app";
+pub const ACTING_ROLES: [&str; 5] = [
+    "anon",
+    "authenticated",
+    "bot_installation",
+    "bot",
+    "delegated",
+];
+pub const READER_ROLE: &str = "schema_reader";
 
 /// The table whose `id` names a tenant.
 pub const TENANT_ROOT: &str = "organizations";
@@ -40,8 +44,14 @@ pub const TENANT_TABLES: &[&str] = &[
     "user_blocks",
     "installation_blocks",
     "apps",
+    "app_wake_endpoints",
+    "app_registration_codes",
+    "app_list_versions",
+    "app_list_entries",
     "app_installations",
     "installation_permissions",
+    "installation_optional_tables",
+    "agent_consents",
     "audit_events",
 ];
 
@@ -180,9 +190,6 @@ pub const SETS_WITHIN: &[(&str, &str)] = &[
     ),
 ];
 
-/// Tables beside conditions whose rows their permissive `SELECT` policies
-/// admit, where no single policy arm admits them all.
-/// `tests/behaviour/readable_resources.sql` holds the policies to it.
 pub const READABLE_ROWS: &[(&str, &str)] = &[(
     "resources",
     "(namespace_id, id) IN (SELECT * FROM authz.resources_with('reader'))",
@@ -208,8 +215,8 @@ pub fn requests() -> Requests {
         data_type: DataType::Uuid,
     };
     Requests::new(
-        ACTING_ROLE,
-        [ACTING_ROLE],
+        READER_ROLE,
+        ACTING_ROLES,
         [
             unset("app.user_id", SettingValue::Caller(DataType::Uuid)),
             unset(
@@ -223,6 +230,9 @@ pub fn requests() -> Requests {
                     identity: DataType::Uuid,
                 },
             ),
+            unset("app.app_namespace_id", SettingValue::Scalar(DataType::Uuid)),
+            unset("app.app_id", SettingValue::Scalar(DataType::Uuid)),
+            unset("app.bot_list", SettingValue::Scalar(DataType::Text)),
             unset(
                 "app.link_ids",
                 SettingValue::RowSet {
@@ -235,6 +245,19 @@ pub fn requests() -> Requests {
     .expect("requests")
     .with_settings_set_together(["app.installation_namespace_id", "app.installation_id"])
     .expect("both installation settings are declared")
+    .with_settings_set_together(["app.app_namespace_id", "app.app_id"])
+    .expect("both app settings are declared")
+}
+
+/// Provisions the deployment reader with explicit, non-inheriting role switches.
+#[must_use]
+pub fn reader_bootstrap() -> String {
+    format!(
+        "CREATE ROLE {READER_ROLE} LOGIN NOINHERIT; \
+         GRANT {}, identity_writer, app_registrar TO {READER_ROLE} \
+         WITH INHERIT FALSE, SET TRUE;",
+        ACTING_ROLES.join(", ")
+    )
 }
 
 /// The deployment connetto-schema is written for, over the parsed cluster
@@ -242,14 +265,19 @@ pub fn requests() -> Requests {
 ///
 /// # Panics
 ///
-/// Panics if `SQLippy` cannot parse one of the credential or request
-/// setting expressions written below.
+/// Panics if the reader bootstrap or a credential or request setting expression cannot be parsed.
 #[must_use]
 pub fn deployment(cluster: &ParserDB) -> Deployment {
+    let cluster = cluster
+        .clone()
+        .into_ingestor()
+        .apply_sql(&reader_bootstrap())
+        .expect("reader bootstrap parses")
+        .finish();
     let mut deployment = Deployment::default()
-        .with_cluster_bootstrap(cluster)
-        .with_app_role(ACTING_ROLE)
+        .with_cluster_bootstrap(&cluster)
         .with_app_role("identity_writer")
+        .with_app_role("app_registrar")
         .with_pooled(true)
         .with_tenant_key("public", TENANT_ROOT, ["namespace_id", "id"])
         .with_audit_function(
@@ -264,6 +292,9 @@ pub fn deployment(cluster: &ParserDB) -> Deployment {
         )
         .without_self_asserted_sources()
         .without_binary_replication_tables();
+    for role in ACTING_ROLES {
+        deployment = deployment.with_app_role(role);
+    }
     for (table, column) in IRREVERSIBLE_COLUMNS {
         deployment = deployment.with_irreversible_column("public", *table, *column);
     }
@@ -276,6 +307,7 @@ pub fn deployment(cluster: &ParserDB) -> Deployment {
     }
     for credential in [
         "authz.caller_id()",
+        "authz.user_id()",
         "NULLIF(current_setting('app.user_id', true), '')::uuid",
         "authz.verified_email()",
     ] {
@@ -301,6 +333,8 @@ pub fn deployment(cluster: &ParserDB) -> Deployment {
         .expect("request namespace setting parses")
         .with_principal_accessor("authz.caller_namespace()")
         .expect("principal accessor parses")
+        .with_principal_accessor("authz.caller_id()")
+        .expect("principal accessor parses")
 }
 
 /// A constrainer reading `deployment` at the levels connetto-schema runs,
@@ -318,28 +352,20 @@ pub fn constrainer(deployment: Deployment) -> DefaultConstrainer<ParserDB> {
 
 /// Excuses the findings the schema keeps on purpose.
 fn allow(constrainer: &mut DefaultConstrainer<ParserDB>) {
+    expected_contract::allow(constrainer);
     let table = |name| TargetName::new(name, false);
     // An organization installs apps that other organizations publish
     constrainer.allow_foreign_key(
         "tenant_local_reference",
         table("app_installations"),
-        "app_installations_app_namespace_id_app_id_fkey",
-    );
-    constrainer.allow_foreign_key(
-        "tenant_local_reference",
-        table("installation_blocks"),
-        "installation_blocks_installation_namespace_id_installation_fkey",
-    );
-    constrainer.allow_foreign_key(
-        "cascade_into_row_level_security_table",
-        table("installation_blocks"),
-        "installation_blocks_installation_namespace_id_installation_fkey",
+        "app_installations_app_namespace_id_app_id_accepted_version_fkey",
     );
     // Removing a membership removes its team memberships
-    constrainer.allow_foreign_key(
+    constrainer.allow_referential_action(
         "cascade_into_row_level_security_table",
         table("team_members"),
         "team_members_organization_namespace_id_organization_id_use_fkey",
+        ReferentialEvent::Delete,
     );
     // Archive copies remain equal through the cascading resource key.
     for (key_table, key) in [
@@ -353,49 +379,20 @@ fn allow(constrainer: &mut DefaultConstrainer<ParserDB>) {
         ),
         ("resources", "resources_parent_archive_fkey"),
     ] {
-        constrainer.allow_foreign_key(
-            "cascade_into_row_level_security_table",
-            table(key_table),
-            key,
-        );
+        for event in [ReferentialEvent::Delete, ReferentialEvent::Update] {
+            constrainer.allow_referential_action(
+                "cascade_into_row_level_security_table",
+                table(key_table),
+                key,
+                event,
+            );
+        }
     }
-    constrainer.allow_foreign_key(
-        "copied_column_through_superkey",
-        table("grants"),
-        "grants_organization_namespace_id_organization_id_resource__fkey",
-    );
-    constrainer.allow_foreign_key(
-        "copied_column_through_superkey",
-        table("user_grants"),
-        "user_grants_organization_namespace_id_organization_id_reso_fkey",
-    );
-    // Published apps form one catalog every caller reads, and apps_blocked hides only the apps of organizations blocking the caller
-    constrainer.allow_policy("deny_list_policy", table("apps"), "apps_blocked");
-    // Each insert policy pins the column beside the key to an organization or project the caller already sees
-    constrainer.allow_index(
-        "unscoped_unique_constraint_on_row_level_security_table",
-        table("invitations"),
-        "invitations_organization_namespace_id_organization_id_names_key",
-    );
-    // Only the caller's own unaccepted invitation passes memberships_insert, so the policy refuses before the key is checked
-    constrainer.allow_index(
-        "unscoped_unique_constraint_on_row_level_security_table",
-        table("memberships"),
-        "memberships_invitation_namespace_id_invitation_id_key",
-    );
-    // No role writes owned_namespace_id, which every user takes from gen_random_uuid()
-    constrainer.allow_index(
-        "unscoped_unique_constraint_on_row_level_security_table",
-        table("users"),
-        "users_owned_namespace_id_key",
-    );
     // A bearer reads back only the link ids it presented, kept while unrevoked and unexpired, which share_links_select hides from it
     constrainer.allow_function(
         "exposed_definer_over_protected_table",
         table("caller_grantees").with_schema("authz", false),
     );
-    // app moves resources only through this view, whose condition and cascaded check option decide each move, so it reads as its owner by design
-    for rule in ["owner_rights_view", "owner_rights_view_exposed"] {
-        constrainer.allow_view(rule, table("resource_moves"));
-    }
+    // Callers move resources through this owner-rights view with a cascaded check option.
+    constrainer.allow_view("owner_rights_view_exposed", table("resource_moves"));
 }

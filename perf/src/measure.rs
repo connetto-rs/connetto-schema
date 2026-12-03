@@ -202,7 +202,8 @@ impl Session {
         transaction.batch_execute(&settings)?;
         transaction.batch_execute("SET CONSTRAINTS ALL IMMEDIATE")?;
         let before = snapshot(&mut transaction)?;
-        transaction.batch_execute("SET LOCAL ROLE app; SAVEPOINT measured")?;
+        transaction.batch_execute(persona.set_role_statement())?;
+        transaction.batch_execute("SAVEPOINT measured")?;
         let started = Instant::now();
         let outcome = transaction.query_one(
             &format!("EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) {statement}"),

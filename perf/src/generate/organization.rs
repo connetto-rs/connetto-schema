@@ -415,6 +415,16 @@ impl Organization {
             ],
         );
         batch.push(
+            Table::AppListVersions,
+            &[
+                self.namespace.into(),
+                self.app.into(),
+                self.namespace.into(),
+                self.id.into(),
+                "1".into(),
+            ],
+        );
+        batch.push(
             Table::AppInstallations,
             &[
                 self.namespace.into(),
@@ -424,6 +434,7 @@ impl Organization {
                 self.namespace.into(),
                 self.id.into(),
                 self.installation_namespace.into(),
+                "1".into(),
             ],
         );
         for (kind, role) in [

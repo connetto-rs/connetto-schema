@@ -196,7 +196,7 @@ CREATE TRIGGER resources_stamp_archived_at BEFORE INSERT OR UPDATE OF archived_a
   FOR EACH ROW EXECUTE FUNCTION authz.stamp_archived_at();
 CREATE TRIGGER share_links_stamp_revoked_at BEFORE INSERT OR UPDATE OF revoked_at ON share_links
   FOR EACH ROW EXECUTE FUNCTION authz.stamp_revoked_at();
-REVOKE EXECUTE ON FUNCTION authz.stamp_archived_at(), authz.stamp_revoked_at() FROM PUBLIC, app;
+REVOKE EXECUTE ON FUNCTION authz.stamp_archived_at(), authz.stamp_revoked_at() FROM PUBLIC, authenticated;
 
 CREATE FUNCTION authz_write.copy_resource_archive() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -478,11 +478,32 @@ $$;
 CREATE TRIGGER memberships_grants_removed AFTER DELETE ON memberships
   FOR EACH ROW EXECUTE FUNCTION authz_write.delete_membership_grants();
 
+CREATE FUNCTION authz_write.check_invitation_reissue() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM public.memberships membership
+    WHERE membership.invitation_namespace_id = NEW.namespace_id
+      AND membership.invitation_id = NEW.id
+  ) THEN
+    RAISE EXCEPTION 'invitation key still belongs to a membership' USING ERRCODE = '23514';
+  END IF;
+  RETURN NULL;
+END
+$$;
+
+CREATE TRIGGER invitations_reissue AFTER INSERT ON invitations
+  FOR EACH ROW EXECUTE FUNCTION authz_write.check_invitation_reissue();
+
 CREATE FUNCTION authz_write.accept_invitation() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
   UPDATE public.invitations SET accepted_by_id = NEW.user_id
-    WHERE namespace_id = NEW.invitation_namespace_id AND id = NEW.invitation_id;
+    WHERE namespace_id = NEW.invitation_namespace_id AND id = NEW.invitation_id
+      AND accepted_by_id IS NULL;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'invitation is no longer available' USING ERRCODE = '40001';
+  END IF;
   RETURN NULL;
 END
 $$;
@@ -589,6 +610,10 @@ CREATE TRIGGER apps_audit AFTER INSERT OR DELETE ON apps
   FOR EACH ROW EXECUTE FUNCTION authz_write.record_audit_event();
 CREATE TRIGGER apps_update_audit AFTER UPDATE ON apps
   FOR EACH ROW WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION authz_write.record_audit_event();
+CREATE TRIGGER app_wake_endpoints_audit AFTER INSERT OR DELETE ON app_wake_endpoints
+  FOR EACH ROW EXECUTE FUNCTION authz_write.record_audit_event();
+CREATE TRIGGER app_wake_endpoints_update_audit AFTER UPDATE ON app_wake_endpoints
+  FOR EACH ROW WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION authz_write.record_audit_event();
 CREATE TRIGGER users_audit AFTER INSERT OR DELETE ON users
   FOR EACH ROW EXECUTE FUNCTION authz_write.record_platform_audit_event();
 CREATE TRIGGER users_update_audit AFTER UPDATE ON users
@@ -627,6 +652,7 @@ ALTER FUNCTION authz_write.check_last_admin() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.check_membership_admin() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.delete_membership_grants() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.accept_invitation() OWNER TO authz_writer;
+ALTER FUNCTION authz_write.check_invitation_reissue() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.check_founded() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.check_organization_identifier() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.stamp_founded_at() OWNER TO authz_writer;
@@ -634,4 +660,128 @@ ALTER FUNCTION authz_write.grant_founder_admin() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.record_audit_event() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.record_platform_audit_event() OWNER TO authz_writer;
 
-REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA authz_write FROM PUBLIC, app;
+REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA authz_write FROM PUBLIC, authenticated;
+
+GRANT SELECT ON agent_consents, app_registration_codes, apps, app_list_entries, installation_optional_tables TO authz_writer;
+GRANT SELECT ON app_installations TO authz_writer;
+GRANT UPDATE (name) ON apps TO authz_writer;
+GRANT UPDATE (id) ON app_installations TO authz_writer;
+
+CREATE FUNCTION authz_write.check_consent_allocation() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  UPDATE public.users SET id = id WHERE id = NEW.user_id;
+  IF (
+    SELECT coalesce(sum(consent.allowance_percent), 0)
+    FROM public.agent_consents consent
+    WHERE consent.user_id = NEW.user_id
+      AND (consent.expires_at IS NULL OR consent.expires_at > now())
+  ) > 100 THEN
+    RAISE EXCEPTION 'live consent shares exceed the agent allowance' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NULL;
+END
+$$;
+CREATE CONSTRAINT TRIGGER agent_consents_allocation AFTER INSERT ON agent_consents
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION authz_write.check_consent_allocation();
+CREATE CONSTRAINT TRIGGER agent_consents_allocation_update AFTER UPDATE ON agent_consents
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+  WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION authz_write.check_consent_allocation();
+
+CREATE FUNCTION authz_write.check_registration_code() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  UPDATE public.apps SET name = name WHERE namespace_id = NEW.app_namespace_id AND id = NEW.app_id;
+  IF NEW.expires_at <= now() OR NEW.expires_at > now() + interval '1 hour' THEN
+    RAISE EXCEPTION 'registration codes expire within one hour' USING ERRCODE = 'check_violation';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM public.app_registration_codes code
+    WHERE code.app_namespace_id = NEW.app_namespace_id AND code.app_id = NEW.app_id
+      AND (code.namespace_id, code.id) <> (NEW.namespace_id, NEW.id)
+      AND code.expires_at > now()
+  ) THEN
+    RAISE EXCEPTION 'an app has at most one live registration code' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NULL;
+END
+$$;
+CREATE CONSTRAINT TRIGGER app_registration_codes_live AFTER INSERT ON app_registration_codes
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION authz_write.check_registration_code();
+CREATE CONSTRAINT TRIGGER app_registration_codes_live_update AFTER UPDATE ON app_registration_codes
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+  WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION authz_write.check_registration_code();
+
+CREATE FUNCTION authz_write.check_optional_acceptance(target_namespace UUID, target_installation UUID) RETURNS VOID
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  UPDATE public.app_installations SET id = id
+    WHERE namespace_id = target_namespace AND id = target_installation;
+  IF EXISTS (
+    SELECT 1 FROM public.installation_optional_tables acceptance
+    JOIN public.app_installations installation
+      ON installation.namespace_id = acceptance.installation_namespace_id
+      AND installation.id = acceptance.installation_id
+    WHERE acceptance.installation_namespace_id = target_namespace AND acceptance.installation_id = target_installation
+      AND NOT EXISTS (
+        SELECT 1 FROM public.app_list_entries entry
+        WHERE entry.app_namespace_id = installation.app_namespace_id AND entry.app_id = installation.app_id
+          AND entry.version = installation.accepted_version
+          AND entry.table_name = acceptance.table_name AND entry.optional
+      )
+  ) THEN
+    RAISE EXCEPTION 'optional acceptance requires an optional table in the accepted version' USING ERRCODE = 'check_violation';
+  END IF;
+END
+$$;
+
+CREATE FUNCTION authz_write.check_optional_table_acceptance() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  PERFORM authz_write.check_optional_acceptance(NEW.installation_namespace_id, NEW.installation_id);
+  RETURN NULL;
+END
+$$;
+
+CREATE FUNCTION authz_write.check_installation_optional_acceptance() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  PERFORM authz_write.check_optional_acceptance(NEW.namespace_id, NEW.id);
+  RETURN NULL;
+END
+$$;
+CREATE CONSTRAINT TRIGGER installation_optional_tables_valid AFTER INSERT ON installation_optional_tables
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION authz_write.check_optional_table_acceptance();
+CREATE CONSTRAINT TRIGGER installation_optional_tables_valid_update AFTER UPDATE ON installation_optional_tables
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+  WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION authz_write.check_optional_table_acceptance();
+CREATE CONSTRAINT TRIGGER app_installations_optional_acceptance AFTER UPDATE ON app_installations
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
+  WHEN ((OLD.app_namespace_id, OLD.app_id, OLD.accepted_version) IS DISTINCT FROM (NEW.app_namespace_id, NEW.app_id, NEW.accepted_version))
+  EXECUTE FUNCTION authz_write.check_installation_optional_acceptance();
+
+CREATE TRIGGER app_registration_codes_audit AFTER INSERT OR DELETE ON app_registration_codes
+  FOR EACH ROW EXECUTE FUNCTION authz_write.record_audit_event();
+CREATE TRIGGER app_registration_codes_update_audit AFTER UPDATE ON app_registration_codes
+  FOR EACH ROW WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION authz_write.record_audit_event();
+CREATE TRIGGER app_list_versions_audit AFTER INSERT ON app_list_versions
+  FOR EACH ROW EXECUTE FUNCTION authz_write.record_audit_event();
+CREATE TRIGGER app_list_entries_audit AFTER INSERT ON app_list_entries
+  FOR EACH ROW EXECUTE FUNCTION authz_write.record_audit_event();
+CREATE TRIGGER installation_optional_tables_audit AFTER INSERT OR DELETE ON installation_optional_tables
+  FOR EACH ROW EXECUTE FUNCTION authz_write.record_audit_event();
+CREATE TRIGGER agent_consents_audit AFTER INSERT OR DELETE ON agent_consents
+  FOR EACH ROW EXECUTE FUNCTION authz_write.record_audit_event();
+CREATE TRIGGER agent_consents_update_audit AFTER UPDATE ON agent_consents
+  FOR EACH ROW WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION authz_write.record_audit_event();
+CREATE TRIGGER app_blocks_audit AFTER INSERT OR DELETE ON app_blocks
+  FOR EACH ROW EXECUTE FUNCTION authz_write.record_platform_audit_event();
+CREATE TRIGGER app_blocks_update_audit AFTER UPDATE ON app_blocks
+  FOR EACH ROW WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION authz_write.record_platform_audit_event();
+
+ALTER FUNCTION authz_write.check_consent_allocation() OWNER TO authz_writer;
+ALTER FUNCTION authz_write.check_registration_code() OWNER TO authz_writer;
+ALTER FUNCTION authz_write.check_optional_acceptance(UUID, UUID) OWNER TO authz_writer;
+ALTER FUNCTION authz_write.check_optional_table_acceptance() OWNER TO authz_writer;
+ALTER FUNCTION authz_write.check_installation_optional_acceptance() OWNER TO authz_writer;
+REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA authz_write FROM PUBLIC, anon, authenticated, bot_installation, bot, delegated, identity_writer, app_registrar;

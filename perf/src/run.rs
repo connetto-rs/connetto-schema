@@ -21,6 +21,7 @@ use crate::{
     report::{Finding, KnownRun, Report, SmithRun},
     smith::{self, Smith},
     sql,
+    timing::{self, Timing},
 };
 
 /// Which halves of the check run.
@@ -271,6 +272,7 @@ pub fn run(settings: &Settings, extension: &dyn Extension) -> Result<Report, Err
     }
     if settings.phase != Phase::Smith {
         known(&mut databases, &mut report)?;
+        time_answers(&mut databases, &mut report)?;
     }
     if settings.phase != Phase::Known {
         let mut pair = Pair {
@@ -324,6 +326,54 @@ fn commit() -> String {
         )
 }
 
+/// Times every known query in every variant on every pass, in one disposable
+/// copy of each pass's database, reads before writes so that the dead rows a
+/// rolled-back write leaves cannot slow a read.
+fn time_answers(databases: &mut Databases<'_>, report: &mut Report) -> Result<(), Error> {
+    let settings = databases.settings;
+    let mut queries = queries::read_all(&settings.queries)?;
+    queries.sort_by_key(|query| matches!(query.class, Class::SingleRowWrite | Class::BulkWrite));
+    let anchors = database::anchors(
+        &mut settings
+            .server
+            .connect(&settings.server.database(Pass::Base))?
+            .client,
+    )?;
+    for pass in Pass::ALL {
+        databases.catalog(pass)?;
+        let personas = &databases.personas[&pass];
+        let server = &settings.server;
+        let timed = server.isolated(&server.database(pass), |mut connection| {
+            let mut timed = Vec::new();
+            for query in &queries {
+                let persona = personas
+                    .iter()
+                    .find(|persona| persona.name == query.persona)
+                    .ok_or_else(|| Error::MissingPersona(query.persona.clone()))?;
+                for variant in query.variants() {
+                    let statement = query.statement(*variant, &anchors)?;
+                    let (outcome, rls) = timing::rls(
+                        &mut connection.client,
+                        persona,
+                        &statement,
+                        settings.known_timeout,
+                    )?;
+                    timed.push(Timing {
+                        source: format!("{} ({})", query.name, variant.name()),
+                        persona: query.persona.clone(),
+                        class: query.class,
+                        pass: pass.name().to_owned(),
+                        outcome,
+                        rls,
+                    });
+                }
+            }
+            Ok(timed)
+        })?;
+        report.timings.extend(timed);
+    }
+    Ok(())
+}
 fn known(databases: &mut Databases<'_>, report: &mut Report) -> Result<(), Error> {
     let settings = databases.settings;
     let queries = queries::read_all(&settings.queries)?;

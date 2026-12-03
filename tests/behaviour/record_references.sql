@@ -14,7 +14,6 @@ FROM (VALUES
   ('resources', 'created_by_id'), ('resources', 'created_by_installation_id'),
   ('memberships', 'invitation_id'),
   ('user_blocks', 'organization_id'), ('user_blocks', 'user_id'),
-  ('installation_blocks', 'organization_id'), ('installation_blocks', 'installation_id'),
   ('app_blocks', 'app_id')
 ) AS records(relation, column_name);
 SELECT * FROM finish();

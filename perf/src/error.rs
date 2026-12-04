@@ -51,4 +51,10 @@ pub enum Error {
     Argument(String),
     #[error("SQLsmith exited with {0}")]
     Smith(std::process::ExitStatus),
+    #[error("{statement} answered {first} once and {later} later")]
+    UnstableAnswer {
+        statement: String,
+        first: String,
+        later: String,
+    },
 }

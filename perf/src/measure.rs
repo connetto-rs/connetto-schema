@@ -200,16 +200,23 @@ impl Session {
                     statements
                 });
         transaction.batch_execute(&settings)?;
-        transaction.batch_execute("SET CONSTRAINTS ALL IMMEDIATE")?;
         let before = snapshot(&mut transaction)?;
         transaction.batch_execute(persona.set_role_statement())?;
         transaction.batch_execute("SAVEPOINT measured")?;
         let started = Instant::now();
-        let outcome = transaction.query_one(
+        let explained = transaction.query_one(
             &format!("EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) {statement}"),
             &[],
         );
         let elapsed = started.elapsed();
+        // Deferred constraints are checked after the statement, as a commit
+        // checks them, so a grantee subtype finds the grantee row its own
+        // trigger wrote.
+        let outcome = explained.and_then(|row| {
+            transaction
+                .batch_execute("SET CONSTRAINTS ALL IMMEDIATE")
+                .map(|()| row)
+        });
         let (plan, error) = match outcome {
             Ok(row) => (Some(row.get::<_, serde_json::Value>(0)), None),
             Err(error) => {

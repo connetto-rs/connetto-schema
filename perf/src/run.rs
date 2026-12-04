@@ -374,16 +374,16 @@ fn time_answers(databases: &mut Databases<'_>, report: &mut Report) -> Result<()
     }
     Ok(())
 }
+
+/// Measures known queries against each database's table sizes.
 fn known(databases: &mut Databases<'_>, report: &mut Report) -> Result<(), Error> {
     let settings = databases.settings;
     let queries = queries::read_all(&settings.queries)?;
-    let (anchors, large) = {
-        let mut connection = settings
-            .server
-            .connect(&settings.server.database(Pass::Base))?;
-        let client = &mut connection.client;
-        let anchors = database::anchors(client)?;
-        let large: BTreeSet<String> = client
+    let mut large_by_pass = BTreeMap::new();
+    for pass in Pass::ALL {
+        let mut connection = settings.server.connect(&settings.server.database(pass))?;
+        let large: BTreeSet<String> = connection
+            .client
             .query(
                 "SELECT format('%I.%I', namespace.nspname, class.relname) FROM pg_class class
                    JOIN pg_namespace namespace ON namespace.oid = class.relnamespace
@@ -393,11 +393,18 @@ fn known(databases: &mut Databases<'_>, report: &mut Report) -> Result<(), Error
             .iter()
             .map(|row| row.get(0))
             .collect();
-        (anchors, large)
+        large_by_pass.insert(pass, large);
+    }
+    let anchors = {
+        let mut connection = settings
+            .server
+            .connect(&settings.server.database(Pass::Base))?;
+        database::anchors(&mut connection.client)?
     };
     let limits = Limits {
         factor: u64::from(settings.sizes.factor),
-        large,
+        large: large_by_pass[&Pass::Base].clone(),
+        large_by_pass,
         array_checks: array_checks(databases.catalog(Pass::Base)?),
     };
     for query in &queries {

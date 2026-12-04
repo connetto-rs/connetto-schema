@@ -1,19 +1,36 @@
+-- Hierarchical authorization resources with organization scope and inherited archive state.
 CREATE TABLE resources (
+  -- Namespace containing the resource.
   namespace_id UUID NOT NULL,
+  -- Resource identifier within its namespace.
   id UUID NOT NULL,
+  -- Resource category, one of `organization`, `folder`, `project` or `ownable`.
   kind authz.resource_kind NOT NULL,
+  -- Namespace of the organization containing the resource.
   organization_namespace_id UUID NOT NULL,
+  -- Identifier of the organization containing the resource.
   organization_id UUID NOT NULL,
+  -- Namespace of the parent resource, absent for organizations.
   parent_namespace_id UUID,
+  -- Identifier of the parent resource within the same organization.
   parent_id UUID,
+  -- Parent category used to constrain the resource hierarchy.
   parent_kind authz.resource_kind,
+  -- Identity of the user who created an ownable, absent for installation-created ownables.
   created_by_id UUID,
+  -- Namespace of the installation that created an ownable, when present.
   created_by_installation_namespace_id UUID,
+  -- Identifier of the installation that created an ownable, when present.
   created_by_installation_id UUID,
+  -- Time of direct archival, absent when the resource is not directly archived.
   archived_at TIMESTAMPTZ,
+  -- Parent archive state maintained through cascading updates.
   parent_archived BOOLEAN NOT NULL DEFAULT FALSE,
+  -- Whether archival is inherited, constrained to match the parent archive state.
   inherits_archive BOOLEAN NOT NULL DEFAULT FALSE,
+  -- Generated effective archive state combining direct and inherited archival.
   archived BOOLEAN GENERATED ALWAYS AS (archived_at IS NOT NULL OR inherits_archive) STORED NOT NULL,
+  -- Whether writers may share this resource.
   writers_can_share BOOLEAN NOT NULL DEFAULT FALSE,
   PRIMARY KEY (namespace_id, id),
   UNIQUE (organization_namespace_id, organization_id, namespace_id, id),

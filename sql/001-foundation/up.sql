@@ -12,7 +12,9 @@ CREATE TYPE authz.list_verb AS ENUM ('read', 'insert', 'update', 'delete');
 
 -- Holds no reference to its owner, which names it through `owned_namespace_id`, so a namespace outlives its owner.
 CREATE TABLE namespaces (
+  -- Randomly generated namespace identifier.
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  -- Whether this is the fixed namespace for public audiences.
   reserved BOOLEAN NOT NULL DEFAULT false,
   CHECK (reserved = (id = 'bc3cf2e2-768c-4af9-bf86-65f23378a212'::uuid))
 );
@@ -23,8 +25,11 @@ INSERT INTO namespaces (id, reserved) VALUES ('bc3cf2e2-768c-4af9-bf86-65f23378a
 
 -- The two audiences hold the reserved namespace, which no client creates in.
 CREATE TABLE grantees (
+  -- Namespace containing the grantee identity.
   namespace_id UUID NOT NULL REFERENCES namespaces (id),
+  -- Grantee identifier within its namespace.
   id UUID NOT NULL,
+  -- Principal category excluding individual users.
   kind authz.grantee_kind NOT NULL CHECK (kind <> 'user'::authz.grantee_kind),
   PRIMARY KEY (namespace_id, id),
   UNIQUE (namespace_id, id, kind),
@@ -40,8 +45,11 @@ INSERT INTO grantees (namespace_id, id, kind) VALUES
 
 -- `owned_namespace_id` is the namespace the user creates in, never the namespace of its own identity.
 CREATE TABLE users (
+  -- User identity shared by memberships and individual grants.
   id UUID NOT NULL,
+  -- Exclusive namespace in which this user creates objects.
   owned_namespace_id UUID NOT NULL UNIQUE DEFAULT gen_random_uuid(),
+  -- Percentage of the user's allowance reserved for agents, from 0 to 100.
   agent_share_percent INTEGER NOT NULL DEFAULT 50 CHECK (agent_share_percent BETWEEN 0 AND 100),
   PRIMARY KEY (id),
   FOREIGN KEY (owned_namespace_id) REFERENCES namespaces (id) DEFERRABLE INITIALLY DEFERRED
@@ -49,7 +57,9 @@ CREATE TABLE users (
 ALTER TABLE users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE users FORCE ROW LEVEL SECURITY;
 
+-- Users authorized to administer the platform.
 CREATE TABLE platform_operators (
+  -- Identity of the user holding platform operator privileges.
   id UUID NOT NULL,
   PRIMARY KEY (id),
   FOREIGN KEY (id) REFERENCES users (id) ON DELETE CASCADE

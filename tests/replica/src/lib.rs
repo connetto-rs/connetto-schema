@@ -30,8 +30,9 @@ pub use model::{
     Verdict, ViewRows,
 };
 use pg2sqlite::prelude::{
-    ArrayRepresentation, CaseFoldFunctions, JsonbFunctions, Pg2Sqlite, Pg2SqliteOptions, Script,
-    SessionVariableMapping, TableManifestEntry, TranslationWarning, UuidRepresentation,
+    ArrayRepresentation, CaseFoldFunctions, JsonbFunctions, Pg2Sqlite, Pg2SqliteOptions,
+    RegexFunctions, Script, SessionVariableMapping, TableManifestEntry, TranslationWarning,
+    UuidRepresentation,
 };
 pub use replica::Replica;
 pub use scenario::{Failure, Outcome, Scenario, Step};
@@ -51,13 +52,21 @@ pub const SETTINGS: [(&str, &str); 8] = [
     ("email", "app.verified_email"),
 ];
 
-/// The function a replica registers to lift row-level security, reads and
-/// writes alike, from the rows the server delivers, as for the table owner.
+/// The function a replica registers to mark the rows the server delivers,
+/// which lifts row-level security from them, reads and writes alike, as for
+/// the table owner, and fires no translated trigger on them, as a PostgreSQL
+/// subscriber applies replicated rows.
 pub const RLS_EXEMPTION_FUNCTION: &str = "replica_rls_exempt";
 
 /// The tables only the server writes, whose rows a replica receives and never
 /// derives from its own writes.
-pub const SERVER_DERIVED_TABLES: &[&str] = &["audit_events", "grantees", "platform_audit_events"];
+pub const SERVER_DERIVED_TABLES: &[&str] = &[
+    "app_list_entries",
+    "app_list_versions",
+    "audit_events",
+    "grantees",
+    "platform_audit_events",
+];
 
 /// The SQLite function that answers `setting` on the replica.
 #[must_use]
@@ -78,6 +87,12 @@ pub fn case_fold_functions() -> CaseFoldFunctions {
     CaseFoldFunctions::new("pg_lower", "pg_upper")
 }
 
+/// The function the replica's `~` and `!~` call, matching as the server does.
+#[must_use]
+pub fn regex_functions() -> RegexFunctions {
+    RegexFunctions::new("pg_regex_match")
+}
+
 /// The options for statements the server runs as the principal's kind.
 ///
 /// # Panics
@@ -91,8 +106,10 @@ pub fn query_options() -> Pg2SqliteOptions {
         .with_array_representation(ArrayRepresentation::Json)
         .with_rls_audit_table_name("rls_violations")
         .with_rls_exemption_function(RLS_EXEMPTION_FUNCTION)
+        .with_delivery_function(RLS_EXEMPTION_FUNCTION)
         .with_jsonb_functions(jsonb_functions())
         .with_case_fold_functions(case_fold_functions())
+        .with_regex_functions(regex_functions())
         .with_server_derived_write_function("replica_server_derived_write")
         .with_deployment(requests());
     for (_, setting) in SETTINGS {

@@ -44,8 +44,8 @@ UPDATE share_links SET revoked_at = '2126-01-01 00:00:00.000000+00:00' WHERE nam
 --! client kind=authenticated user=10000000-0000-7000-8000-000000000002 expect=ok
 UPDATE share_links SET revoked_at = NULL WHERE namespace_id = X'C0000000000070008000000000000002' AND id = X'A0000000000070008000000000000001';
 
--- A reader installation cannot revoke the creator's link.
---! client kind=delegated user=10000000-0000-7000-8000-000000000002 installation_namespace=c0000000-0000-7000-8000-000000000001 installation=80000000-0000-7000-8000-000000000001 app_namespace=c0000000-0000-7000-8000-000000000001 app=70000000-0000-7000-8000-000000000001 bot_list=namespaces:read,grantees:read,users:read,organizations:read,memberships:read,teams:read,team_members:read,resources:read,resource_moves:read,grants:read,user_grants:read,share_links:read,user_blocks:read,installation_blocks:read,audit_events:read,share_links:update,share_links:insert expect=ok
+-- A delegated installation holds no privilege on share links, so it cannot revoke the creator's link.
+--! client kind=delegated user=10000000-0000-7000-8000-000000000002 installation_namespace=c0000000-0000-7000-8000-000000000001 installation=80000000-0000-7000-8000-000000000001 app_namespace=c0000000-0000-7000-8000-000000000001 app=70000000-0000-7000-8000-000000000001 bot_list=namespaces:read,grantees:read,users:read,organizations:read,memberships:read,teams:read,team_members:read,resources:read,resource_moves:read,grants:read,user_grants:read,share_links:read,user_blocks:read,installation_blocks:read,audit_events:read,share_links:update,share_links:insert expect=42501
 UPDATE share_links SET revoked_at = '2126-01-01 00:00:00.000000+00:00' WHERE namespace_id = X'C0000000000070008000000000000002' AND id = X'A0000000000070008000000000000002';
 
 -- A reader installation cannot create a link.

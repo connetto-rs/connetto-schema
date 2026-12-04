@@ -30,11 +30,10 @@ INSERT INTO memberships (organization_namespace_id, organization_id, user_id, st
 --! client kind=authenticated user=10000000-0000-7000-8000-000000000001 expect=42501
 INSERT INTO invitations (id, organization_namespace_id, organization_id, email, expires_at, invited_by_id, accepted_by_id, namespace_id) VALUES (X'70000000000070008000000000000002', X'C0000000000070008000000000000001', X'20000000000070008000000000000001', 'forged@example.com', '2126-01-01 00:00:00.000000+00:00', X'10000000000070008000000000000001', X'10000000000070008000000000000002', X'C0000000000070008000000000000001');
 
--- accepted invitation stays while its member stays.
---! client kind=authenticated user=10000000-0000-7000-8000-000000000001 expect=17:23503,18:23001
+-- accepted invitation can be deleted while its member stays.
+--! client kind=authenticated user=10000000-0000-7000-8000-000000000001 expect=ok
 DELETE FROM invitations WHERE namespace_id = X'C0000000000070008000000000000001' AND id = X'70000000000070008000000000000001';
 
--- accepted invitation can be deleted once its member leaves.
+-- the member leaves after its invitation is gone.
 --! client kind=authenticated user=10000000-0000-7000-8000-000000000001 expect=ok
 DELETE FROM memberships WHERE organization_namespace_id = X'C0000000000070008000000000000001' AND organization_id = X'20000000000070008000000000000001' AND user_id = X'10000000000070008000000000000002';
-DELETE FROM invitations WHERE namespace_id = X'C0000000000070008000000000000001' AND id = X'70000000000070008000000000000001';

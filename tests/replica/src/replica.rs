@@ -20,6 +20,7 @@ use crate::{
     error::Context,
     jsonb_functions,
     model::{Line, cells, quote},
+    regex_functions,
 };
 
 diesel::define_sql_function! {
@@ -92,6 +93,9 @@ impl Replica {
         case_fold_functions()
             .register(&mut connection)
             .context(|| "registering the case fold functions".into())?;
+        regex_functions()
+            .register(&mut connection)
+            .context(|| "registering the regex function".into())?;
         register_settings(&mut connection, principal)
             .context(|| "registering the setting functions".into())?;
         // The schema's own seed rows are the server's writes, so the script runs exempt.
@@ -178,9 +182,28 @@ impl Replica {
             .authorizer
             .refusal(&error)
             .unwrap_or_else(|| information.message().to_owned());
-        let sqlstate = sqlstate(*kind, &message);
+        let sqlstate = if self.left_off(&message) {
+            "42501".to_owned()
+        } else {
+            sqlstate(*kind, &message)
+        };
         self.rollback()?;
         Ok(Verdict::Refused { sqlstate, message })
+    }
+
+    /// Whether `message` is SQLite missing a table the translation left off
+    /// the replica, as it leaves every table the acting role holds no
+    /// privilege on, where PostgreSQL refuses the statement with `42501`.
+    fn left_off(&self, message: &str) -> bool {
+        message
+            .strip_prefix("no such table: ")
+            .is_some_and(|table| {
+                self.principal
+                    .translation()
+                    .manifest
+                    .iter()
+                    .all(|entry| entry.logical != table)
+            })
     }
 
     /// Rolls back the transaction a failed write left, which SQLite may

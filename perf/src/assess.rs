@@ -62,10 +62,9 @@ pub struct Observation {
 }
 
 impl Observation {
-    /// The tuples per relation the policies and helpers add on `pass`, over
-    /// what the snapshot form touches.
+    /// Tuples above the snapshot baseline, excluding sequential reads outside `large` when supplied.
     #[must_use]
-    pub fn excess(&self, pass: Pass) -> BTreeMap<String, u64> {
+    pub fn excess(&self, pass: Pass, large: Option<&BTreeSet<String>>) -> BTreeMap<String, u64> {
         let Some(run) = self.runs.get(&pass) else {
             return BTreeMap::new();
         };
@@ -73,11 +72,29 @@ impl Observation {
         run.tuples
             .iter()
             .map(|(relation, tuples)| {
-                let inherent = baseline
-                    .and_then(|baseline| baseline.tuples.get(relation))
-                    .copied()
-                    .unwrap_or_default();
-                (relation.clone(), tuples.saturating_sub(inherent))
+                let counted = |measurement: &Measurement, total: u64| {
+                    if large.is_some_and(|relations| !relations.contains(relation)) {
+                        total.saturating_sub(
+                            measurement
+                                .sequential_tuples
+                                .get(relation)
+                                .copied()
+                                .unwrap_or_default(),
+                        )
+                    } else {
+                        total
+                    }
+                };
+                let inherent = baseline.map_or(0, |baseline| {
+                    counted(
+                        baseline,
+                        baseline.tuples.get(relation).copied().unwrap_or_default(),
+                    )
+                });
+                (
+                    relation.clone(),
+                    counted(run, *tuples).saturating_sub(inherent),
+                )
             })
             .filter(|(_, tuples)| *tuples > 0)
             .collect()
@@ -126,6 +143,8 @@ pub struct Limits {
     pub factor: u64,
     /// Relations at least as large as the design's large tables.
     pub large: BTreeSet<String>,
+    /// Relations meeting the large-table threshold on each database.
+    pub large_by_pass: BTreeMap<Pass, BTreeSet<String>>,
     /// The policy checks that compare each written row with a subquery's
     /// array, which plans never show.
     pub array_checks: Vec<ArrayCheck>,
@@ -170,13 +189,14 @@ pub fn assess(observation: &Observation, limits: &Limits) -> (Vec<Failure>, Vec<
     let mut failures = Vec::new();
     let mut notes = Vec::new();
     let class = observation.class.expect("an observation names its class");
-    let base = observation.excess(Pass::Base);
     let flat = class.reach_independent() || observation.variant == Some(Variant::Unreachable);
     for pass in [Pass::Tenants, Pass::Reach] {
         if !observation.runs.contains_key(&pass) {
             continue;
         }
-        let grown = observation.excess(pass);
+        let large = limits.large_by_pass.get(&pass);
+        let base = observation.excess(Pass::Base, large);
+        let grown = observation.excess(pass, large);
         let proportional = pass == Pass::Reach && !flat;
         for (relation, before, after) in growth(&base, &grown) {
             let allowed = if proportional {
@@ -369,8 +389,9 @@ fn array_walks(observation: &Observation, limits: &Limits, failures: &mut Vec<Fa
 /// than the admitted one's on any database.
 #[must_use]
 pub fn refusal(admitted: &Observation, refused: &Observation) -> Vec<Failure> {
-    let total =
-        |observation: &Observation, pass: Pass| observation.excess(pass).values().sum::<u64>();
+    let total = |observation: &Observation, pass: Pass| {
+        observation.excess(pass, None).values().sum::<u64>()
+    };
     let mut failures = Vec::new();
     for pass in refused
         .runs
@@ -458,6 +479,10 @@ mod tests {
             large: ["public.resources".to_owned()]
                 .into_iter()
                 .collect::<BTreeSet<_>>(),
+            large_by_pass: Pass::ALL
+                .into_iter()
+                .map(|pass| (pass, ["public.resources".to_owned()].into_iter().collect()))
+                .collect(),
             array_checks: Vec::new(),
         }
     }
@@ -468,6 +493,97 @@ mod tests {
             .iter()
             .map(|failure| failure.assertion)
             .collect()
+    }
+
+    /// Measures mixed sequential and index reads of one relation.
+    fn scan_measurement(sequential: u64, index: u64) -> Measurement {
+        Measurement {
+            sequential_tuples: [("public.blocks".to_owned(), sequential)]
+                .into_iter()
+                .collect(),
+            ..measurement(&[("public.blocks", sequential + index)], &[])
+        }
+    }
+
+    /// Checks growth with the measured database's relation classification.
+    fn scan_growth(pass: Pass, large: bool, index_growth: bool) -> Vec<Assertion> {
+        let base = scan_measurement(40, 4);
+        let grown = scan_measurement(400, if index_growth { 5 } else { 4 });
+        let mut observed = observation(Class::PointRead, base.clone(), base.clone(), base);
+        observed.runs.insert(pass, grown);
+        let mut bounds = limits();
+        if large {
+            bounds
+                .large_by_pass
+                .get_mut(&pass)
+                .unwrap()
+                .insert("public.blocks".to_owned());
+        }
+        assess(&observed, &bounds)
+            .0
+            .into_iter()
+            .map(|failure| failure.assertion)
+            .collect()
+    }
+
+    /// Small sequential scans do not count toward tenant growth.
+    #[test]
+    fn small_tenant_sequential_growth_passes() {
+        assert_eq!(scan_growth(Pass::Tenants, false, false), []);
+    }
+
+    /// Small index scans count toward tenant growth.
+    #[test]
+    fn small_tenant_index_growth_fails() {
+        assert_eq!(
+            scan_growth(Pass::Tenants, false, true),
+            [Assertion::TenantsFlat]
+        );
+    }
+
+    /// Relations large only on tenants retain sequential accounting.
+    #[test]
+    fn large_tenant_sequential_growth_fails() {
+        assert_eq!(
+            scan_growth(Pass::Tenants, true, false),
+            [Assertion::TenantsFlat]
+        );
+    }
+
+    /// Small sequential scans do not count toward reach growth.
+    #[test]
+    fn small_reach_sequential_growth_passes() {
+        assert_eq!(scan_growth(Pass::Reach, false, false), []);
+    }
+
+    /// Small index scans count toward reach growth.
+    #[test]
+    fn small_reach_index_growth_fails() {
+        assert_eq!(
+            scan_growth(Pass::Reach, false, true),
+            [Assertion::ReachBounded]
+        );
+    }
+
+    /// Snapshot subtraction uses index tuples on both databases.
+    #[test]
+    fn small_scan_baselines_use_matching_counts() {
+        let mut observed = observation(
+            Class::PointRead,
+            scan_measurement(100, 4),
+            scan_measurement(40, 5),
+            scan_measurement(200, 4),
+        );
+        observed.baselines = [
+            (Pass::Base, scan_measurement(90, 2)),
+            (Pass::Tenants, scan_measurement(0, 3)),
+            (Pass::Reach, scan_measurement(150, 2)),
+        ]
+        .into_iter()
+        .collect();
+        assert_eq!(broken(&observed), []);
+        observed.runs.insert(Pass::Tenants, scan_measurement(0, 6));
+        assert_eq!(broken(&observed), [Assertion::TenantsFlat]);
     }
 
     #[test]

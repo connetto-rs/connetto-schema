@@ -27,6 +27,8 @@ pub struct Measurement {
     pub error: Option<(String, String)>,
     /// Tuples touched per relation, sequential reads plus index entries read.
     pub tuples: BTreeMap<String, u64>,
+    /// Tuples read by sequential scans per relation.
+    pub sequential_tuples: BTreeMap<String, u64>,
     /// Sequential scans per relation.
     pub sequential_scans: BTreeMap<String, u64>,
     /// Calls per function of `authz`, `authz_private` and `authz_write`.
@@ -102,7 +104,8 @@ SELECT format('%I.%I', namespace.nspname, class.relname),
   pg_stat_get_xact_numscans(class.oid),
   pg_stat_get_xact_tuples_returned(class.oid)
     + coalesce((SELECT sum(pg_stat_get_xact_tuples_returned(item.indexrelid))::bigint FROM pg_index item
-      WHERE item.indrelid = class.oid), 0)
+      WHERE item.indrelid = class.oid), 0),
+  pg_stat_get_xact_tuples_returned(class.oid)
 FROM pg_class class JOIN pg_namespace namespace ON namespace.oid = class.relnamespace
 WHERE class.relkind IN ('r', 'p', 'm')
   AND namespace.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast', 'reach', 'perf')";
@@ -112,7 +115,7 @@ SELECT function.oid::regprocedure::text, coalesce(pg_stat_get_xact_function_call
 FROM pg_proc function JOIN pg_namespace namespace ON namespace.oid = function.pronamespace
 WHERE namespace.nspname IN ('authz', 'authz_private', 'authz_write')";
 
-type Snapshot = (BTreeMap<String, (u64, u64)>, BTreeMap<String, u64>);
+type Snapshot = (BTreeMap<String, (u64, u64, u64)>, BTreeMap<String, u64>);
 
 impl Session {
     /// A session on `connection`.
@@ -332,7 +335,11 @@ fn snapshot(transaction: &mut postgres::Transaction<'_>) -> Result<Snapshot, Err
         .map(|row| {
             (
                 row.get::<_, String>(0),
-                (unsigned(row.get(1)), unsigned(row.get(2))),
+                (
+                    unsigned(row.get(1)),
+                    unsigned(row.get(2)),
+                    unsigned(row.get(3)),
+                ),
             )
         })
         .collect();
@@ -347,8 +354,9 @@ fn snapshot(transaction: &mut postgres::Transaction<'_>) -> Result<Snapshot, Err
 /// What the counters rose by between two snapshots.
 fn difference(before: &Snapshot, after: &Snapshot) -> Measurement {
     let mut measurement = Measurement::default();
-    for (relation, (scans, tuples)) in &after.0 {
-        let (scans_before, tuples_before) = before.0.get(relation).copied().unwrap_or_default();
+    for (relation, (scans, tuples, sequential)) in &after.0 {
+        let (scans_before, tuples_before, sequential_before) =
+            before.0.get(relation).copied().unwrap_or_default();
         if *tuples > tuples_before {
             measurement
                 .tuples
@@ -358,6 +366,11 @@ fn difference(before: &Snapshot, after: &Snapshot) -> Measurement {
             measurement
                 .sequential_scans
                 .insert(relation.clone(), scans - scans_before);
+        }
+        if *sequential > sequential_before {
+            measurement
+                .sequential_tuples
+                .insert(relation.clone(), sequential - sequential_before);
         }
     }
     for (function, calls) in &after.1 {

@@ -16,13 +16,13 @@ setup
 }
 
 session archiver
-setup { SET statement_timeout = '20s'; SET app.user_id = '00000000-0000-0000-0000-000000000002'; SET ROLE app; }
+setup { SET statement_timeout = '20s'; SET app.user_id = '00000000-0000-0000-0000-000000000002'; SET ROLE authenticated; }
 step archiver_begin { BEGIN ISOLATION LEVEL READ COMMITTED; }
 step archiver_archive { UPDATE resources SET archived_at = now() WHERE namespace_id = (SELECT owned_namespace_id FROM users WHERE id = '00000000-0000-0000-0000-000000000002') AND id = '00000000-0000-0000-0000-000000000003'; }
 step archiver_finish { COMMIT; }
 
 session writer
-setup { SET statement_timeout = '20s'; SET app.user_id = '00000000-0000-0000-0000-000000000002'; SET ROLE app; }
+setup { SET statement_timeout = '20s'; SET app.user_id = '00000000-0000-0000-0000-000000000002'; SET ROLE authenticated; }
 step writer_begin { BEGIN ISOLATION LEVEL READ COMMITTED; }
 step writer_folder {
   INSERT INTO resources (organization_namespace_id, organization_id, id, kind, parent_id, parent_kind, namespace_id, parent_namespace_id)

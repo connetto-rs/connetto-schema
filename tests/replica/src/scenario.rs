@@ -5,10 +5,9 @@
 //! - `--! server` opens PostgreSQL run as the superuser in one transaction,
 //!   for what only the server's own roles write. The session holds the
 //!   `tests/fixture.sql` helpers.
-//! - `--! client user=<uuid> expect=ok` opens SQLite statements one
+//! - `--! client kind=authenticated user=<uuid> expect=ok` opens SQLite statements one
 //!   principal's client runs in one transaction. Besides `user` a header may
-//!   name `installation_namespace`, `installation`, `links` and
-//!   `email`, the other [`crate::SETTINGS`]. `expect` is `ok` or the SQLSTATE both engines
+//!   name any of [`crate::SETTINGS`]. `expect` is `ok` or the SQLSTATE both engines
 //!   refuse with. `upload=<SQLSTATE>` in its place is a write the replica
 //!   accepts and the server refuses at upload, after which the client reverts
 //!   to the server's rows. `diverges=grants,memberships` names tables whose
@@ -31,8 +30,8 @@ use std::{
 use sqlparser::{dialect::SQLiteDialect, parser::Parser};
 
 use crate::{
-    HarnessError, Mismatch, Moment, Principal, Replica, SERVER_DERIVED_TABLES, Server, TRANSLATION,
-    TableShape, Verdict,
+    HarnessError, Mismatch, Moment, Principal, Replica, SERVER_DERIVED_TABLES, Server, TableShape,
+    Verdict,
 };
 
 /// One step of a scenario.
@@ -221,7 +220,6 @@ impl Scenario {
     /// included.
     pub fn run(&self) -> Result<Option<Failure>, HarnessError> {
         let mut server = Server::create(&format!("replica_{}", self.name))?;
-        let shapes = server.shapes().to_vec();
         let mut replicas: Vec<Replica> = Vec::new();
         for step in &self.steps {
             let failure = |mismatch| {
@@ -234,7 +232,7 @@ impl Scenario {
             let mismatch = match step {
                 Step::Server { sql, .. } => {
                     server.execute(sql)?;
-                    synchronize(&mut server, &mut replicas, &shapes)?
+                    synchronize(&mut server, &mut replicas)?
                 }
                 Step::Client {
                     principal,
@@ -250,13 +248,14 @@ impl Scenario {
                         index
                     } else {
                         let mut replica = Replica::new(principal)?;
+                        let shapes = server.shapes(principal);
                         if let Some(mismatch) = deliver(&mut server, &mut replica, &shapes)? {
                             return failure(mismatch);
                         }
                         replicas.push(replica);
                         replicas.len() - 1
                     };
-                    let (sqlite, postgres) = statements(&self.path, step.line(), sql)?;
+                    let (sqlite, postgres) = statements(&self.path, step.line(), sql, principal)?;
                     let server_verdict = server.write(principal, &postgres)?;
                     let expected = match (expect, &server_verdict) {
                         (Outcome::Accepted, Verdict::Accepted) => true,
@@ -288,6 +287,7 @@ impl Scenario {
                     }
                     match expect {
                         Outcome::Accepted => {
+                            let shapes = server.shapes(principal);
                             let compared = shapes.iter().filter(|shape| {
                                 !SERVER_DERIVED_TABLES.contains(&shape.logical.as_str())
                                     && !diverges.contains(&shape.logical)
@@ -297,13 +297,11 @@ impl Scenario {
                             {
                                 return failure(mismatch);
                             }
-                            synchronize(&mut server, &mut replicas, &shapes)?
+                            synchronize(&mut server, &mut replicas)?
                         }
                         // Delivering the server's rows reverts the write the
                         // server refused, as the client does on a rejection.
-                        Outcome::RefusedAtUpload(_) => {
-                            synchronize(&mut server, &mut replicas, &shapes)?
-                        }
+                        Outcome::RefusedAtUpload(_) => synchronize(&mut server, &mut replicas)?,
                         Outcome::Refused(_) => None,
                     }
                 }
@@ -328,6 +326,7 @@ fn parse_step(line: usize, header: &str, sql: String, postgres_major: u16) -> Re
         }
         Some("client") => {
             let mut expect = None;
+            let mut kind = None;
             let mut diverges = Vec::new();
             let mut settings = Vec::new();
             for word in words {
@@ -335,6 +334,12 @@ fn parse_step(line: usize, header: &str, sql: String, postgres_major: u16) -> Re
                     .split_once('=')
                     .ok_or_else(|| format!("`{word}` is no key=value"))?;
                 let outcome = match (key, value) {
+                    ("kind", value) => {
+                        if kind.replace(value).is_some() {
+                            return Err("a client step takes one `kind=`".into());
+                        }
+                        continue;
+                    }
                     ("expect", "ok") => Outcome::Accepted,
                     ("expect", sqlstate) => Outcome::Refused(
                         expected_sqlstate(sqlstate, postgres_major)
@@ -362,8 +367,8 @@ fn parse_step(line: usize, header: &str, sql: String, postgres_major: u16) -> Re
                     return Err("a client step takes one `expect=` or `upload=`".into());
                 }
             }
-            let principal =
-                Principal::new(settings).map_err(|key| format!("`{key}` names no setting"))?;
+            let kind = kind.ok_or_else(|| "a client step needs `kind=`".to_owned())?;
+            let principal = Principal::new(kind, settings).map_err(|error| error.to_string())?;
             let expect =
                 expect.ok_or_else(|| "a client step needs `expect=` or `upload=`".to_owned())?;
             Ok(Step::Client {
@@ -384,6 +389,7 @@ fn statements(
     path: &Path,
     line: usize,
     sql: &str,
+    principal: &Principal,
 ) -> Result<(Vec<String>, Vec<String>), HarnessError> {
     let parsed =
         Parser::parse_sql(&SQLiteDialect {}, sql).map_err(|error| HarnessError::Scenario {
@@ -391,12 +397,13 @@ fn statements(
             line,
             reason: format!("the client statements do not parse as SQLite: {error}"),
         })?;
+    let translation = principal.translation();
     let mut sqlite = Vec::new();
     let mut postgres = Vec::new();
     for statement in parsed {
-        let reversed = TRANSLATION
+        let reversed = translation
             .translator
-            .reverse_translate(&statement, &TRANSLATION.schema, &TRANSLATION.query_options)
+            .reverse_translate(&statement, &translation.schema, &translation.query_options)
             .map_err(|source| HarnessError::Translation {
                 context: format!("{}:{line}: reverse translating {statement}", path.display()),
                 source: Box::new(source),
@@ -430,10 +437,10 @@ fn deliver(
 fn synchronize(
     server: &mut Server,
     replicas: &mut [Replica],
-    shapes: &[TableShape],
 ) -> Result<Option<Mismatch>, HarnessError> {
     for replica in replicas.iter_mut() {
-        if let Some(mismatch) = deliver(server, replica, shapes)? {
+        let shapes = server.shapes(replica.principal());
+        if let Some(mismatch) = deliver(server, replica, &shapes)? {
             return Ok(Some(mismatch));
         }
         if let Some(mismatch) = compare(server, replica, shapes.iter(), Moment::AfterSync)? {
@@ -540,7 +547,7 @@ mod tests {
             ("expect", super::Outcome::Refused("23503".into())),
             ("upload", super::Outcome::RefusedAtUpload("23503".into())),
         ] {
-            let header = format!("client {key}=17:23503,18:23001");
+            let header = format!("client kind=authenticated {key}=17:23503,18:23001");
             let super::Step::Client { expect, .. } =
                 super::parse_step(40, &header, String::new(), 17).unwrap()
             else {
@@ -549,10 +556,73 @@ mod tests {
             assert_eq!(expect, expected);
         }
         let super::Step::Client { expect, .. } =
-            super::parse_step(40, "client expect=ok", String::new(), 17).unwrap()
+            super::parse_step(40, "client kind=anon expect=ok", String::new(), 17).unwrap()
         else {
             panic!("client step");
         };
         assert_eq!(expect, super::Outcome::Accepted);
+    }
+
+    #[test]
+    fn same_identity_has_distinct_caller_kinds() {
+        let principals: std::collections::BTreeSet<_> = connetto_schema_lint::ACTING_ROLES
+            .into_iter()
+            .map(|kind| {
+                let header = format!(
+                    "client kind={kind} user=10000000-0000-7000-8000-000000000001 expect=ok"
+                );
+                let super::Step::Client { principal, .. } =
+                    super::parse_step(1, &header, String::new(), 17).unwrap()
+                else {
+                    panic!("client step");
+                };
+                assert_eq!(principal.kind(), kind);
+                principal
+            })
+            .collect();
+        assert_eq!(principals.len(), 5);
+    }
+
+    #[test]
+    fn client_kind_is_required_and_unique() {
+        for header in [
+            "client expect=ok",
+            "client kind=app expect=ok",
+            "client kind=anon kind=authenticated expect=ok",
+        ] {
+            assert!(super::parse_step(1, header, String::new(), 17).is_err());
+        }
+    }
+
+    #[test]
+    fn app_binding_requires_both_settings() {
+        for setting in ["app", "app_namespace"] {
+            let header =
+                format!("client kind=bot {setting}=10000000-0000-7000-8000-000000000001 expect=ok");
+            assert!(super::parse_step(1, &header, String::new(), 17).is_err());
+        }
+    }
+
+    #[test]
+    fn app_binding_and_list_are_preserved() {
+        let header = "client kind=bot app_namespace=c0000000-0000-7000-8000-000000000001 app=80000000-0000-7000-8000-000000000001 bot_list=resources:read,resources:update expect=ok";
+        let super::Step::Client { principal, .. } =
+            super::parse_step(1, header, String::new(), 17).unwrap()
+        else {
+            panic!("client step");
+        };
+        assert_eq!(principal.kind(), "bot");
+        assert_eq!(
+            principal.value("app.app_namespace_id"),
+            "c0000000-0000-7000-8000-000000000001",
+        );
+        assert_eq!(
+            principal.value("app.app_id"),
+            "80000000-0000-7000-8000-000000000001",
+        );
+        assert_eq!(
+            principal.value("app.bot_list"),
+            "resources:read,resources:update"
+        );
     }
 }

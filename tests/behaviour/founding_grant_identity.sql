@@ -6,7 +6,7 @@ SELECT plan(5);
 
 SELECT pg_temp.provision('10000000-0000-7000-8000-000000000001', '10000000-0000-7000-8000-000000000002');
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000001');
-SET ROLE app;
+SET ROLE authenticated;
 INSERT INTO organizations (namespace_id, id, created_by_id) VALUES
   (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', '10000000-0000-7000-8000-000000000001');
 INSERT INTO resources (id, kind, organization_namespace_id, organization_id, namespace_id) VALUES

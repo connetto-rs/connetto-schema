@@ -1,0 +1,17 @@
+Parsed test spec with 3 sessions
+
+starting permutation: first_begin first_write second_begin second_write first_finish second_finish invariant
+step first_begin: BEGIN ISOLATION LEVEL READ COMMITTED;
+step first_write: INSERT INTO agent_consents (user_id, installation_namespace_id, installation_id, organization_namespace_id, organization_id, allowance_percent, expires_at) VALUES ('00000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000005', '00000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000001', 60, NULL); SET CONSTRAINTS ALL IMMEDIATE;
+step second_begin: BEGIN ISOLATION LEVEL READ COMMITTED;
+step second_write: INSERT INTO agent_consents (user_id, installation_namespace_id, installation_id, organization_namespace_id, organization_id, allowance_percent, expires_at) VALUES ('00000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000006', '00000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000001', 60, NULL); SET CONSTRAINTS ALL IMMEDIATE; <waiting ...>
+step first_finish: COMMIT;
+step second_write: <... completed>
+ERROR:  live consent shares exceed the agent allowance
+step second_finish: ROLLBACK;
+step invariant: SELECT sum(allowance_percent) AS reserved FROM agent_consents WHERE user_id = '00000000-0000-0000-0000-000000000002' AND (expires_at IS NULL OR expires_at > now());
+reserved
+--------
+      60
+(1 row)
+

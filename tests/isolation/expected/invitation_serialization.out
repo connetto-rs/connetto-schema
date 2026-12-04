@@ -1,0 +1,92 @@
+Parsed test spec with 5 sessions
+
+starting permutation: first_begin first_pending first_accept outsider_pending outsider_accept second_begin second_pending second_accept first_commit second_rollback invariant_one
+step first_begin: BEGIN;
+step first_pending: SELECT count(*) AS pending FROM authz.pending_invitations() WHERE id = '00000000-0000-0000-0000-000000000021';
+pending
+-------
+      1
+(1 row)
+
+step first_accept: INSERT INTO memberships (organization_namespace_id, organization_id, user_id, state, invitation_namespace_id, invitation_id) VALUES ('00000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000010', 'active', '00000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000021');
+step outsider_pending: SELECT count(*) AS pending FROM authz.pending_invitations() WHERE id = '00000000-0000-0000-0000-000000000021';
+pending
+-------
+      0
+(1 row)
+
+step outsider_accept: DO $$ BEGIN INSERT INTO memberships (organization_namespace_id, organization_id, user_id, state, invitation_namespace_id, invitation_id) VALUES ('00000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000012', 'active', '00000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000021'); EXCEPTION WHEN OTHERS THEN RAISE EXCEPTION 'outsider SQLSTATE %', SQLSTATE USING ERRCODE = SQLSTATE; END $$;
+ERROR:  outsider SQLSTATE 42501
+step second_begin: BEGIN;
+step second_pending: SELECT count(*) AS pending FROM authz.pending_invitations() WHERE id = '00000000-0000-0000-0000-000000000021';
+pending
+-------
+      1
+(1 row)
+
+step second_accept: DO $$ BEGIN INSERT INTO memberships (organization_namespace_id, organization_id, user_id, state, invitation_namespace_id, invitation_id) VALUES ('00000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000011', 'active', '00000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000021'); EXCEPTION WHEN OTHERS THEN RAISE EXCEPTION 'acceptance SQLSTATE %', SQLSTATE USING ERRCODE = SQLSTATE; END $$; <waiting ...>
+step first_commit: COMMIT;
+step second_accept: <... completed>
+ERROR:  acceptance SQLSTATE 23505
+step second_rollback: ROLLBACK;
+step invariant_one: SELECT count(*) AS accepted FROM memberships WHERE invitation_id = '00000000-0000-0000-0000-000000000021';
+accepted
+--------
+       1
+(1 row)
+
+
+starting permutation: admin_begin admin_delete first_begin first_accept_racing admin_reissue admin_commit first_commit invariant_zero
+step admin_begin: BEGIN;
+step admin_delete: DELETE FROM invitations WHERE id = '00000000-0000-0000-0000-000000000021';
+step first_begin: BEGIN;
+step first_accept_racing: DO $$ BEGIN INSERT INTO memberships (organization_namespace_id, organization_id, user_id, state, invitation_namespace_id, invitation_id) VALUES ('00000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000010', 'active', '00000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000021'); EXCEPTION WHEN OTHERS THEN RAISE EXCEPTION 'acceptance SQLSTATE %', SQLSTATE USING ERRCODE = SQLSTATE; END $$; <waiting ...>
+step admin_reissue: INSERT INTO invitations (namespace_id, id, organization_namespace_id, organization_id, email, expires_at, invited_by_id) VALUES ('00000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000021', '00000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000001', 'recipient@example.com', now() + interval '1 day', '00000000-0000-0000-0000-000000000002');
+step admin_commit: COMMIT;
+step first_accept_racing: <... completed>
+ERROR:  acceptance SQLSTATE 40001
+step first_commit: COMMIT;
+step invariant_zero: SELECT count(*) AS accepted FROM memberships WHERE invitation_id = '00000000-0000-0000-0000-000000000021';
+accepted
+--------
+       0
+(1 row)
+
+
+starting permutation: first_begin first_accept admin_begin admin_delete first_commit admin_reissue admin_rollback invariant_one
+step first_begin: BEGIN;
+step first_accept: INSERT INTO memberships (organization_namespace_id, organization_id, user_id, state, invitation_namespace_id, invitation_id) VALUES ('00000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000010', 'active', '00000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000021');
+step admin_begin: BEGIN;
+step admin_delete: DELETE FROM invitations WHERE id = '00000000-0000-0000-0000-000000000021'; <waiting ...>
+step first_commit: COMMIT;
+step admin_delete: <... completed>
+step admin_reissue: INSERT INTO invitations (namespace_id, id, organization_namespace_id, organization_id, email, expires_at, invited_by_id) VALUES ('00000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000021', '00000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000001', 'recipient@example.com', now() + interval '1 day', '00000000-0000-0000-0000-000000000002');
+ERROR:  invitation key still belongs to a membership
+step admin_rollback: ROLLBACK;
+step invariant_one: SELECT count(*) AS accepted FROM memberships WHERE invitation_id = '00000000-0000-0000-0000-000000000021';
+accepted
+--------
+       1
+(1 row)
+
+
+starting permutation: admin_repeatable admin_snapshot first_begin first_accept first_commit admin_delete admin_rollback invariant_one
+step admin_repeatable: BEGIN ISOLATION LEVEL REPEATABLE READ;
+step admin_snapshot: SELECT count(*) FROM invitations;
+count
+-----
+    1
+(1 row)
+
+step first_begin: BEGIN;
+step first_accept: INSERT INTO memberships (organization_namespace_id, organization_id, user_id, state, invitation_namespace_id, invitation_id) VALUES ('00000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000010', 'active', '00000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000021');
+step first_commit: COMMIT;
+step admin_delete: DELETE FROM invitations WHERE id = '00000000-0000-0000-0000-000000000021';
+ERROR:  could not serialize access due to concurrent update
+step admin_rollback: ROLLBACK;
+step invariant_one: SELECT count(*) AS accepted FROM memberships WHERE invitation_id = '00000000-0000-0000-0000-000000000021';
+accepted
+--------
+       1
+(1 row)
+

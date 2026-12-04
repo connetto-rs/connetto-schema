@@ -35,3 +35,8 @@ CREATE TABLE platform_audit_events (
 CREATE INDEX ON platform_audit_events (at);
 ALTER TABLE platform_audit_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE platform_audit_events FORCE ROW LEVEL SECURITY;
+
+REVOKE ALL ON TABLE audit_events, platform_audit_events
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar;
+REVOKE ALL ON SEQUENCE audit_events_id_seq, platform_audit_events_id_seq
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar;

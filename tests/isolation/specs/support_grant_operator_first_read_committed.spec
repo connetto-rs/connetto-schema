@@ -22,7 +22,7 @@ step first_finish { COMMIT; }
 session second
 setup { SET statement_timeout = '20s'; SET app.user_id = '00000000-0000-0000-0000-000000000002'; }
 step second_begin { BEGIN ISOLATION LEVEL READ COMMITTED; }
-step second_write { INSERT INTO user_grants (resource_id, organization_namespace_id, organization_id, user_id, role, resource_namespace_id) VALUES ('00000000-0000-0000-0000-000000000001', (SELECT authz.caller_namespace()), '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000006', 'reader', (SELECT owned_namespace_id FROM users WHERE id = '00000000-0000-0000-0000-000000000002')); }
+step second_write { INSERT INTO user_grants (resource_id, organization_namespace_id, organization_id, user_id, role, resource_namespace_id) VALUES ('00000000-0000-0000-0000-000000000001', (SELECT owned_namespace_id FROM users WHERE id = '00000000-0000-0000-0000-000000000002'), '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000006', 'reader', (SELECT owned_namespace_id FROM users WHERE id = '00000000-0000-0000-0000-000000000002')); }
 step second_finish { ROLLBACK; }
 
 session observer

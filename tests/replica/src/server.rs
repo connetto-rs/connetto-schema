@@ -1,19 +1,22 @@
 //! The PostgreSQL side, one database per scenario cloned from the template
 //! `tests/run.sh` builds.
 
-use std::{collections::BTreeSet, sync::LazyLock};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::{Arc, LazyLock},
+};
 
-use connetto_schema_lint::ACTING_ROLE;
+use connetto_schema_lint::{ACTING_ROLES, READER_ROLE, reader_bootstrap};
 use connetto_schema_source::root;
 use diesel::{
-    Connection, PgConnection, RunQueryDsl,
+    Connection, ExpressionMethods, PgConnection, QueryDsl, RunQueryDsl,
     connection::SimpleConnection,
     result::Error as DieselError,
     sql_types::{Bool, Text},
 };
 
 use crate::{
-    ColumnKind, HarnessError, Principal, TRANSLATION, TableShape, Verdict, ViewRows,
+    ColumnKind, HarnessError, Principal, TRANSLATIONS, TableShape, Verdict, ViewRows,
     error::Context,
     model::{Line, cells, quote},
 };
@@ -26,6 +29,16 @@ diesel::define_sql_function! {
 diesel::define_sql_function! {
     /// Reads a PostgreSQL session setting.
     fn current_setting(setting_name: Text) -> Text;
+}
+
+diesel::table! {
+    pg_catalog.pg_roles (rolname) {
+        rolname -> Text,
+    }
+}
+
+diesel::define_sql_function! {
+    fn has_column_privilege(role: Text, table: Text, column: Text, privilege: Text) -> Bool;
 }
 
 /// The database every scenario database is cloned from.
@@ -46,8 +59,8 @@ pub(crate) static POSTGRES_MAJOR: LazyLock<u16> = LazyLock::new(|| {
 /// helpers in its session.
 pub struct Server {
     connection: PgConnection,
-    shapes: Vec<TableShape>,
-    readable: BTreeSet<String>,
+    shapes: BTreeMap<&'static str, Arc<[TableShape]>>,
+    readable: BTreeMap<&'static str, BTreeMap<String, BTreeSet<String>>>,
 }
 
 /// Opens a connection to `url`.
@@ -58,6 +71,43 @@ fn connect(url: &str) -> Result<PgConnection, HarnessError> {
     })
 }
 
+/// Clones the scenario template and loads its fixture helpers.
+fn prepare_database(name: &str) -> Result<PgConnection, HarnessError> {
+    let base =
+        std::env::var("REPLICA_DATABASE_URL").map_err(|_| HarnessError::MissingDatabaseUrl)?;
+    let mut admin = connect(&format!("{base}/postgres"))?;
+    let reader_exists: bool = diesel::select(diesel::dsl::exists(
+        pg_roles::table.filter(pg_roles::rolname.eq(READER_ROLE)),
+    ))
+    .get_result(&mut admin)
+    .context(|| "reading the harness reader role".into())?;
+    if !reader_exists {
+        admin
+            .batch_execute(&reader_bootstrap())
+            .context(|| "creating the harness reader role".into())?;
+    }
+    admin
+        .batch_execute(&format!("DROP DATABASE IF EXISTS {}", quote(name)))
+        .context(|| format!("dropping {name}"))?;
+    admin
+        .batch_execute(&format!(
+            "CREATE DATABASE {} TEMPLATE {TEMPLATE}",
+            quote(name)
+        ))
+        .context(|| format!("creating {name}"))?;
+    let mut connection = connect(&format!("{base}/{name}"))?;
+    let fixture_path = root().join("tests/fixture.sql");
+    let fixture = std::fs::read_to_string(&fixture_path).map_err(|source| HarnessError::Io {
+        path: fixture_path.display().to_string(),
+        source,
+    })?;
+    connection
+        .batch_execute("SET search_path = public")
+        .and_then(|()| connection.batch_execute(&fixture))
+        .context(|| "loading tests/fixture.sql".into())?;
+    Ok(connection)
+}
+
 impl Server {
     /// A fresh database named `name`, cloned from the template.
     ///
@@ -66,34 +116,15 @@ impl Server {
     /// Returns an error when `REPLICA_DATABASE_URL` is unset or PostgreSQL
     /// refuses to create or read the database.
     pub fn create(name: &str) -> Result<Self, HarnessError> {
-        let base =
-            std::env::var("REPLICA_DATABASE_URL").map_err(|_| HarnessError::MissingDatabaseUrl)?;
-        let mut admin = connect(&format!("{base}/postgres"))?;
-        admin
-            .batch_execute(&format!("DROP DATABASE IF EXISTS {}", quote(name)))
-            .context(|| format!("dropping {name}"))?;
-        admin
-            .batch_execute(&format!(
-                "CREATE DATABASE {} TEMPLATE {TEMPLATE}",
-                quote(name)
-            ))
-            .context(|| format!("creating {name}"))?;
-        let mut connection = connect(&format!("{base}/{name}"))?;
-        let fixture_path = root().join("tests/fixture.sql");
-        let fixture =
-            std::fs::read_to_string(&fixture_path).map_err(|source| HarnessError::Io {
-                path: fixture_path.display().to_string(),
-                source,
-            })?;
-        connection
-            .batch_execute("SET search_path = public")
-            .and_then(|()| connection.batch_execute(&fixture))
-            .context(|| "loading tests/fixture.sql".into())?;
-        let mut shapes = Vec::new();
-        let mut readable = BTreeSet::new();
-        for entry in &TRANSLATION.manifest {
-            // The catalog rows of a table known only at run time.
-            let types: Line = diesel::sql_query(
+        let mut connection = prepare_database(name)?;
+        let mut shapes_by_kind = BTreeMap::new();
+        let mut readable_by_kind = BTreeMap::new();
+        for (kind, translation) in ACTING_ROLES.into_iter().zip(&TRANSLATIONS) {
+            let mut shapes = Vec::new();
+            let mut readable = BTreeMap::new();
+            for entry in &translation.manifest {
+                // The catalog rows of a table known only at run time.
+                let types: Line = diesel::sql_query(
                 "SELECT coalesce(json_agg(json_build_array(attname, format_type(atttypid, atttypmod), \
                  attgenerated <> '') ORDER BY attnum), '[]')::text AS line FROM pg_attribute \
                  WHERE attrelid = to_regclass($1) AND attnum > 0 AND NOT attisdropped",
@@ -101,58 +132,71 @@ impl Server {
             .bind::<Text, _>(&entry.logical)
             .get_result(&mut connection)
             .context(|| format!("reading the columns of {}", entry.logical))?;
-            let types: Vec<(String, String, bool)> =
-                serde_json::from_str(&types.line).map_err(|source| HarnessError::Rows {
-                    table: entry.logical.clone(),
-                    source,
-                })?;
-            let kind = |column: &str| match types
-                .iter()
-                .find(|(name, _, _)| name == column)
-                .map(|(_, kind, _)| kind.as_str())
-            {
-                Some("timestamp with time zone") => ColumnKind::Timestamp,
-                Some("bytea") => ColumnKind::Bytes,
-                Some("uuid") => ColumnKind::Uuid,
-                Some("jsonb") => ColumnKind::Jsonb,
-                _ => ColumnKind::Other,
-            };
-            shapes.push(TableShape {
-                logical: entry.logical.clone(),
-                physical: entry.physical.clone(),
-                columns: entry
-                    .columns
+                let types: Vec<(String, String, bool)> = serde_json::from_str(&types.line)
+                    .map_err(|source| HarnessError::Rows {
+                        table: entry.logical.clone(),
+                        source,
+                    })?;
+                let column_kind = |column: &str| match types
                     .iter()
-                    .map(|column| (column.name.clone(), kind(&column.name)))
-                    .collect(),
-                generated: types
-                    .iter()
-                    .filter(|(_, _, generated)| *generated)
-                    .map(|(name, _, _)| name.clone())
-                    .collect(),
-            });
-            let privilege: Line = diesel::sql_query(
-                "SELECT has_table_privilege($1, to_regclass($2), 'SELECT')::text AS line",
-            )
-            .bind::<Text, _>(ACTING_ROLE)
-            .bind::<Text, _>(&entry.logical)
-            .get_result(&mut connection)
-            .context(|| format!("reading whether {ACTING_ROLE} reads {}", entry.logical))?;
-            if privilege.line == "true" {
-                readable.insert(entry.logical.clone());
+                    .find(|(name, _, _)| name == column)
+                    .map(|(_, kind, _)| kind.as_str())
+                {
+                    Some("timestamp with time zone") => ColumnKind::Timestamp,
+                    Some("bytea") => ColumnKind::Bytes,
+                    Some("uuid") => ColumnKind::Uuid,
+                    Some("jsonb") => ColumnKind::Jsonb,
+                    _ => ColumnKind::Other,
+                };
+                shapes.push(TableShape {
+                    logical: entry.logical.clone(),
+                    physical: entry.physical.clone(),
+                    columns: entry
+                        .columns
+                        .iter()
+                        .map(|column| (column.name.clone(), column_kind(&column.name)))
+                        .collect(),
+                    generated: types
+                        .iter()
+                        .filter(|(_, _, generated)| *generated)
+                        .map(|(name, _, _)| name.clone())
+                        .collect(),
+                });
+                let mut readable_columns = BTreeSet::new();
+                for column in &entry.columns {
+                    let privilege: bool = diesel::select(has_column_privilege(
+                        kind,
+                        entry.logical.as_str(),
+                        column.name.as_str(),
+                        "SELECT",
+                    ))
+                    .get_result(&mut connection)
+                    .context(|| {
+                        format!(
+                            "reading whether {kind} reads {}.{}",
+                            entry.logical, column.name
+                        )
+                    })?;
+                    if privilege {
+                        readable_columns.insert(column.name.clone());
+                    }
+                }
+                readable.insert(entry.logical.clone(), readable_columns);
             }
+            shapes_by_kind.insert(kind, Arc::from(shapes));
+            readable_by_kind.insert(kind, readable);
         }
         Ok(Self {
             connection,
-            shapes,
-            readable,
+            shapes: shapes_by_kind,
+            readable: readable_by_kind,
         })
     }
 
-    /// Each table the replica holds.
+    /// The tables held by this principal's replica.
     #[must_use]
-    pub fn shapes(&self) -> &[TableShape] {
-        &self.shapes
+    pub fn shapes(&self, principal: &Principal) -> Arc<[TableShape]> {
+        Arc::clone(&self.shapes[principal.kind()])
     }
 
     /// Runs `sql` as the superuser in one transaction, as the server's own
@@ -175,11 +219,13 @@ impl Server {
             .context(|| format!("running the server step\n{sql}"))
     }
 
-    /// Opens a transaction running as [`ACTING_ROLE`] under the settings of
-    /// `principal`.
+    /// Opens a transaction under the principal's role and settings.
     fn act(&mut self, principal: &Principal) -> diesel::QueryResult<()> {
-        self.connection
-            .batch_execute(&format!("BEGIN; SET LOCAL ROLE {ACTING_ROLE}"))?;
+        self.connection.batch_execute(&format!(
+            "BEGIN; SET LOCAL SESSION AUTHORIZATION {}; SET LOCAL ROLE {}",
+            quote(READER_ROLE),
+            quote(principal.kind())
+        ))?;
         for (setting, value) in principal.settings() {
             diesel::select(set_config(setting, value, true)).execute(&mut self.connection)?;
         }
@@ -255,7 +301,7 @@ impl Server {
         columns: &[String],
     ) -> Result<ViewRows, HarnessError> {
         let mut rows = Vec::new();
-        if self.readable.contains(&shape.logical) {
+        if !self.readable[principal.kind()][&shape.logical].is_empty() {
             let selected: Vec<String> = columns
                 .iter()
                 .map(|column| {
@@ -293,8 +339,7 @@ impl Server {
 
     /// The rows of the table of `shape` that `principal` reads, as one JSON
     /// array of arrays in the order of the shape's columns, each value as the
-    /// replica stores it, or an empty array for a table [`ACTING_ROLE`]
-    /// cannot read.
+    /// replica stores it, or an empty array for an unreadable table.
     ///
     /// # Errors
     ///
@@ -304,12 +349,16 @@ impl Server {
         principal: &Principal,
         shape: &TableShape,
     ) -> Result<String, HarnessError> {
-        if !self.readable.contains(&shape.logical) {
+        let readable = &self.readable[principal.kind()][&shape.logical];
+        if readable.is_empty() {
             return Ok("[]".to_owned());
         }
         let selected: Vec<String> = shape
             .delivered()
             .map(|(column, kind)| {
+                if !readable.contains(column) {
+                    return "NULL".to_owned();
+                }
                 let column_name = quote(column);
                 match kind {
                     ColumnKind::Timestamp => format!(

@@ -47,8 +47,10 @@ tables!(
     Teams,
     TeamMembers,
     Apps,
+    AppListVersions,
     AppInstallations,
     InstallationPermissions,
+    AgentConsents,
     ShareLinks,
     Grants,
     UserGrants,
@@ -88,13 +90,19 @@ impl Table {
             Self::Apps => {
                 "COPY public.apps (namespace_id, id, organization_namespace_id, organization_id, name) FROM STDIN"
             }
+            Self::AppListVersions => {
+                "COPY public.app_list_versions (app_namespace_id, app_id, organization_namespace_id, organization_id, version) FROM STDIN"
+            }
             Self::AppInstallations => {
                 "COPY public.app_installations (namespace_id, id, app_namespace_id, app_id, organization_namespace_id, \
-                 organization_id, owned_namespace_id) FROM STDIN"
+                 organization_id, owned_namespace_id, accepted_version) FROM STDIN"
             }
             Self::InstallationPermissions => {
                 "COPY public.installation_permissions (installation_namespace_id, installation_id, \
                  organization_namespace_id, organization_id, kind, max_role) FROM STDIN"
+            }
+            Self::AgentConsents => {
+                "COPY public.agent_consents (user_id, installation_namespace_id, installation_id, organization_namespace_id, organization_id) FROM STDIN"
             }
             Self::ShareLinks => {
                 "COPY public.share_links (namespace_id, id, organization_namespace_id, organization_id, \

@@ -9,8 +9,8 @@ step writer_ownable:
  <waiting ...>
 step archiver_finish: COMMIT;
 step writer_ownable: <... completed>
-ERROR:  insert or update on table "resources" violates foreign key constraint "resources_parent_archive_fkey"
 step writer_finish: COMMIT;
+ERROR:  insert or update on table "resources" violates foreign key constraint "resources_parent_archive_fkey"
 step stale_copies: 
   SELECT
     (SELECT count(*) FROM resources child JOIN resources parent ON parent.namespace_id = child.parent_namespace_id AND parent.id = child.parent_id

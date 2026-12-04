@@ -4,7 +4,7 @@
 INSERT INTO users (id, owned_namespace_id) VALUES ('10000000-0000-7000-8000-000000000001', 'c0000000-0000-7000-8000-000000000001'), ('10000000-0000-7000-8000-000000000002', 'c0000000-0000-7000-8000-000000000002');
 
 -- The server stamps the founding time on the organization.
---! client user=10000000-0000-7000-8000-000000000001 expect=ok diverges=organizations
+--! client kind=authenticated user=10000000-0000-7000-8000-000000000001 expect=ok diverges=organizations
 INSERT INTO organizations (namespace_id, id, created_by_id) VALUES (X'C0000000000070008000000000000001', X'20000000000070008000000000000001', X'10000000000070008000000000000001');
 INSERT INTO resources (id, kind, organization_namespace_id, organization_id, namespace_id) VALUES (X'20000000000070008000000000000001', 'organization', X'C0000000000070008000000000000001', X'20000000000070008000000000000001', X'C0000000000070008000000000000001');
 INSERT INTO memberships (organization_namespace_id, organization_id, user_id, state) VALUES (X'C0000000000070008000000000000001', X'20000000000070008000000000000001', X'10000000000070008000000000000001', 'active');
@@ -16,16 +16,16 @@ INSERT INTO resources (id, kind, organization_namespace_id, organization_id, par
 INSERT INTO invitations (id, organization_namespace_id, organization_id, email, expires_at, invited_by_id, namespace_id) VALUES (X'71000000000070008000000000000002', X'C0000000000070008000000000000001', X'20000000000070008000000000000002', 'member2@example.com', '2126-01-01 00:00:00.000000+00:00', X'10000000000070008000000000000001', X'C0000000000070008000000000000001');
 
 -- The server accepts the invitation and delivers co-member rows.
---! client user=10000000-0000-7000-8000-000000000002 email=member2@example.com expect=ok diverges=invitations,memberships,users
+--! client kind=authenticated user=10000000-0000-7000-8000-000000000002 email=member2@example.com expect=ok diverges=invitations,memberships,users
 INSERT INTO memberships (organization_namespace_id, organization_id, user_id, state, invitation_id, invitation_namespace_id) VALUES (X'C0000000000070008000000000000001', X'20000000000070008000000000000002', X'10000000000070008000000000000002', 'active', X'71000000000070008000000000000002', X'C0000000000070008000000000000001');
 
---! client user=10000000-0000-7000-8000-000000000001 expect=ok
+--! client kind=authenticated user=10000000-0000-7000-8000-000000000001 expect=ok
 INSERT INTO teams (namespace_id, id, organization_namespace_id, organization_id) VALUES (X'C0000000000070008000000000000001', X'30000000000070008000000000000004', X'C0000000000070008000000000000001', X'20000000000070008000000000000002'), (X'C0000000000070008000000000000001', X'30000000000070008000000000000005', X'C0000000000070008000000000000001', X'20000000000070008000000000000001');
 INSERT INTO team_members (team_namespace_id, team_id, organization_namespace_id, organization_id, user_id, team_role) VALUES (X'C0000000000070008000000000000001', X'30000000000070008000000000000004', X'C0000000000070008000000000000001', X'20000000000070008000000000000002', X'10000000000070008000000000000001', 'admin');
 INSERT INTO user_grants (resource_id, organization_namespace_id, organization_id, role, user_id, resource_namespace_id) VALUES (X'20000000000070008000000000000002', X'C0000000000070008000000000000001', X'20000000000070008000000000000002', 'admin', X'10000000000070008000000000000002', X'C0000000000070008000000000000001');
 
 -- organization grant reaches nested ownable.
---! client user=10000000-0000-7000-8000-000000000002 expect=ok
+--! client kind=authenticated user=10000000-0000-7000-8000-000000000002 expect=ok
 
 INSERT INTO resources (id, kind, organization_namespace_id, organization_id, parent_id, parent_kind, namespace_id, parent_namespace_id) SELECT X'50000000000070008000000000000099', 'project', ancestor.organization_namespace_id, ancestor.organization_id, X'40000000000070008000000000000003', ancestor.kind, X'C0000000000070008000000000000002', X'C0000000000070008000000000000001' FROM resources ancestor WHERE ancestor.namespace_id = X'C0000000000070008000000000000001' AND ancestor.id = X'40000000000070008000000000000003';
 

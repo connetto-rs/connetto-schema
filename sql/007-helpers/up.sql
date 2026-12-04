@@ -1,3 +1,18 @@
+CREATE SCHEMA authz_private;
+REVOKE ALL ON SCHEMA authz_private FROM PUBLIC;
+GRANT USAGE ON SCHEMA authz_private TO authz_owner;
+
+CREATE FUNCTION authz_private.list_allows(caller_kind TEXT, table_name TEXT, verb authz.list_verb) RETURNS BOOLEAN
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT caller_kind NOT IN ('bot', 'bot_installation', 'delegated')
+    OR coalesce(
+      (current_setting('app.bot_list', true) ~ '^[a-z_][a-z0-9_]*:(read|insert|update|delete)(,[a-z_][a-z0-9_]*:(read|insert|update|delete))*$')
+      AND (table_name || ':' || verb::TEXT) = ANY(string_to_array(current_setting('app.bot_list', true), ',')),
+      FALSE)
+$$;
+ALTER FUNCTION authz_private.list_allows(TEXT, TEXT, authz.list_verb) OWNER TO authz_owner;
+REVOKE EXECUTE ON FUNCTION authz_private.list_allows(TEXT, TEXT, authz.list_verb) FROM PUBLIC;
+
 ALTER DEFAULT PRIVILEGES REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
 ALTER DEFAULT PRIVILEGES FOR ROLE authz_owner REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
 
@@ -5,10 +20,23 @@ GRANT SELECT ON grantees, users, platform_operators, organizations, memberships,
   share_links, resources, grants, user_grants, user_blocks, installation_blocks, app_installations, installation_permissions TO authz_owner;
 GRANT SELECT ON namespaces TO authz_owner;
 
+CREATE FUNCTION authz.caller_kind() RETURNS TEXT
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT current_setting('role')
+$$;
+ALTER FUNCTION authz.caller_kind() OWNER TO authz_owner;
+
 CREATE FUNCTION authz.caller_id() RETURNS UUID
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT NULLIF(current_setting('app.user_id', true), '')::uuid
 $$;
+
+CREATE FUNCTION authz_private.user_id(caller_kind TEXT) RETURNS UUID
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT CASE WHEN caller_kind IN ('authenticated', 'delegated')
+    THEN authz.caller_id() END
+$$;
+ALTER FUNCTION authz_private.user_id(TEXT) OWNER TO authz_owner;
 
 -- A request names its installation by both settings or by neither.
 CREATE FUNCTION authz.acting_installation(OUT namespace_id UUID, OUT id UUID) RETURNS RECORD
@@ -32,6 +60,18 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT CASE WHEN id IS NOT NULL THEN namespace_id END FROM authz.acting_installation()
 $$;
 
+CREATE FUNCTION authz.acting_app_namespace_id() RETURNS UUID
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT NULLIF(current_setting('app.app_namespace_id', true), '')::UUID
+$$;
+ALTER FUNCTION authz.acting_app_namespace_id() OWNER TO authz_owner;
+
+CREATE FUNCTION authz.acting_app_id() RETURNS UUID
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT NULLIF(current_setting('app.app_id', true), '')::UUID
+$$;
+ALTER FUNCTION authz.acting_app_id() OWNER TO authz_owner;
+
 -- A JSON array of objects, each naming one link by `namespace_id` and `id` together. An object missing either names no
 -- link, since a pair holding NULL matches no row.
 CREATE FUNCTION authz.link_ids() RETURNS TABLE (namespace_id UUID, id UUID)
@@ -50,10 +90,10 @@ LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS
   SELECT 20
 $$;
 
-CREATE FUNCTION authz.blocking_organizations() RETURNS TABLE (namespace_id UUID, id UUID)
+CREATE FUNCTION authz_private.blocking_organizations(caller_kind TEXT) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT block.organization_namespace_id, block.organization_id FROM public.user_blocks block
-  WHERE block.user_id = (SELECT authz.caller_id())
+  WHERE block.user_id = (SELECT authz_private.user_id(caller_kind))
     AND (block.expires_at IS NULL OR block.expires_at > now())
   UNION
   SELECT block.organization_namespace_id, block.organization_id FROM public.installation_blocks block
@@ -64,20 +104,20 @@ $$;
 
 -- The present user's namespace, or the installation's when it acts alone and its organization does not block it, so a
 -- user owning none creates nowhere.
-CREATE FUNCTION authz.caller_namespace() RETURNS SETOF UUID
+CREATE FUNCTION authz_private.caller_namespace(caller_kind TEXT) RETURNS SETOF UUID
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT person.owned_namespace_id FROM public.users person
-  WHERE person.id = (SELECT authz.caller_id())
+  WHERE person.id = (SELECT authz_private.user_id(caller_kind))
   UNION ALL
   SELECT installation.owned_namespace_id FROM public.app_installations installation
   WHERE installation.namespace_id = (SELECT authz.acting_installation_namespace_id())
     AND installation.id = (SELECT authz.acting_installation_id())
-    AND (SELECT authz.caller_id()) IS NULL
+    AND caller_kind = 'bot_installation'
     AND NOT ((installation.organization_namespace_id, installation.organization_id)
-      IN (SELECT * FROM authz.blocking_organizations()))
+      IN (SELECT * FROM authz_private.blocking_organizations(caller_kind)))
 $$;
 
-CREATE FUNCTION authz.capped_kinds(min_role authz.role)
+CREATE FUNCTION authz_private.capped_kinds(caller_kind TEXT, min_role authz.role)
 RETURNS TABLE (organization_namespace_id UUID, organization_id UUID, kind authz.resource_kind)
 LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT permission.organization_namespace_id, permission.organization_id, permission.kind
@@ -86,47 +126,49 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_tem
     AND permission.installation_id = (SELECT authz.acting_installation_id())
     AND permission.max_role >= min_role
     AND NOT ((permission.organization_namespace_id, permission.organization_id)
-      IN (SELECT * FROM authz.blocking_organizations()))
+      IN (SELECT * FROM authz_private.blocking_organizations(caller_kind)))
 $$;
 
-CREATE FUNCTION authz.member_organizations() RETURNS TABLE (namespace_id UUID, id UUID)
+CREATE FUNCTION authz_private.member_organizations(caller_kind TEXT) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
   SELECT membership.organization_namespace_id, membership.organization_id FROM public.memberships membership
-  WHERE membership.user_id = (SELECT authz.caller_id()) AND membership.state = 'active'::authz.membership_state
+  WHERE membership.user_id = (SELECT authz_private.user_id(caller_kind)) AND membership.state = 'active'::authz.membership_state
     AND ((SELECT authz.acting_installation_id()) IS NULL
       OR (membership.organization_namespace_id, membership.organization_id, 'organization'::authz.resource_kind)
-        IN (SELECT * FROM authz.capped_kinds('reader')))
+        IN (SELECT * FROM authz_private.capped_kinds(caller_kind, 'reader')))
     AND NOT ((membership.organization_namespace_id, membership.organization_id)
-      IN (SELECT * FROM authz.blocking_organizations()))
+      IN (SELECT * FROM authz_private.blocking_organizations(caller_kind)))
 $$;
 
-CREATE FUNCTION authz.caller_grantees() RETURNS TABLE (namespace_id UUID, id UUID)
+CREATE FUNCTION authz_private.caller_grantees(caller_kind TEXT) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
   WITH RECURSIVE reached (namespace_id, id) AS (
     SELECT grantee.namespace_id, grantee.id FROM public.grantees grantee
     WHERE grantee.namespace_id = (SELECT authz.acting_installation_namespace_id())
       AND grantee.id = (SELECT authz.acting_installation_id()) AND grantee.kind = 'installation'::authz.grantee_kind
-      AND (SELECT authz.caller_id()) IS NULL
+      AND caller_kind = 'bot_installation'
     UNION
-    SELECT grantee.namespace_id, grantee.id FROM public.grantees grantee WHERE grantee.kind = 'everyone'::authz.grantee_kind
+    SELECT grantee.namespace_id, grantee.id FROM public.grantees grantee
+    WHERE grantee.kind = 'everyone'::authz.grantee_kind AND caller_kind IN ('anon', 'authenticated', 'delegated')
     UNION
     SELECT grantee.namespace_id, grantee.id FROM public.grantees grantee
     WHERE grantee.kind = 'signed_in'::authz.grantee_kind
-      AND ((SELECT authz.caller_id()) IS NOT NULL OR (SELECT authz.acting_installation_id()) IS NOT NULL)
+      AND caller_kind IN ('authenticated', 'delegated') AND (SELECT authz_private.user_id(caller_kind)) IS NOT NULL
     UNION
-    SELECT organization.namespace_id, organization.id FROM authz.member_organizations() organization
+    SELECT organization.namespace_id, organization.id FROM authz_private.member_organizations(caller_kind) organization
     UNION
     SELECT member.team_namespace_id, member.team_id FROM public.team_members member
-    WHERE member.user_id = (SELECT authz.caller_id())
-      AND (member.organization_namespace_id, member.organization_id) IN (SELECT * FROM authz.member_organizations())
+    WHERE member.user_id = (SELECT authz_private.user_id(caller_kind))
+      AND (member.organization_namespace_id, member.organization_id) IN (SELECT * FROM authz_private.member_organizations(caller_kind))
     UNION
     SELECT link.namespace_id, link.id FROM public.share_links link
     WHERE (link.namespace_id, link.id) IN (SELECT * FROM authz.link_ids())
+      AND caller_kind IN ('anon', 'authenticated')
       AND link.revoked_at IS NULL AND (link.expires_at IS NULL OR link.expires_at > now())
       AND ((SELECT authz.acting_installation_id()) IS NULL
         OR (link.organization_namespace_id, link.organization_id, 'organization'::authz.resource_kind)
-          IN (SELECT * FROM authz.capped_kinds('reader')))
-      AND NOT ((link.organization_namespace_id, link.organization_id) IN (SELECT * FROM authz.blocking_organizations()))
+          IN (SELECT * FROM authz_private.capped_kinds(caller_kind, 'reader')))
+      AND NOT ((link.organization_namespace_id, link.organization_id) IN (SELECT * FROM authz_private.blocking_organizations(caller_kind)))
     UNION
     SELECT team.parent_namespace_id, team.parent_id FROM public.teams team
     JOIN reached ON team.namespace_id = reached.namespace_id AND team.id = reached.id
@@ -136,26 +178,28 @@ LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_te
 $$;
 
 -- With audiences false, grants to everyone, signed_in and links are left out.
-CREATE FUNCTION authz.granted_resources(min_role authz.role, audiences BOOLEAN) RETURNS TABLE (namespace_id UUID, id UUID)
+CREATE FUNCTION authz_private.granted_resources(caller_kind TEXT, min_role authz.role, audiences BOOLEAN) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
   SELECT permission.resource_namespace_id, permission.resource_id FROM public.grants permission
-  WHERE (permission.grantee_namespace_id, permission.grantee_id) IN (SELECT * FROM authz.caller_grantees())
+  WHERE (SELECT authz_private.list_allows(caller_kind, 'resources', 'read'::authz.list_verb))
+    AND (permission.grantee_namespace_id, permission.grantee_id) IN (SELECT * FROM authz_private.caller_grantees(caller_kind))
     AND (audiences OR permission.grantee_kind NOT IN ('everyone'::authz.grantee_kind, 'signed_in'::authz.grantee_kind, 'link'::authz.grantee_kind))
     AND permission.role >= min_role AND (permission.expires_at IS NULL OR permission.expires_at > now())
     AND NOT ((permission.organization_namespace_id, permission.organization_id)
-      IN (SELECT * FROM authz.blocking_organizations()))
+      IN (SELECT * FROM authz_private.blocking_organizations(caller_kind)))
     AND ((SELECT authz.acting_installation_id()) IS NULL
       OR (permission.organization_namespace_id, permission.organization_id, 'organization'::authz.resource_kind)
-        IN (SELECT * FROM authz.capped_kinds('reader')))
+        IN (SELECT * FROM authz_private.capped_kinds(caller_kind, 'reader')))
   UNION
   SELECT permission.resource_namespace_id, permission.resource_id FROM public.user_grants permission
-  WHERE permission.user_id = (SELECT authz.caller_id())
+  WHERE (SELECT authz_private.list_allows(caller_kind, 'resources', 'read'::authz.list_verb))
+    AND permission.user_id = (SELECT authz_private.user_id(caller_kind))
     AND permission.role >= min_role AND (permission.expires_at IS NULL OR permission.expires_at > now())
     AND NOT ((permission.organization_namespace_id, permission.organization_id)
-      IN (SELECT * FROM authz.blocking_organizations()))
+      IN (SELECT * FROM authz_private.blocking_organizations(caller_kind)))
     AND ((SELECT authz.acting_installation_id()) IS NULL
       OR (permission.organization_namespace_id, permission.organization_id, 'organization'::authz.resource_kind)
-        IN (SELECT * FROM authz.capped_kinds('reader')))
+        IN (SELECT * FROM authz_private.capped_kinds(caller_kind, 'reader')))
     AND NOT EXISTS (
       SELECT 1 FROM public.memberships membership
       WHERE membership.organization_namespace_id = permission.organization_namespace_id
@@ -165,11 +209,11 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog
     )
 $$;
 
-CREATE FUNCTION authz.residual_read_containers(min_role authz.role, audiences BOOLEAN) RETURNS TABLE (namespace_id UUID, id UUID)
+CREATE FUNCTION authz_private.residual_read_containers(caller_kind TEXT, min_role authz.role, audiences BOOLEAN) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
   WITH RECURSIVE containers (namespace_id, id) AS (
     SELECT resource.namespace_id, resource.id FROM public.resources resource
-    WHERE (resource.namespace_id, resource.id) IN (SELECT * FROM authz.granted_resources(min_role, audiences))
+    WHERE (resource.namespace_id, resource.id) IN (SELECT * FROM authz_private.granted_resources(caller_kind, min_role, audiences))
       AND resource.kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind, 'ownable'::authz.resource_kind)
     UNION
     SELECT child.namespace_id, child.id FROM containers JOIN public.resources child
@@ -179,10 +223,10 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog
   SELECT containers.namespace_id, containers.id FROM containers
 $$;
 
-CREATE FUNCTION authz.residual_read_reached(min_role authz.role, audiences BOOLEAN) RETURNS TABLE (namespace_id UUID, id UUID)
+CREATE FUNCTION authz_private.residual_read_reached(caller_kind TEXT, min_role authz.role, audiences BOOLEAN) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
   WITH containers AS MATERIALIZED (
-    SELECT * FROM authz.residual_read_containers(min_role, audiences)
+    SELECT * FROM authz_private.residual_read_containers(caller_kind, min_role, audiences)
   )
   SELECT reached.namespace_id, reached.id FROM containers reached
   UNION
@@ -190,30 +234,30 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog
   WHERE (child.parent_namespace_id, child.parent_id) IN (SELECT * FROM containers)
 $$;
 
-CREATE FUNCTION authz.residual_read_resources(min_role authz.role, audiences BOOLEAN) RETURNS TABLE (namespace_id UUID, id UUID)
+CREATE FUNCTION authz_private.residual_read_resources(caller_kind TEXT, min_role authz.role, audiences BOOLEAN) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
   SELECT resource.namespace_id, resource.id FROM public.resources resource
-  WHERE (resource.namespace_id, resource.id) IN (SELECT * FROM authz.residual_read_reached(min_role, audiences))
+  WHERE (resource.namespace_id, resource.id) IN (SELECT * FROM authz_private.residual_read_reached(caller_kind, min_role, audiences))
     AND ((SELECT authz.acting_installation_id()) IS NULL
       OR (resource.organization_namespace_id, resource.organization_id, resource.kind)
-        IN (SELECT * FROM authz.capped_kinds(min_role)))
+        IN (SELECT * FROM authz_private.capped_kinds(caller_kind, min_role)))
 $$;
 
-CREATE FUNCTION authz.organization_resources_with(resource_kind authz.resource_kind, min_role authz.role)
+CREATE FUNCTION authz_private.organization_resources_with(caller_kind TEXT, resource_kind authz.resource_kind, min_role authz.role)
 RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
   SELECT resource.organization_namespace_id, resource.organization_id FROM public.resources resource
   WHERE resource.kind = 'organization'::authz.resource_kind
-    AND (resource.namespace_id, resource.id) IN (SELECT * FROM authz.granted_resources(min_role, true))
+    AND (resource.namespace_id, resource.id) IN (SELECT * FROM authz_private.granted_resources(caller_kind, min_role, true))
     AND ((SELECT authz.acting_installation_id()) IS NULL
       OR (resource.organization_namespace_id, resource.organization_id, resource_kind)
-        IN (SELECT * FROM authz.capped_kinds(min_role)))
+        IN (SELECT * FROM authz_private.capped_kinds(caller_kind, min_role)))
 $$;
 
-CREATE FUNCTION authz.resources_with(min_role authz.role) RETURNS TABLE (namespace_id UUID, id UUID)
+CREATE FUNCTION authz_private.resources_with(caller_kind TEXT, min_role authz.role) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
   WITH granted AS MATERIALIZED (
-    SELECT * FROM authz.granted_resources(min_role, true)
+    SELECT * FROM authz_private.granted_resources(caller_kind, min_role, true)
   ), organizations AS MATERIALIZED (
     SELECT resource.organization_namespace_id AS namespace_id, resource.organization_id AS id
     FROM public.resources resource
@@ -225,108 +269,110 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog
     ON resource.organization_namespace_id = organizations.namespace_id AND resource.organization_id = organizations.id
   WHERE ((SELECT authz.acting_installation_id()) IS NULL
       OR (resource.organization_namespace_id, resource.organization_id, resource.kind)
-        IN (SELECT * FROM authz.capped_kinds(min_role)))
+        IN (SELECT * FROM authz_private.capped_kinds(caller_kind, min_role)))
   UNION
-  SELECT residual.namespace_id, residual.id FROM authz.residual_read_resources(min_role, true) residual
+  SELECT residual.namespace_id, residual.id FROM authz_private.residual_read_resources(caller_kind, min_role, true) residual
 $$;
 
 -- Writers share only through a grant naming them, so an audience or a link never mints a grant that outlives it.
-CREATE FUNCTION authz.writer_sharable_resources() RETURNS TABLE (namespace_id UUID, id UUID)
+CREATE FUNCTION authz_private.writer_sharable_resources(caller_kind TEXT) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
   WITH organizations AS (
     SELECT resource.organization_namespace_id AS namespace_id, resource.organization_id AS id
     FROM public.resources resource
     WHERE resource.kind = 'organization'::authz.resource_kind
-      AND (resource.namespace_id, resource.id) IN (SELECT * FROM authz.granted_resources('writer'::authz.role, false))
+      AND (resource.namespace_id, resource.id) IN (SELECT * FROM authz_private.granted_resources(caller_kind, 'writer'::authz.role, false))
   )
   SELECT resource.namespace_id, resource.id FROM public.resources resource
   WHERE resource.writers_can_share
     AND (resource.organization_namespace_id, resource.organization_id) IN (SELECT * FROM organizations)
     AND ((SELECT authz.acting_installation_id()) IS NULL
       OR (resource.organization_namespace_id, resource.organization_id, resource.kind)
-        IN (SELECT * FROM authz.capped_kinds('writer')))
+        IN (SELECT * FROM authz_private.capped_kinds(caller_kind, 'writer')))
   UNION
   SELECT resource.namespace_id, resource.id FROM public.resources resource
   WHERE resource.writers_can_share
-    AND (resource.namespace_id, resource.id) IN (SELECT * FROM authz.residual_read_resources('writer'::authz.role, false))
+    AND (resource.namespace_id, resource.id) IN (SELECT * FROM authz_private.residual_read_resources(caller_kind, 'writer'::authz.role, false))
 $$;
 
-CREATE FUNCTION authz.sharable_grants() RETURNS TABLE (resource_namespace_id UUID, resource_id UUID, role authz.role)
+CREATE FUNCTION authz_private.sharable_grants(caller_kind TEXT) RETURNS TABLE (resource_namespace_id UUID, resource_id UUID, role authz.role)
 LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
   SELECT resource.namespace_id, resource.id, allowed.role
-  FROM authz.resources_with('admin') resource
+  FROM authz_private.resources_with(caller_kind, 'admin') resource
   CROSS JOIN unnest(enum_range(NULL::authz.role)) allowed(role)
   UNION
-  SELECT resource.namespace_id, resource.id, allowed.role FROM authz.writer_sharable_resources() resource
+  SELECT resource.namespace_id, resource.id, allowed.role FROM authz_private.writer_sharable_resources(caller_kind) resource
   CROSS JOIN (VALUES ('reader'::authz.role), ('writer'::authz.role)) allowed(role)
 $$;
 
-CREATE FUNCTION authz.sharable_resources() RETURNS TABLE (namespace_id UUID, id UUID)
+CREATE FUNCTION authz_private.sharable_resources(caller_kind TEXT) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
-  SELECT resource.namespace_id, resource.id FROM authz.resources_with('admin') resource
+  SELECT resource.namespace_id, resource.id FROM authz_private.resources_with(caller_kind, 'admin') resource
   UNION
-  SELECT resource.namespace_id, resource.id FROM authz.writer_sharable_resources() resource
+  SELECT resource.namespace_id, resource.id FROM authz_private.writer_sharable_resources(caller_kind) resource
 $$;
 
-CREATE FUNCTION authz.co_member_users() RETURNS SETOF UUID
+CREATE FUNCTION authz_private.co_member_users(caller_kind TEXT) RETURNS SETOF UUID
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT membership.user_id FROM public.memberships membership
-  WHERE (membership.organization_namespace_id, membership.organization_id) IN (SELECT * FROM authz.member_organizations())
+  WHERE (SELECT authz_private.list_allows(caller_kind, 'resources', 'read'::authz.list_verb))
+    AND (membership.organization_namespace_id, membership.organization_id) IN (SELECT * FROM authz_private.member_organizations(caller_kind))
     AND membership.state = 'active'::authz.membership_state
     AND NOT ((membership.organization_namespace_id, membership.organization_id)
-      IN (SELECT * FROM authz.blocking_organizations()))
+      IN (SELECT * FROM authz_private.blocking_organizations(caller_kind)))
 $$;
 
-CREATE FUNCTION authz.administered_teams() RETURNS TABLE (namespace_id UUID, id UUID)
+CREATE FUNCTION authz_private.administered_teams(caller_kind TEXT) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT member.team_namespace_id, member.team_id FROM public.team_members member
   JOIN public.memberships membership
     ON membership.organization_namespace_id = member.organization_namespace_id
       AND membership.organization_id = member.organization_id
       AND membership.user_id = member.user_id
-  WHERE member.user_id = (SELECT authz.caller_id())
+  WHERE (SELECT authz_private.list_allows(caller_kind, 'resources', 'read'::authz.list_verb))
+    AND member.user_id = (SELECT authz_private.user_id(caller_kind))
     AND member.team_role = 'admin'::authz.team_role AND membership.state = 'active'::authz.membership_state
     AND ((SELECT authz.acting_installation_id()) IS NULL
       OR (membership.organization_namespace_id, membership.organization_id, 'organization'::authz.resource_kind)
-        IN (SELECT * FROM authz.capped_kinds('admin')))
+        IN (SELECT * FROM authz_private.capped_kinds(caller_kind, 'admin')))
     AND NOT ((member.organization_namespace_id, member.organization_id)
-      IN (SELECT * FROM authz.blocking_organizations()))
+      IN (SELECT * FROM authz_private.blocking_organizations(caller_kind)))
 $$;
 
-CREATE FUNCTION authz.team_admin_organizations() RETURNS TABLE (namespace_id UUID, id UUID)
+CREATE FUNCTION authz_private.team_admin_organizations(caller_kind TEXT) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT team.organization_namespace_id, team.organization_id FROM public.teams team
-  WHERE (team.namespace_id, team.id) IN (SELECT * FROM authz.administered_teams())
+  WHERE (team.namespace_id, team.id) IN (SELECT * FROM authz_private.administered_teams(caller_kind))
 $$;
 
-CREATE FUNCTION authz.organizations_reaching(min_role authz.role) RETURNS TABLE (namespace_id UUID, id UUID)
+CREATE FUNCTION authz_private.organizations_reaching(caller_kind TEXT, min_role authz.role) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
   SELECT resource.organization_namespace_id, resource.organization_id FROM public.resources resource
-  WHERE (resource.namespace_id, resource.id) IN (SELECT * FROM authz.resources_with(min_role))
+  WHERE (resource.namespace_id, resource.id) IN (SELECT * FROM authz_private.resources_with(caller_kind, min_role))
 $$;
 
-CREATE FUNCTION authz.organizations_with(min_role authz.role) RETURNS TABLE (namespace_id UUID, id UUID)
+CREATE FUNCTION authz_private.organizations_with(caller_kind TEXT, min_role authz.role) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
   SELECT resource.organization_namespace_id, resource.organization_id FROM public.resources resource
-  WHERE resource.kind = 'organization'::authz.resource_kind AND (resource.namespace_id, resource.id) IN (SELECT * FROM authz.granted_resources(min_role, true))
+  WHERE resource.kind = 'organization'::authz.resource_kind AND (resource.namespace_id, resource.id) IN (SELECT * FROM authz_private.granted_resources(caller_kind, min_role, true))
     AND ((SELECT authz.acting_installation_id()) IS NULL
       OR (resource.organization_namespace_id, resource.organization_id, resource.kind)
-        IN (SELECT * FROM authz.capped_kinds(min_role)))
+        IN (SELECT * FROM authz_private.capped_kinds(caller_kind, min_role)))
 $$;
 
-CREATE FUNCTION authz.founded_organizations() RETURNS TABLE (namespace_id UUID, id UUID)
+CREATE FUNCTION authz_private.founded_organizations(caller_kind TEXT) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   WITH caller AS MATERIALIZED (
-    SELECT authz.caller_id() AS id
+    SELECT authz_private.user_id(caller_kind) AS id
   )
   SELECT organization.namespace_id, organization.id FROM public.organizations organization
   WHERE (SELECT id FROM caller) IS NOT NULL
     AND organization.created_by_id = (SELECT id FROM caller) AND organization.founded_at IS NULL
     AND (SELECT authz.acting_installation_id()) IS NULL
-    AND NOT ((organization.namespace_id, organization.id) IN (SELECT * FROM authz.blocking_organizations()))
+    AND NOT ((organization.namespace_id, organization.id) IN (SELECT * FROM authz_private.blocking_organizations(caller_kind)))
 $$;
 
-CREATE FUNCTION authz.pending_invitations()
+CREATE FUNCTION authz_private.pending_invitations(caller_kind TEXT)
 RETURNS TABLE (organization_namespace_id UUID, organization_id UUID, namespace_id UUID, id UUID)
 LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
   SELECT invitation.organization_namespace_id, invitation.organization_id, invitation.namespace_id, invitation.id
@@ -335,17 +381,17 @@ LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_te
     AND invitation.expires_at > now()
     AND ((SELECT authz.acting_installation_id()) IS NULL
       OR (invitation.organization_namespace_id, invitation.organization_id, 'organization'::authz.resource_kind)
-        IN (SELECT * FROM authz.capped_kinds('reader')))
+        IN (SELECT * FROM authz_private.capped_kinds(caller_kind, 'reader')))
     AND NOT ((invitation.organization_namespace_id, invitation.organization_id)
-      IN (SELECT * FROM authz.blocking_organizations()))
+      IN (SELECT * FROM authz_private.blocking_organizations(caller_kind)))
 $$;
 
 -- An installation never acts with its user's platform authority.
-CREATE FUNCTION authz.is_platform_operator() RETURNS BOOLEAN
+CREATE FUNCTION authz_private.is_platform_operator(caller_kind TEXT) RETURNS BOOLEAN
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT EXISTS (
     SELECT 1 FROM public.platform_operators operator
-    WHERE operator.id = (SELECT authz.caller_id()) AND (SELECT authz.acting_installation_id()) IS NULL
+    WHERE operator.id = (SELECT authz_private.user_id(caller_kind)) AND (SELECT authz.acting_installation_id()) IS NULL
   )
 $$;
 
@@ -364,36 +410,36 @@ ALTER FUNCTION authz.caller_id() OWNER TO authz_owner;
 ALTER FUNCTION authz.acting_installation() OWNER TO authz_owner;
 ALTER FUNCTION authz.acting_installation_id() OWNER TO authz_owner;
 ALTER FUNCTION authz.acting_installation_namespace_id() OWNER TO authz_owner;
-ALTER FUNCTION authz.caller_namespace() OWNER TO authz_owner;
+ALTER FUNCTION authz_private.caller_namespace(TEXT) OWNER TO authz_owner;
 ALTER FUNCTION authz.link_ids() OWNER TO authz_owner;
 ALTER FUNCTION authz.verified_email() OWNER TO authz_owner;
 ALTER FUNCTION authz.max_tree_depth() OWNER TO authz_owner;
-ALTER FUNCTION authz.caller_grantees() OWNER TO authz_owner;
-ALTER FUNCTION authz.capped_kinds(authz.role) OWNER TO authz_owner;
-ALTER FUNCTION authz.granted_resources(authz.role, BOOLEAN) OWNER TO authz_owner;
-ALTER FUNCTION authz.resources_with(authz.role) OWNER TO authz_owner;
-ALTER FUNCTION authz.writer_sharable_resources() OWNER TO authz_owner;
-ALTER FUNCTION authz.sharable_grants() OWNER TO authz_owner;
-ALTER FUNCTION authz.sharable_resources() OWNER TO authz_owner;
-ALTER FUNCTION authz.member_organizations() OWNER TO authz_owner;
-ALTER FUNCTION authz.co_member_users() OWNER TO authz_owner;
-ALTER FUNCTION authz.administered_teams() OWNER TO authz_owner;
-ALTER FUNCTION authz.team_admin_organizations() OWNER TO authz_owner;
-ALTER FUNCTION authz.organizations_reaching(authz.role) OWNER TO authz_owner;
-ALTER FUNCTION authz.organizations_with(authz.role) OWNER TO authz_owner;
-ALTER FUNCTION authz.founded_organizations() OWNER TO authz_owner;
-ALTER FUNCTION authz.pending_invitations() OWNER TO authz_owner;
-ALTER FUNCTION authz.blocking_organizations() OWNER TO authz_owner;
-ALTER FUNCTION authz.is_platform_operator() OWNER TO authz_owner;
+ALTER FUNCTION authz_private.caller_grantees(TEXT) OWNER TO authz_owner;
+ALTER FUNCTION authz_private.capped_kinds(TEXT, authz.role) OWNER TO authz_owner;
+ALTER FUNCTION authz_private.granted_resources(TEXT, authz.role, BOOLEAN) OWNER TO authz_owner;
+ALTER FUNCTION authz_private.resources_with(TEXT, authz.role) OWNER TO authz_owner;
+ALTER FUNCTION authz_private.writer_sharable_resources(TEXT) OWNER TO authz_owner;
+ALTER FUNCTION authz_private.sharable_grants(TEXT) OWNER TO authz_owner;
+ALTER FUNCTION authz_private.sharable_resources(TEXT) OWNER TO authz_owner;
+ALTER FUNCTION authz_private.member_organizations(TEXT) OWNER TO authz_owner;
+ALTER FUNCTION authz_private.co_member_users(TEXT) OWNER TO authz_owner;
+ALTER FUNCTION authz_private.administered_teams(TEXT) OWNER TO authz_owner;
+ALTER FUNCTION authz_private.team_admin_organizations(TEXT) OWNER TO authz_owner;
+ALTER FUNCTION authz_private.organizations_reaching(TEXT, authz.role) OWNER TO authz_owner;
+ALTER FUNCTION authz_private.organizations_with(TEXT, authz.role) OWNER TO authz_owner;
+ALTER FUNCTION authz_private.founded_organizations(TEXT) OWNER TO authz_owner;
+ALTER FUNCTION authz_private.pending_invitations(TEXT) OWNER TO authz_owner;
+ALTER FUNCTION authz_private.blocking_organizations(TEXT) OWNER TO authz_owner;
+ALTER FUNCTION authz_private.is_platform_operator(TEXT) OWNER TO authz_owner;
 ALTER FUNCTION authz.refuse_repeatable_read() OWNER TO authz_owner;
-ALTER FUNCTION authz.residual_read_containers(authz.role, BOOLEAN) OWNER TO authz_owner;
-ALTER FUNCTION authz.residual_read_reached(authz.role, BOOLEAN) OWNER TO authz_owner;
-ALTER FUNCTION authz.residual_read_resources(authz.role, BOOLEAN) OWNER TO authz_owner;
-ALTER FUNCTION authz.organization_resources_with(authz.resource_kind, authz.role) OWNER TO authz_owner;
-REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA authz FROM PUBLIC, app;
-GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA authz TO app;
-GRANT EXECUTE ON FUNCTION authz.caller_id() TO identity_writer;
--- The walk returns resources before the installation's kind cap applies, so only definer helpers call it.
-REVOKE EXECUTE ON FUNCTION authz.residual_read_containers(authz.role, BOOLEAN), authz.residual_read_reached(authz.role, BOOLEAN) FROM app;
-REVOKE EXECUTE ON FUNCTION authz.writer_sharable_resources() FROM app;
+ALTER FUNCTION authz_private.residual_read_containers(TEXT, authz.role, BOOLEAN) OWNER TO authz_owner;
+ALTER FUNCTION authz_private.residual_read_reached(TEXT, authz.role, BOOLEAN) OWNER TO authz_owner;
+ALTER FUNCTION authz_private.residual_read_resources(TEXT, authz.role, BOOLEAN) OWNER TO authz_owner;
+ALTER FUNCTION authz_private.organization_resources_with(TEXT, authz.resource_kind, authz.role) OWNER TO authz_owner;
+
+REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA authz_private FROM PUBLIC, anon, authenticated, bot_installation, bot, delegated, identity_writer, app_registrar;
+REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA authz FROM PUBLIC, anon, authenticated, bot_installation, bot, delegated;
 GRANT EXECUTE ON FUNCTION authz.refuse_repeatable_read() TO PUBLIC;
+GRANT EXECUTE ON FUNCTION authz.caller_id() TO identity_writer;
+GRANT EXECUTE ON FUNCTION authz.caller_kind() TO anon, authenticated, bot, bot_installation, delegated;
+GRANT EXECUTE ON FUNCTION authz.acting_app_namespace_id(), authz.acting_app_id() TO bot, bot_installation, delegated;

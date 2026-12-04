@@ -6,8 +6,7 @@ CREATE TABLE organizations (
   -- The founder membership writes the admin grant that stamps `founded_at`.
   founded_at TIMESTAMPTZ,
   PRIMARY KEY (namespace_id, id),
-  FOREIGN KEY (namespace_id, id, kind) REFERENCES grantees (namespace_id, id, kind) DEFERRABLE INITIALLY DEFERRED,
-  FOREIGN KEY (created_by_id) REFERENCES users (id)
+  FOREIGN KEY (namespace_id, id, kind) REFERENCES grantees (namespace_id, id, kind) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED
 );
 CREATE INDEX ON organizations (created_by_id);
 ALTER TABLE organizations ENABLE ROW LEVEL SECURITY;
@@ -24,9 +23,7 @@ CREATE TABLE invitations (
   accepted_by_id UUID,
   PRIMARY KEY (namespace_id, id),
   UNIQUE (organization_namespace_id, organization_id, namespace_id, id),
-  FOREIGN KEY (organization_namespace_id, organization_id) REFERENCES organizations (namespace_id, id),
-  FOREIGN KEY (invited_by_id) REFERENCES users (id),
-  FOREIGN KEY (accepted_by_id) REFERENCES users (id)
+  FOREIGN KEY (organization_namespace_id, organization_id) REFERENCES organizations (namespace_id, id) ON DELETE CASCADE
 );
 CREATE INDEX ON invitations (invited_by_id);
 CREATE INDEX ON invitations (accepted_by_id);
@@ -44,10 +41,8 @@ CREATE TABLE memberships (
   CHECK ((invitation_namespace_id IS NULL) = (invitation_id IS NULL)),
   UNIQUE (invitation_namespace_id, invitation_id),
   PRIMARY KEY (organization_namespace_id, organization_id, user_id),
-  FOREIGN KEY (organization_namespace_id, organization_id) REFERENCES organizations (namespace_id, id),
-  FOREIGN KEY (user_id) REFERENCES users (id),
-  FOREIGN KEY (organization_namespace_id, organization_id, invitation_namespace_id, invitation_id)
-    REFERENCES invitations (organization_namespace_id, organization_id, namespace_id, id) ON DELETE RESTRICT
+  FOREIGN KEY (organization_namespace_id, organization_id) REFERENCES organizations (namespace_id, id) ON DELETE CASCADE,
+  FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 );
 CREATE INDEX ON memberships (user_id);
 ALTER TABLE memberships ENABLE ROW LEVEL SECURITY;
@@ -65,10 +60,10 @@ CREATE TABLE teams (
   CHECK ((parent_namespace_id, parent_id) <> (namespace_id, id)),
   PRIMARY KEY (namespace_id, id),
   UNIQUE (organization_namespace_id, organization_id, namespace_id, id),
-  FOREIGN KEY (namespace_id, id, kind) REFERENCES grantees (namespace_id, id, kind) DEFERRABLE INITIALLY DEFERRED,
-  FOREIGN KEY (organization_namespace_id, organization_id) REFERENCES organizations (namespace_id, id),
+  FOREIGN KEY (namespace_id, id, kind) REFERENCES grantees (namespace_id, id, kind) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+  FOREIGN KEY (organization_namespace_id, organization_id) REFERENCES organizations (namespace_id, id) ON DELETE CASCADE,
   FOREIGN KEY (organization_namespace_id, organization_id, parent_namespace_id, parent_id)
-    REFERENCES teams (organization_namespace_id, organization_id, namespace_id, id)
+    REFERENCES teams (organization_namespace_id, organization_id, namespace_id, id) ON DELETE CASCADE
 );
 CREATE INDEX ON teams (parent_namespace_id, parent_id);
 ALTER TABLE teams ENABLE ROW LEVEL SECURITY;
@@ -84,10 +79,13 @@ CREATE TABLE team_members (
   team_role authz.team_role NOT NULL,
   PRIMARY KEY (organization_namespace_id, organization_id, team_namespace_id, team_id, user_id),
   FOREIGN KEY (organization_namespace_id, organization_id, team_namespace_id, team_id)
-    REFERENCES teams (organization_namespace_id, organization_id, namespace_id, id),
+    REFERENCES teams (organization_namespace_id, organization_id, namespace_id, id) ON DELETE CASCADE,
   FOREIGN KEY (organization_namespace_id, organization_id, user_id)
     REFERENCES memberships (organization_namespace_id, organization_id, user_id) ON DELETE CASCADE
 );
 CREATE INDEX ON team_members (user_id, organization_namespace_id, organization_id);
 ALTER TABLE team_members ENABLE ROW LEVEL SECURITY;
 ALTER TABLE team_members FORCE ROW LEVEL SECURITY;
+
+REVOKE ALL ON TABLE organizations, invitations, memberships, teams, team_members
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar;

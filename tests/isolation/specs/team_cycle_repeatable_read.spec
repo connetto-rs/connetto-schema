@@ -14,14 +14,14 @@ setup
 }
 
 session first
-setup { SET statement_timeout = '20s'; SET app.user_id = '00000000-0000-0000-0000-000000000002'; SET ROLE app; }
+setup { SET statement_timeout = '20s'; SET app.user_id = '00000000-0000-0000-0000-000000000002'; SET ROLE authenticated; }
 step first_begin { BEGIN ISOLATION LEVEL REPEATABLE READ; }
 step first_snapshot { SELECT count(*) FROM user_grants; }
 step first_write { UPDATE teams SET parent_namespace_id = (SELECT authz.caller_namespace()), parent_id = '00000000-0000-0000-0000-000000000005' WHERE namespace_id = (SELECT authz.caller_namespace()) AND organization_namespace_id = (SELECT authz.caller_namespace()) AND organization_id = '00000000-0000-0000-0000-000000000001' AND id = '00000000-0000-0000-0000-000000000004'; }
 step first_finish { ROLLBACK; }
 
 session second
-setup { SET statement_timeout = '20s'; SET app.user_id = '00000000-0000-0000-0000-000000000002'; SET ROLE app; }
+setup { SET statement_timeout = '20s'; SET app.user_id = '00000000-0000-0000-0000-000000000002'; SET ROLE authenticated; }
 step second_begin { BEGIN ISOLATION LEVEL REPEATABLE READ; }
 step second_snapshot { SELECT count(*) FROM user_grants; }
 step second_write { UPDATE teams SET parent_namespace_id = (SELECT authz.caller_namespace()), parent_id = '00000000-0000-0000-0000-000000000004' WHERE namespace_id = (SELECT authz.caller_namespace()) AND organization_namespace_id = (SELECT authz.caller_namespace()) AND organization_id = '00000000-0000-0000-0000-000000000001' AND id = '00000000-0000-0000-0000-000000000005'; }

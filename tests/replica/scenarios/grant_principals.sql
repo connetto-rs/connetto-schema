@@ -7,12 +7,12 @@ RESET ROLE;
 UPDATE grantees SET id = 'b0000000-0000-7000-8000-000000000001' WHERE kind = 'everyone';
 
 -- The server stamps the founding grant in `organizations`.
---! client user=10000000-0000-7000-8000-000000000001 expect=ok diverges=organizations
+--! client kind=authenticated user=10000000-0000-7000-8000-000000000001 expect=ok diverges=organizations
 INSERT INTO organizations (namespace_id, id, created_by_id) VALUES (X'C0000000000070008000000000000001', X'20000000000070008000000000000001', X'10000000000070008000000000000001');
 INSERT INTO resources (id, kind, organization_namespace_id, organization_id, namespace_id) VALUES (X'20000000000070008000000000000001', 'organization', X'C0000000000070008000000000000001', X'20000000000070008000000000000001', X'C0000000000070008000000000000001');
 INSERT INTO memberships (organization_namespace_id, organization_id, user_id, state) VALUES (X'C0000000000070008000000000000001', X'20000000000070008000000000000001', X'10000000000070008000000000000001', 'active');
 
---! client user=10000000-0000-7000-8000-000000000001 expect=ok
+--! client kind=authenticated user=10000000-0000-7000-8000-000000000001 expect=ok
 INSERT INTO teams (namespace_id, id, organization_namespace_id, organization_id) VALUES (X'C0000000000070008000000000000001', X'30000000000070008000000000000001', X'C0000000000070008000000000000001', X'20000000000070008000000000000001');
 INSERT INTO teams (namespace_id, id, organization_namespace_id, organization_id, parent_namespace_id, parent_id) VALUES (X'C0000000000070008000000000000001', X'30000000000070008000000000000002', X'C0000000000070008000000000000001', X'20000000000070008000000000000001', X'C0000000000070008000000000000001', X'30000000000070008000000000000001');
 
@@ -20,34 +20,34 @@ INSERT INTO resources (id, kind, organization_namespace_id, organization_id, par
 INSERT INTO invitations (id, organization_namespace_id, organization_id, email, expires_at, invited_by_id, namespace_id) VALUES (X'71000000000070008000000000000002', X'C0000000000070008000000000000001', X'20000000000070008000000000000001', 'member2@example.com', '2126-01-01 00:00:00.000000+00:00', X'10000000000070008000000000000001', X'C0000000000070008000000000000001');
 
 -- The server accepts the invitation and delivers co-member rows.
---! client user=10000000-0000-7000-8000-000000000002 email=member2@example.com expect=ok diverges=invitations,memberships,users,teams
+--! client kind=authenticated user=10000000-0000-7000-8000-000000000002 email=member2@example.com expect=ok diverges=invitations,memberships,users,teams
 INSERT INTO memberships (organization_namespace_id, organization_id, user_id, state, invitation_id, invitation_namespace_id) VALUES (X'C0000000000070008000000000000001', X'20000000000070008000000000000001', X'10000000000070008000000000000002', 'active', X'71000000000070008000000000000002', X'C0000000000070008000000000000001');
 
---! client user=10000000-0000-7000-8000-000000000001 expect=ok
+--! client kind=authenticated user=10000000-0000-7000-8000-000000000001 expect=ok
 INSERT INTO user_grants (resource_id, organization_namespace_id, organization_id, role, user_id, resource_namespace_id) VALUES (X'40000000000070008000000000000001', X'C0000000000070008000000000000001', X'20000000000070008000000000000001', 'writer', X'10000000000070008000000000000002', X'C0000000000070008000000000000001');
 INSERT INTO grants (resource_id, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id, grantee_kind, role, resource_namespace_id) VALUES (X'20000000000070008000000000000001', X'C0000000000070008000000000000001', X'20000000000070008000000000000001', X'C0000000000070008000000000000001', X'30000000000070008000000000000001', 'team', 'admin', X'C0000000000070008000000000000001');
 
---! client user=10000000-0000-7000-8000-000000000002 expect=ok
+--! client kind=authenticated user=10000000-0000-7000-8000-000000000002 expect=ok
 INSERT INTO share_links (namespace_id, id, organization_namespace_id, organization_id, created_by_id) VALUES (X'C0000000000070008000000000000002', X'A0000000000070008000000000000001', X'C0000000000070008000000000000001', X'20000000000070008000000000000001', X'10000000000070008000000000000002');
 INSERT INTO share_links (namespace_id, id, organization_namespace_id, organization_id, created_by_id) VALUES (X'C0000000000070008000000000000002', X'A0000000000070008000000000000002', X'C0000000000070008000000000000001', X'20000000000070008000000000000001', X'10000000000070008000000000000002');
 
 -- The audience cannot hold admin.
---! client user=10000000-0000-7000-8000-000000000001 expect=23514
+--! client kind=authenticated user=10000000-0000-7000-8000-000000000001 expect=23514
 INSERT INTO grants (resource_id, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id, grantee_kind, role, resource_namespace_id) VALUES (X'40000000000070008000000000000001', X'C0000000000070008000000000000001', X'20000000000070008000000000000001', X'BC3CF2E2768C4AF9BF8665F23378A212', X'B0000000000070008000000000000001', 'everyone', 'admin', X'C0000000000070008000000000000001');
 
 -- An empty team cannot replace the last user admin.
---! client user=10000000-0000-7000-8000-000000000001 upload=23514
+--! client kind=authenticated user=10000000-0000-7000-8000-000000000001 upload=23514
 DELETE FROM user_grants WHERE resource_namespace_id = X'C0000000000070008000000000000001' AND resource_id = X'20000000000070008000000000000001' AND user_id = X'10000000000070008000000000000001';
 
 -- A `team` block is rejected.
---! client user=10000000-0000-7000-8000-000000000001 expect=42501
+--! client kind=authenticated user=10000000-0000-7000-8000-000000000001 expect=42501
 INSERT INTO installation_blocks (organization_namespace_id, organization_id, installation_namespace_id, installation_id) VALUES (X'C0000000000070008000000000000001', X'20000000000070008000000000000001', X'C0000000000070008000000000000001', X'30000000000070008000000000000001');
 
 -- A `link` block is rejected.
---! client user=10000000-0000-7000-8000-000000000001 expect=42501
+--! client kind=authenticated user=10000000-0000-7000-8000-000000000001 expect=42501
 INSERT INTO installation_blocks (organization_namespace_id, organization_id, installation_namespace_id, installation_id) VALUES (X'C0000000000070008000000000000001', X'20000000000070008000000000000001', X'C0000000000070008000000000000002', X'A0000000000070008000000000000002');
 
 -- A `everyone` block is rejected.
---! client user=10000000-0000-7000-8000-000000000001 expect=42501
+--! client kind=authenticated user=10000000-0000-7000-8000-000000000001 expect=42501
 INSERT INTO user_blocks (organization_namespace_id, organization_id, user_id) VALUES (X'C0000000000070008000000000000001', X'20000000000070008000000000000001', X'B0000000000070008000000000000001');
 

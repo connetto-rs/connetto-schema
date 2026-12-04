@@ -778,6 +778,7 @@ pub mod agent_consents_model {
         ::diesel::Associations,
         ::diesel_builders::prelude::TableModel
     )]
+    ///User consent for installations to act as delegated agents.
     #[table_model(error = ::validation_errors::ValidationError)]
     #[diesel(belongs_to(connetto_schema::User, foreign_key = user_id))]
     #[diesel(primary_key(user_id, installation_namespace_id, installation_id))]
@@ -800,24 +801,31 @@ pub mod agent_consents_model {
     )]
     #[diesel(table_name = agent_consents)]
     pub struct AgentConsent {
+        ///Identity of the user granting consent.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         user_id: ::rosetta_uuid::Uuid,
+        ///Namespace of the installation receiving consent.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         installation_namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the installation receiving consent.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         installation_id: ::rosetta_uuid::Uuid,
+        ///Namespace of the organization hosting the consented installation.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         organization_namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the organization hosting the consented installation.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         organization_id: ::rosetta_uuid::Uuid,
+        ///Consent expiration time, absent for indefinite consent.
         #[infallible]
         #[diesel(sql_type = ::rosetta_utc::diesel_impls::TimestampUTC)]
         expires_at: Option<::rosetta_utc::TimestampUTC>,
+        ///Optional percentage of the user's agent allowance allocated to this installation.
         allowance_percent: Option<i32>,
     }
     impl ::diesel_builders::ValidateColumn<agent_consents::allowance_percent>
@@ -1005,13 +1013,17 @@ pub mod app_blocks_model {
         ::diesel::Identifiable,
         ::diesel_builders::prelude::TableModel
     )]
+    ///Platform access blocks for registered application identities.
     #[diesel(primary_key(app_namespace_id, app_id))]
     #[diesel(table_name = app_blocks)]
     pub struct AppBlock {
+        ///Namespace of the blocked application.
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         app_namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the blocked application.
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         app_id: ::rosetta_uuid::Uuid,
+        ///Application block expiration time, absent for an indefinite block.
         #[diesel(sql_type = ::rosetta_utc::diesel_impls::TimestampUTC)]
         expires_at: Option<::rosetta_utc::TimestampUTC>,
     }
@@ -1129,33 +1141,42 @@ pub mod app_installations_model {
     )]
     #[diesel(table_name = app_installations)]
     pub struct AppInstallation {
+        ///Namespace containing the installation grantee.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         namespace_id: ::rosetta_uuid::Uuid,
+        ///Installation identifier within its namespace.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         id: ::rosetta_uuid::Uuid,
+        ///Generated `installation` discriminator for the grantee reference.
         #[table_model(generated)]
         #[diesel(
             sql_type = ::connetto_schema::authz_grantee_kind::sql_types::GranteeKind
         )]
         kind: ::connetto_schema::authz_grantee_kind::GranteeKind,
+        ///Namespace of the installed application.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         app_namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the installed application.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         app_id: ::rosetta_uuid::Uuid,
+        ///Namespace of the organization hosting the installation.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         organization_namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the organization hosting the installation.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         organization_id: ::rosetta_uuid::Uuid,
+        ///Exclusive namespace in which the installation creates objects when acting alone.
         #[table_model(database_default)]
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         owned_namespace_id: ::rosetta_uuid::Uuid,
+        ///Published application access-list version accepted by the installation.
         #[infallible]
         accepted_version: i64,
     }
@@ -1564,6 +1585,7 @@ pub mod app_list_entries_model {
         ::diesel::Identifiable,
         ::diesel_builders::prelude::TableModel
     )]
+    ///Requested table operations within a published application access list.
     #[table_model(error = ::validation_errors::ValidationError)]
     #[diesel(primary_key(app_namespace_id, app_id, version, table_name, verb))]
     #[table_model(
@@ -1586,24 +1608,32 @@ pub mod app_list_entries_model {
     )]
     #[diesel(table_name = app_list_entries)]
     pub struct AppListEntry {
+        ///Namespace of the application requesting table access.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         app_namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the application requesting table access.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         app_id: ::rosetta_uuid::Uuid,
+        ///Namespace of the organization owning the requesting application.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         organization_namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the organization owning the requesting application.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         organization_id: ::rosetta_uuid::Uuid,
+        ///Published access-list version containing this entry.
         #[infallible]
         version: i64,
+        ///Lowercase table identifier covered by the entry, limited to 63 characters.
         table_name: String,
+        ///Requested operation, one of `read`, `insert`, `update` or `delete`.
         #[infallible]
         #[diesel(sql_type = ::connetto_schema::authz_list_verb::sql_types::ListVerb)]
         verb: ::connetto_schema::authz_list_verb::ListVerb,
+        ///Whether table access requires optional acceptance by the installation.
         #[infallible]
         optional: bool,
     }
@@ -1832,6 +1862,7 @@ pub mod app_list_versions_model {
         ::diesel::Identifiable,
         ::diesel_builders::prelude::TableModel
     )]
+    ///Published versions of an application's table access list.
     #[table_model(error = ::validation_errors::ValidationError)]
     #[diesel(primary_key(app_namespace_id, app_id, version))]
     #[table_model(
@@ -1847,18 +1878,23 @@ pub mod app_list_versions_model {
     )]
     #[diesel(table_name = app_list_versions)]
     pub struct AppListVersion {
+        ///Namespace of the application publishing the list.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         app_namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the application publishing the list.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         app_id: ::rosetta_uuid::Uuid,
+        ///Namespace of the organization owning the publishing application.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         organization_namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the organization owning the publishing application.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         organization_id: ::rosetta_uuid::Uuid,
+        ///Positive version number identifying this application's access list.
         version: i64,
     }
     ::diesel_builders::prelude::unique_index!(
@@ -2037,6 +2073,7 @@ pub mod app_registration_codes_model {
         ::diesel::Identifiable,
         ::diesel_builders::prelude::TableModel
     )]
+    ///Expiring hashed codes for application registration.
     #[table_model(error = ::validation_errors::ValidationError)]
     #[diesel(primary_key(namespace_id, id))]
     #[table_model(
@@ -2052,28 +2089,37 @@ pub mod app_registration_codes_model {
     )]
     #[diesel(table_name = app_registration_codes)]
     pub struct AppRegistrationCode {
+        ///Namespace containing the registration code.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         namespace_id: ::rosetta_uuid::Uuid,
+        ///Registration code identifier within its namespace.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         id: ::rosetta_uuid::Uuid,
+        ///Namespace of the application being registered.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         app_namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the application being registered.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         app_id: ::rosetta_uuid::Uuid,
+        ///Namespace of the organization owning the registering application.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         organization_namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the organization owning the registering application.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         organization_id: ::rosetta_uuid::Uuid,
+        ///32-byte hash of the registration code.
         code_hash: Vec<u8>,
+        ///Identity of the user who issued the registration code.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         created_by_id: ::rosetta_uuid::Uuid,
+        ///Code expiration time, required to fall within one hour of validation.
         #[infallible]
         #[diesel(sql_type = ::rosetta_utc::diesel_impls::TimestampUTC)]
         expires_at: ::rosetta_utc::TimestampUTC,
@@ -2227,6 +2273,7 @@ pub mod app_wake_endpoints_model {
         ::diesel::Identifiable,
         ::diesel_builders::prelude::TableModel
     )]
+    ///Application wake endpoints associated with their owning organizations.
     #[table_model(error = ::validation_errors::ValidationError)]
     #[diesel(primary_key(app_namespace_id, app_id))]
     #[table_model(
@@ -2242,18 +2289,23 @@ pub mod app_wake_endpoints_model {
     )]
     #[diesel(table_name = app_wake_endpoints)]
     pub struct AppWakeEndpoint {
+        ///Namespace of the application to wake.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         app_namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the application to wake.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         app_id: ::rosetta_uuid::Uuid,
+        ///Namespace of the organization owning the endpoint's application.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         organization_namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the organization owning the endpoint's application.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         organization_id: ::rosetta_uuid::Uuid,
+        ///HTTPS wake endpoint address, limited to 2048 characters.
         wake_url: String,
     }
     impl ::diesel_builders::ValidateColumn<app_wake_endpoints::wake_url>
@@ -2426,6 +2478,7 @@ pub mod apps_model {
         ::diesel::Identifiable,
         ::diesel_builders::prelude::TableModel
     )]
+    ///Registered applications owned by organizations.
     #[table_model(error = ::validation_errors::ValidationError)]
     #[diesel(primary_key(namespace_id, id))]
     #[table_model(
@@ -2439,20 +2492,27 @@ pub mod apps_model {
     )]
     #[diesel(table_name = apps)]
     pub struct App {
+        ///Namespace containing the application.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         namespace_id: ::rosetta_uuid::Uuid,
+        ///Application identifier within its namespace.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         id: ::rosetta_uuid::Uuid,
+        ///Namespace of the organization owning the application.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         organization_namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the organization owning the application.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         organization_id: ::rosetta_uuid::Uuid,
+        ///Nonempty application name, limited to 200 characters.
         name: String,
+        ///Optional 32-byte application public key.
         public_key: Option<Vec<u8>>,
+        ///Whether the application is visible to signed-in and anonymous callers.
         #[table_model(database_default)]
         #[infallible]
         listed: bool,
@@ -2730,34 +2790,45 @@ pub mod audit_events_model {
     #[table_model(surrogate_key)]
     #[diesel(table_name = audit_events)]
     pub struct AuditEvent {
+        ///Database-generated identifier for the organization audit event.
         id: i64,
+        ///Time at which the audited change occurred.
         #[infallible]
         #[diesel(sql_type = ::rosetta_utc::diesel_impls::TimestampUTC)]
         at: ::rosetta_utc::TimestampUTC,
+        ///Namespace of the organization associated with the change.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         organization_namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the organization associated with the change.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         organization_id: ::rosetta_uuid::Uuid,
+        ///User identity associated with the change, when present.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         actor_id: Option<::rosetta_uuid::Uuid>,
+        ///Namespace of the acting installation, when present.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         installation_namespace_id: Option<::rosetta_uuid::Uuid>,
+        ///Identifier of the acting installation, when present.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         installation_id: Option<::rosetta_uuid::Uuid>,
+        ///Name of the changed table, limited to 63 characters.
         table_name: String,
+        ///Recorded operation, one of `INSERT`, `UPDATE` or `DELETE`.
         #[infallible]
         #[diesel(
             sql_type = ::connetto_schema::authz_audit_operation::sql_types::AuditOperation
         )]
         operation: ::connetto_schema::authz_audit_operation::AuditOperation,
+        ///Row contents before the change, absent for an `INSERT`.
         #[infallible]
         #[diesel(sql_type = ::diesel::sql_types::Jsonb)]
         old_row: Option<::serde_json::Value>,
+        ///Row contents after the change, absent for a `DELETE`.
         #[infallible]
         #[diesel(sql_type = ::diesel::sql_types::Jsonb)]
         new_row: Option<::serde_json::Value>,
@@ -2880,12 +2951,15 @@ pub mod grantees_model {
     #[table_model(foreign_key((namespace_id), (::connetto_schema::namespaces::id)))]
     #[diesel(table_name = grantees)]
     pub struct Grantee {
+        ///Namespace containing the grantee identity.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         namespace_id: ::rosetta_uuid::Uuid,
+        ///Grantee identifier within its namespace.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         id: ::rosetta_uuid::Uuid,
+        ///Principal category excluding individual users.
         #[diesel(
             sql_type = ::connetto_schema::authz_grantee_kind::sql_types::GranteeKind
         )]
@@ -3078,6 +3152,7 @@ pub mod grants_model {
         ::diesel::Identifiable,
         ::diesel_builders::prelude::TableModel
     )]
+    ///Resource roles assigned to non-user grantees.
     #[table_model(error = ::validation_errors::ValidationError)]
     #[table_model(record_error = ::validation_errors::ValidationError)]
     #[diesel(
@@ -3121,35 +3196,45 @@ pub mod grants_model {
     )]
     #[diesel(table_name = grants)]
     pub struct Grant {
+        ///Namespace of the resource covered by the grant.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         resource_namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the resource covered by the grant.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         resource_id: ::rosetta_uuid::Uuid,
+        ///Namespace of the organization containing the granted resource.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         organization_namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the organization containing the granted resource.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         organization_id: ::rosetta_uuid::Uuid,
+        ///Namespace of the principal receiving the grant.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         grantee_namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the principal receiving the grant.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         grantee_id: ::rosetta_uuid::Uuid,
+        ///Grantee category used to restrict audience and link privileges.
         #[infallible]
         #[diesel(
             sql_type = ::connetto_schema::authz_grantee_kind::sql_types::GranteeKind
         )]
         grantee_kind: ::connetto_schema::authz_grantee_kind::GranteeKind,
+        ///Granted access level, one of `reader`, `writer` or `admin`.
         #[infallible]
         #[diesel(sql_type = ::connetto_schema::authz_role::sql_types::Role)]
         role: ::connetto_schema::authz_role::Role,
+        ///Grant expiration time, absent for an indefinite grant.
         #[infallible]
         #[diesel(sql_type = ::rosetta_utc::diesel_impls::TimestampUTC)]
         expires_at: Option<::rosetta_utc::TimestampUTC>,
+        ///Resource archive state maintained through cascading updates.
         #[table_model(generated)]
         resource_archived: bool,
     }
@@ -3365,6 +3450,7 @@ pub mod installation_blocks_model {
         ::diesel::Identifiable,
         ::diesel_builders::prelude::TableModel
     )]
+    ///Organization access blocks for installed applications.
     #[diesel(
         primary_key(
             organization_namespace_id,
@@ -3391,14 +3477,19 @@ pub mod installation_blocks_model {
     )]
     #[diesel(table_name = installation_blocks)]
     pub struct InstallationBlock {
+        ///Namespace of the organization blocking the installation.
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         organization_namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the organization blocking the installation.
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         organization_id: ::rosetta_uuid::Uuid,
+        ///Namespace of the blocked installation.
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         installation_namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the blocked installation.
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         installation_id: ::rosetta_uuid::Uuid,
+        ///Installation block expiration time, absent for an indefinite block.
         #[diesel(sql_type = ::rosetta_utc::diesel_impls::TimestampUTC)]
         expires_at: Option<::rosetta_utc::TimestampUTC>,
     }
@@ -3516,6 +3607,7 @@ pub mod installation_optional_tables_model {
         ::diesel::Identifiable,
         ::diesel_builders::prelude::TableModel
     )]
+    ///Optional application tables explicitly accepted by an installation.
     #[table_model(error = ::validation_errors::ValidationError)]
     #[diesel(
         primary_key(
@@ -3544,18 +3636,23 @@ pub mod installation_optional_tables_model {
     )]
     #[diesel(table_name = installation_optional_tables)]
     pub struct InstallationOptionalTable {
+        ///Namespace of the installation accepting optional access.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         installation_namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the installation accepting optional access.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         installation_id: ::rosetta_uuid::Uuid,
+        ///Namespace of the organization hosting the accepting installation.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         organization_namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the organization hosting the accepting installation.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         organization_id: ::rosetta_uuid::Uuid,
+        ///Accepted optional table identifier from the installation's access-list version.
         table_name: String,
     }
     impl ::diesel_builders::ValidateColumn<installation_optional_tables::table_name>
@@ -3809,6 +3906,7 @@ pub mod installation_permissions_model {
         ::diesel::Identifiable,
         ::diesel_builders::prelude::TableModel
     )]
+    ///Per-resource-category ceilings on installation access roles.
     #[diesel(
         primary_key(
             organization_namespace_id,
@@ -3836,18 +3934,24 @@ pub mod installation_permissions_model {
     )]
     #[diesel(table_name = installation_permissions)]
     pub struct InstallationPermission {
+        ///Namespace of the installation whose access is capped.
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         installation_namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the installation whose access is capped.
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         installation_id: ::rosetta_uuid::Uuid,
+        ///Namespace of the organization hosting the capped installation.
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         organization_namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the organization hosting the capped installation.
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         organization_id: ::rosetta_uuid::Uuid,
+        ///Resource category to which the role ceiling applies.
         #[diesel(
             sql_type = ::connetto_schema::authz_resource_kind::sql_types::ResourceKind
         )]
         kind: ::connetto_schema::authz_resource_kind::ResourceKind,
+        ///Highest permitted access level, one of `reader`, `writer` or `admin`.
         #[diesel(sql_type = ::connetto_schema::authz_role::sql_types::Role)]
         max_role: ::connetto_schema::authz_role::Role,
     }
@@ -3976,6 +4080,7 @@ pub mod invitations_model {
         ::diesel::Identifiable,
         ::diesel_builders::prelude::TableModel
     )]
+    ///Email invitations to join an organization.
     #[table_model(error = ::validation_errors::ValidationError)]
     #[diesel(primary_key(namespace_id, id))]
     #[table_model(
@@ -3989,25 +4094,33 @@ pub mod invitations_model {
     )]
     #[diesel(table_name = invitations)]
     pub struct Invitation {
+        ///Namespace containing the invitation.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         namespace_id: ::rosetta_uuid::Uuid,
+        ///Invitation identifier within its namespace.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         id: ::rosetta_uuid::Uuid,
+        ///Namespace of the organization offering membership.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         organization_namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the organization offering membership.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         organization_id: ::rosetta_uuid::Uuid,
+        ///Lowercase recipient email address, limited to 320 characters.
         email: String,
+        ///Time after which the invitation cannot be accepted.
         #[infallible]
         #[diesel(sql_type = ::rosetta_utc::diesel_impls::TimestampUTC)]
         expires_at: ::rosetta_utc::TimestampUTC,
+        ///Identity of the user who issued the invitation.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         invited_by_id: ::rosetta_uuid::Uuid,
+        ///Identity of the accepting user, absent until acceptance.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         accepted_by_id: Option<::rosetta_uuid::Uuid>,
@@ -4299,6 +4412,7 @@ pub mod memberships_model {
         ::diesel::Associations,
         ::diesel_builders::prelude::TableModel
     )]
+    ///User membership and activation state within each organization.
     #[table_model(error = ::validation_errors::ValidationError)]
     #[table_model(record_error = ::validation_errors::ValidationError)]
     #[diesel(belongs_to(connetto_schema::User, foreign_key = user_id))]
@@ -4315,23 +4429,29 @@ pub mod memberships_model {
     #[table_model(foreign_key((user_id), (::connetto_schema::users::id)))]
     #[diesel(table_name = memberships)]
     pub struct Membership {
+        ///Namespace of the organization the user belongs to.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         organization_namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the organization the user belongs to.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         organization_id: ::rosetta_uuid::Uuid,
+        ///Identity of the member user.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         user_id: ::rosetta_uuid::Uuid,
+        ///Membership status, either `active` or `deactivated`.
         #[infallible]
         #[diesel(
             sql_type = ::connetto_schema::authz_membership_state::sql_types::MembershipState
         )]
         state: ::connetto_schema::authz_membership_state::MembershipState,
+        ///Namespace of the invitation associated with this membership, when present.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         invitation_namespace_id: Option<::rosetta_uuid::Uuid>,
+        ///Identifier of the invitation associated with this membership, when present.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         invitation_id: Option<::rosetta_uuid::Uuid>,
@@ -4623,10 +4743,12 @@ pub mod namespaces_model {
     #[table_model(record_error = ::validation_errors::ValidationError)]
     #[diesel(table_name = namespaces)]
     pub struct Namespace {
+        ///Randomly generated namespace identifier.
         #[table_model(default = ::rosetta_uuid::Uuid::new_v4())]
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         id: ::rosetta_uuid::Uuid,
+        ///Whether this is the fixed namespace for public audiences.
         #[table_model(database_default)]
         #[infallible]
         reserved: bool,
@@ -4678,6 +4800,7 @@ pub mod organizations_model {
         ::diesel::Identifiable,
         ::diesel_builders::prelude::TableModel
     )]
+    ///Organization identities that scope memberships, resources and applications.
     #[table_model(ancestors(connetto_schema::grantees))]
     #[table_model(error = ::validation_errors::ValidationError)]
     #[diesel(primary_key(namespace_id, id))]
@@ -4689,17 +4812,21 @@ pub mod organizations_model {
     )]
     #[diesel(table_name = organizations)]
     pub struct Organization {
+        ///Namespace containing the organization grantee.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         namespace_id: ::rosetta_uuid::Uuid,
+        ///Organization identifier within its namespace.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         id: ::rosetta_uuid::Uuid,
+        ///Generated `organization` discriminator for the grantee reference.
         #[table_model(generated)]
         #[diesel(
             sql_type = ::connetto_schema::authz_grantee_kind::sql_types::GranteeKind
         )]
         kind: ::connetto_schema::authz_grantee_kind::GranteeKind,
+        ///Identity of the user who created the organization.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         created_by_id: ::rosetta_uuid::Uuid,
@@ -4891,28 +5018,37 @@ pub mod platform_audit_events_model {
     #[table_model(surrogate_key)]
     #[diesel(table_name = platform_audit_events)]
     pub struct PlatformAuditEvent {
+        ///Database-generated identifier for the platform audit event.
         id: i64,
+        ///Time at which the audited platform change occurred.
         #[infallible]
         #[diesel(sql_type = ::rosetta_utc::diesel_impls::TimestampUTC)]
         at: ::rosetta_utc::TimestampUTC,
+        ///User identity associated with the platform change, when present.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         actor_id: Option<::rosetta_uuid::Uuid>,
+        ///Namespace of the installation acting on the platform, when present.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         installation_namespace_id: Option<::rosetta_uuid::Uuid>,
+        ///Identifier of the installation acting on the platform, when present.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         installation_id: Option<::rosetta_uuid::Uuid>,
+        ///Name of the changed platform table, limited to 63 characters.
         table_name: String,
+        ///Recorded platform operation, one of `INSERT`, `UPDATE` or `DELETE`.
         #[infallible]
         #[diesel(
             sql_type = ::connetto_schema::authz_audit_operation::sql_types::AuditOperation
         )]
         operation: ::connetto_schema::authz_audit_operation::AuditOperation,
+        ///Platform row contents before the change, absent for an `INSERT`.
         #[infallible]
         #[diesel(sql_type = ::diesel::sql_types::Jsonb)]
         old_row: Option<::serde_json::Value>,
+        ///Platform row contents after the change, absent for a `DELETE`.
         #[infallible]
         #[diesel(sql_type = ::diesel::sql_types::Jsonb)]
         new_row: Option<::serde_json::Value>,
@@ -5027,12 +5163,14 @@ pub mod platform_operators_model {
         ::diesel::Associations,
         ::diesel_builders::prelude::TableModel
     )]
+    ///Users authorized to administer the platform.
     #[table_model(ancestors(connetto_schema::users))]
     #[table_model(error = ::validation_errors::ValidationError)]
     #[diesel(belongs_to(connetto_schema::User, foreign_key = id))]
     #[table_model(foreign_key((id), (::connetto_schema::users::id)))]
     #[diesel(table_name = platform_operators)]
     pub struct PlatformOperator {
+        ///Identity of the user holding platform operator privileges.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         id: ::rosetta_uuid::Uuid,
@@ -5060,6 +5198,7 @@ pub mod resources_model {
         ::diesel::Identifiable,
         ::diesel_builders::prelude::TableModel
     )]
+    ///Hierarchical authorization resources with organization scope and inherited archive state.
     #[table_model(error = ::validation_errors::ValidationError)]
     #[table_model(record_error = ::validation_errors::ValidationError)]
     #[diesel(primary_key(namespace_id, id))]
@@ -5098,52 +5237,68 @@ pub mod resources_model {
     )]
     #[diesel(table_name = resources)]
     pub struct Resource {
+        ///Namespace containing the resource.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         namespace_id: ::rosetta_uuid::Uuid,
+        ///Resource identifier within its namespace.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         id: ::rosetta_uuid::Uuid,
+        ///Resource category, one of `organization`, `folder`, `project` or `ownable`.
         #[infallible]
         #[diesel(
             sql_type = ::connetto_schema::authz_resource_kind::sql_types::ResourceKind
         )]
         kind: ::connetto_schema::authz_resource_kind::ResourceKind,
+        ///Namespace of the organization containing the resource.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         organization_namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the organization containing the resource.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         organization_id: ::rosetta_uuid::Uuid,
+        ///Namespace of the parent resource, absent for organizations.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         parent_namespace_id: Option<::rosetta_uuid::Uuid>,
+        ///Identifier of the parent resource within the same organization.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         parent_id: Option<::rosetta_uuid::Uuid>,
+        ///Parent category used to constrain the resource hierarchy.
         #[table_model(generated)]
         #[diesel(
             sql_type = ::connetto_schema::authz_resource_kind::sql_types::ResourceKind
         )]
         parent_kind: Option<::connetto_schema::authz_resource_kind::ResourceKind>,
+        ///Identity of the user who created an ownable, absent for installation-created ownables.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         created_by_id: Option<::rosetta_uuid::Uuid>,
+        ///Namespace of the installation that created an ownable, when present.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         created_by_installation_namespace_id: Option<::rosetta_uuid::Uuid>,
+        ///Identifier of the installation that created an ownable, when present.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         created_by_installation_id: Option<::rosetta_uuid::Uuid>,
+        ///Time of direct archival, absent when the resource is not directly archived.
         #[infallible]
         #[diesel(sql_type = ::rosetta_utc::diesel_impls::TimestampUTC)]
         archived_at: Option<::rosetta_utc::TimestampUTC>,
+        ///Parent archive state maintained through cascading updates.
         #[table_model(generated)]
         parent_archived: bool,
+        ///Whether archival is inherited, constrained to match the parent archive state.
         #[table_model(generated)]
         inherits_archive: bool,
+        ///Generated effective archive state combining direct and inherited archival.
         #[table_model(generated)]
         archived: bool,
+        ///Whether writers may share this resource.
         #[table_model(database_default)]
         #[infallible]
         writers_can_share: bool,
@@ -5602,6 +5757,7 @@ pub mod share_links_model {
         ::diesel::Identifiable,
         ::diesel_builders::prelude::TableModel
     )]
+    ///Revocable share-link identities used as grant recipients.
     #[table_model(ancestors(connetto_schema::grantees))]
     #[table_model(error = ::validation_errors::ValidationError)]
     #[diesel(primary_key(namespace_id, id))]
@@ -5622,29 +5778,37 @@ pub mod share_links_model {
     )]
     #[diesel(table_name = share_links)]
     pub struct ShareLink {
+        ///Namespace containing the share-link grantee.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         namespace_id: ::rosetta_uuid::Uuid,
+        ///Share-link identifier within its namespace.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         id: ::rosetta_uuid::Uuid,
+        ///Generated `link` discriminator for the grantee reference.
         #[table_model(generated)]
         #[diesel(
             sql_type = ::connetto_schema::authz_grantee_kind::sql_types::GranteeKind
         )]
         kind: ::connetto_schema::authz_grantee_kind::GranteeKind,
+        ///Namespace of the organization containing the share link.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         organization_namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the organization containing the share link.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         organization_id: ::rosetta_uuid::Uuid,
+        ///Link expiration time, absent for a link without an expiration.
         #[infallible]
         #[diesel(sql_type = ::rosetta_utc::diesel_impls::TimestampUTC)]
         expires_at: Option<::rosetta_utc::TimestampUTC>,
+        ///Time of link revocation, absent while unrevoked.
         #[infallible]
         #[diesel(sql_type = ::rosetta_utc::diesel_impls::TimestampUTC)]
         revoked_at: Option<::rosetta_utc::TimestampUTC>,
+        ///Identity of the user who created the share link.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         created_by_id: ::rosetta_uuid::Uuid,
@@ -5924,6 +6088,7 @@ pub mod team_members_model {
         ::diesel::Identifiable,
         ::diesel_builders::prelude::TableModel
     )]
+    ///Organization members assigned a role in a team.
     #[diesel(
         primary_key(
             organization_namespace_id,
@@ -5956,16 +6121,22 @@ pub mod team_members_model {
     )]
     #[diesel(table_name = team_members)]
     pub struct TeamMember {
+        ///Namespace of the team receiving the member.
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         team_namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the team receiving the member.
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         team_id: ::rosetta_uuid::Uuid,
+        ///Namespace of the organization shared by the team and membership.
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         organization_namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the organization shared by the team and membership.
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         organization_id: ::rosetta_uuid::Uuid,
+        ///Identity of the organization member assigned to the team.
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         user_id: ::rosetta_uuid::Uuid,
+        ///Team privilege level, either `member` or `admin`.
         #[diesel(sql_type = ::connetto_schema::authz_team_role::sql_types::TeamRole)]
         team_role: ::connetto_schema::authz_team_role::TeamRole,
     }
@@ -6143,6 +6314,7 @@ pub mod teams_model {
         ::diesel::Identifiable,
         ::diesel_builders::prelude::TableModel
     )]
+    ///Organization teams arranged in a parent hierarchy.
     #[table_model(ancestors(connetto_schema::grantees))]
     #[table_model(error = ::validation_errors::ValidationError)]
     #[table_model(record_error = ::validation_errors::ValidationError)]
@@ -6175,26 +6347,33 @@ pub mod teams_model {
     )]
     #[diesel(table_name = teams)]
     pub struct Team {
+        ///Namespace containing the team grantee.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         namespace_id: ::rosetta_uuid::Uuid,
+        ///Team identifier within its namespace.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         id: ::rosetta_uuid::Uuid,
+        ///Generated `team` discriminator for the grantee reference.
         #[table_model(generated)]
         #[diesel(
             sql_type = ::connetto_schema::authz_grantee_kind::sql_types::GranteeKind
         )]
         kind: ::connetto_schema::authz_grantee_kind::GranteeKind,
+        ///Namespace of the organization containing the team.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         organization_namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the organization containing the team.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         organization_id: ::rosetta_uuid::Uuid,
+        ///Namespace of the parent team, absent for a root team.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         parent_namespace_id: Option<::rosetta_uuid::Uuid>,
+        ///Identifier of the parent team within the same organization.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         parent_id: Option<::rosetta_uuid::Uuid>,
@@ -6544,15 +6723,20 @@ pub mod user_blocks_model {
         ::diesel::Identifiable,
         ::diesel_builders::prelude::TableModel
     )]
+    ///Organization-specific access blocks for user identities.
     #[diesel(primary_key(organization_namespace_id, organization_id, user_id))]
     #[diesel(table_name = user_blocks)]
     pub struct UserBlock {
+        ///Namespace of the organization applying the user block.
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         organization_namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the organization applying the user block.
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         organization_id: ::rosetta_uuid::Uuid,
+        ///Identity of the blocked user.
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         user_id: ::rosetta_uuid::Uuid,
+        ///User block expiration time, absent for an indefinite block.
         #[diesel(sql_type = ::rosetta_utc::diesel_impls::TimestampUTC)]
         expires_at: Option<::rosetta_utc::TimestampUTC>,
     }
@@ -6647,6 +6831,7 @@ pub mod user_grants_model {
         ::diesel::Associations,
         ::diesel_builders::prelude::TableModel
     )]
+    ///Resource roles granted directly to individual users.
     #[diesel(belongs_to(connetto_schema::User, foreign_key = user_id))]
     #[diesel(primary_key(resource_namespace_id, resource_id, user_id))]
     #[table_model(foreign_key((user_id), (::connetto_schema::users::id)))]
@@ -6678,20 +6863,28 @@ pub mod user_grants_model {
     )]
     #[diesel(table_name = user_grants)]
     pub struct UserGrant {
+        ///Namespace of the resource covered by the user grant.
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         resource_namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the resource covered by the user grant.
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         resource_id: ::rosetta_uuid::Uuid,
+        ///Namespace of the organization containing the granted resource.
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         organization_namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the organization containing the granted resource.
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         organization_id: ::rosetta_uuid::Uuid,
+        ///Identity of the user receiving access.
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         user_id: ::rosetta_uuid::Uuid,
+        ///User access level, one of `reader`, `writer` or `admin`.
         #[diesel(sql_type = ::connetto_schema::authz_role::sql_types::Role)]
         role: ::connetto_schema::authz_role::Role,
+        ///User grant expiration time, absent for indefinite access.
         #[diesel(sql_type = ::rosetta_utc::diesel_impls::TimestampUTC)]
         expires_at: Option<::rosetta_utc::TimestampUTC>,
+        ///Resource archive state maintained through cascading updates.
         #[table_model(generated)]
         resource_archived: bool,
     }
@@ -6800,13 +6993,16 @@ pub mod users_model {
     )]
     #[diesel(table_name = users)]
     pub struct User {
+        ///User identity shared by memberships and individual grants.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         id: ::rosetta_uuid::Uuid,
+        ///Exclusive namespace in which this user creates objects.
         #[table_model(database_default)]
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         owned_namespace_id: ::rosetta_uuid::Uuid,
+        ///Percentage of the user's allowance reserved for agents, from 0 to 100.
         #[table_model(database_default)]
         agent_share_percent: i32,
     }

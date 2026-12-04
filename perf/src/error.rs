@@ -22,6 +22,8 @@ pub enum Error {
     },
     #[error(transparent)]
     Json(#[from] serde_json::Error),
+    #[error(transparent)]
+    Sql(#[from] sqlparser::parser::ParserError),
     #[error(
         "the sizes need at least {needed} organizations for the persona layout, not {organizations}"
     )]

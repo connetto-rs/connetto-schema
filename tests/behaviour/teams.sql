@@ -6,7 +6,7 @@ SELECT plan(15);
 
 SELECT pg_temp.provision('10000000-0000-7000-8000-000000000001', '10000000-0000-7000-8000-000000000002');
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000001');
-SET ROLE app;
+SET ROLE authenticated;
 SELECT pg_temp.found_organization(pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001');
 INSERT INTO teams (namespace_id, id, organization_namespace_id, organization_id) VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '30000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001');
 SELECT pg_temp.create_child_team(pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '30000000-0000-7000-8000-000000000002', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '30000000-0000-7000-8000-000000000001');
@@ -19,12 +19,12 @@ SELECT throws_ok($statement$UPDATE teams SET parent_namespace_id = pg_temp.names
 
 RESET ROLE;
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000002');
-SET ROLE app;
+SET ROLE authenticated;
 SELECT throws_ok($statement$SELECT pg_temp.create_child_team(pg_temp.namespace_of('10000000-0000-7000-8000-000000000002'), '30000000-0000-7000-8000-000000000003', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '30000000-0000-7000-8000-000000000001')$statement$, '42501', NULL, 'member cannot create child team');
 
 RESET ROLE;
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000001');
-SET ROLE app;
+SET ROLE authenticated;
 INSERT INTO teams (namespace_id, id, organization_namespace_id, organization_id) VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '30000000-0000-7000-8000-000000000009', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001');
 INSERT INTO team_members (team_namespace_id, team_id, organization_namespace_id, organization_id, user_id, team_role) VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '30000000-0000-7000-8000-000000000009', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', '10000000-0000-7000-8000-000000000002', 'admin');
 SET CONSTRAINTS ALL IMMEDIATE;
@@ -44,12 +44,12 @@ SELECT lives_ok($statement$INSERT INTO teams (namespace_id, id, organization_nam
 SET CONSTRAINTS ALL IMMEDIATE;
 RESET ROLE;
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000002');
-SET ROLE app;
+SET ROLE authenticated;
 SELECT is_empty($query$UPDATE teams SET parent_namespace_id = NULL, parent_id = NULL WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000002') AND id = '30000000-0000-7000-8000-00000000000a' RETURNING id$query$, 'team admin cannot detach a child');
 SELECT is_empty($query$UPDATE teams SET parent_namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), parent_id = '30000000-0000-7000-8000-000000000001' WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000002') AND id = '30000000-0000-7000-8000-00000000000a' RETURNING id$query$, 'team admin cannot move a child');
 RESET ROLE;
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000001');
-SET ROLE app;
+SET ROLE authenticated;
 SELECT results_eq($query$UPDATE teams SET parent_namespace_id = NULL, parent_id = NULL WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000002') AND id = '30000000-0000-7000-8000-00000000000a' RETURNING parent_id$query$, $expected$VALUES (NULL::uuid)$expected$, 'organization admin detaches a child');
 SELECT results_eq($query$UPDATE teams SET parent_namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), parent_id = '30000000-0000-7000-8000-000000000009' WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000002') AND id = '30000000-0000-7000-8000-00000000000a' RETURNING parent_id$query$, $expected$VALUES ('30000000-0000-7000-8000-000000000009'::uuid)$expected$, 'organization admin attaches a root');
 SELECT throws_ok($statement$UPDATE teams SET parent_namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000002'), parent_id = '30000000-0000-7000-8000-000000000009' WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AND id = '30000000-0000-7000-8000-000000000002'$statement$, '23503', NULL, 'a parent pair naming the parent''s local id in another namespace is refused');

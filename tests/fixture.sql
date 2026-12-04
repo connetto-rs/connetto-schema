@@ -1,7 +1,8 @@
 CREATE FUNCTION pg_temp.act(principal TEXT) RETURNS VOID LANGUAGE sql AS $$
   SELECT set_config('app.user_id', coalesce(principal, ''), false), set_config('app.installation_namespace_id', '', false),
          set_config('app.installation_id', '', false), set_config('app.link_ids', '', false),
-         set_config('app.verified_email', '', false)
+         set_config('app.verified_email', '', false), set_config('app.app_namespace_id', '', false),
+         set_config('app.app_id', '', false), set_config('app.bot_list', '', false)
 $$;
 -- Provisions each user as the identity service does at sign-in, as identity_writer with the user as the session subject.
 CREATE FUNCTION pg_temp.provision(VARIADIC principals UUID[]) RETURNS VOID LANGUAGE plpgsql AS $$
@@ -67,5 +68,5 @@ END
 $$;
 GRANT EXECUTE ON FUNCTION pg_temp.found_organization(UUID, UUID), pg_temp.create_child_team(UUID, UUID, UUID, UUID),
   pg_temp.create_child_resource(UUID, authz.resource_kind, UUID, UUID), pg_temp.create_ownable(UUID, UUID, UUID, UUID, UUID, UUID),
-  pg_temp.accept_invitation(UUID, UUID), pg_temp.add_member(UUID, UUID, UUID) TO app;
-GRANT EXECUTE ON FUNCTION pg_temp.act(TEXT), pg_temp.namespace_of(UUID) TO app, identity_writer;
+  pg_temp.accept_invitation(UUID, UUID), pg_temp.add_member(UUID, UUID, UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION pg_temp.act(TEXT), pg_temp.namespace_of(UUID) TO anon, authenticated, bot_installation, bot, delegated, identity_writer;

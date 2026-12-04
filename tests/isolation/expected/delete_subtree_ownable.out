@@ -32,7 +32,7 @@ step writer_insert:
  <waiting ...>
 step remover_finish: COMMIT;
 step writer_insert: <... completed>
-ERROR:  insert or update on table "resources" violates foreign key constraint "resources_parent_archive_fkey"
+ERROR:  insert or update on table "resources" violates foreign key constraint "resources_parent_fkey"
 step writer_finish: COMMIT;
 step remaining: 
   SELECT (SELECT count(*) FROM resources WHERE kind <> 'organization') AS resources,

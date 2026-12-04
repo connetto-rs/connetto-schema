@@ -217,6 +217,39 @@ pub struct Persona {
     pub settings: Vec<(String, String)>,
 }
 
+impl Persona {
+    /// The caller kind selected by the bound identities.
+    #[must_use]
+    pub fn role(&self) -> &'static str {
+        let mut user = "";
+        let mut installation = "";
+        for (setting, value) in &self.settings {
+            match setting.as_str() {
+                "app.user_id" => user = value,
+                "app.installation_id" => installation = value,
+                _ => {}
+            }
+        }
+        match (user, installation) {
+            ("", "") => "anon",
+            (_, "") => "authenticated",
+            _ if user == installation => "bot_installation",
+            _ => "delegated",
+        }
+    }
+
+    /// The transaction-local role switch for this caller.
+    #[must_use]
+    pub fn set_role_statement(&self) -> &'static str {
+        match self.role() {
+            "anon" => "SET LOCAL ROLE anon",
+            "bot_installation" => "SET LOCAL ROLE bot_installation",
+            "delegated" => "SET LOCAL ROLE delegated",
+            _ => "SET LOCAL ROLE authenticated",
+        }
+    }
+}
+
 /// A value a known query draws for one persona, reachable and unreachable.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Anchor {
@@ -515,6 +548,16 @@ impl Generator {
         }
 
         let installation = self.organization(layout.installation);
+        batch.push(
+            Table::AgentConsents,
+            &[
+                persona_user("installation_user").into(),
+                installation.namespace.into(),
+                installation.installation.into(),
+                installation.namespace.into(),
+                installation.id.into(),
+            ],
+        );
         membership(
             batch,
             &installation,
@@ -990,6 +1033,41 @@ impl Generator {
                         "app.installation_id".to_owned(),
                         installation.installation.to_string(),
                     ));
+                    settings.push((
+                        "app.app_namespace_id".to_owned(),
+                        installation.namespace.to_string(),
+                    ));
+                    settings.push(("app.app_id".to_owned(), installation.app.to_string()));
+                    settings.push((
+                        "app.bot_list".to_owned(),
+                        concat!(
+                            "namespaces:read,namespaces:insert,namespaces:update,namespaces:delete,",
+                            "grantees:read,grantees:insert,grantees:update,grantees:delete,",
+                            "users:read,users:insert,users:update,users:delete,",
+                            "organizations:read,organizations:insert,organizations:update,organizations:delete,",
+                            "memberships:read,memberships:insert,memberships:update,memberships:delete,",
+                            "teams:read,teams:insert,teams:update,teams:delete,",
+                            "team_members:read,team_members:insert,team_members:update,team_members:delete,",
+                            "resources:read,resources:insert,resources:update,resources:delete,",
+                            "resource_moves:read,resource_moves:insert,resource_moves:update,resource_moves:delete,",
+                            "grants:read,grants:insert,grants:update,grants:delete,",
+                            "user_grants:read,user_grants:insert,user_grants:update,user_grants:delete,",
+                            "user_blocks:read,user_blocks:insert,user_blocks:update,user_blocks:delete,",
+                            "installation_blocks:read,installation_blocks:insert,installation_blocks:update,installation_blocks:delete,",
+                            "audit_events:read,audit_events:insert,audit_events:update,audit_events:delete,",
+                            "apps:read,apps:insert,apps:update,apps:delete,",
+                            "app_installations:read,app_installations:insert,app_installations:update,app_installations:delete,",
+                            "app_list_versions:read,app_list_versions:insert,app_list_versions:update,app_list_versions:delete,",
+                            "app_list_entries:read,app_list_entries:insert,app_list_entries:update,app_list_entries:delete,",
+                            "installation_optional_tables:read,installation_optional_tables:insert,installation_optional_tables:update,installation_optional_tables:delete",
+                        ).to_owned(),
+                    ));
+                    if name == "installation" {
+                        settings.push((
+                            "app.user_id".to_owned(),
+                            installation.installation.to_string(),
+                        ));
+                    }
                 }
                 if name == "link_holder" {
                     settings.push(("app.link_ids".to_owned(), format!("[{}]", links.join(", "))));
@@ -1355,6 +1433,51 @@ mod tests {
             signed_in: "s".into(),
         };
         Generator::new(5, Sizes::smoke(), audiences).expect("smoke sizes fit the layout")
+    }
+
+    #[test]
+    fn scoped_personas_bind_their_kind_and_registry_scope() {
+        let personas = generator().personas(Pass::Base);
+        for (name, role) in [
+            ("installation", "bot_installation"),
+            ("installation_user", "delegated"),
+            ("anonymous", "anon"),
+            ("broad_admin", "authenticated"),
+        ] {
+            let persona = personas
+                .iter()
+                .find(|persona| persona.name == name)
+                .expect("core persona");
+            assert_eq!(persona.role(), role);
+            if matches!(role, "bot_installation" | "delegated") {
+                for setting in ["app.app_namespace_id", "app.app_id", "app.bot_list"] {
+                    assert!(
+                        persona
+                            .settings
+                            .iter()
+                            .any(|(key, value)| key == setting && !value.is_empty())
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn installations_have_list_headers_and_the_agent_has_consent() {
+        let mut installations = 0;
+        let mut versions = 0;
+        let mut consents = 0;
+        generator()
+            .write(Pass::Base, &Core, &mut |batch| {
+                installations += batch.count(Table::AppInstallations);
+                versions += batch.count(Table::AppListVersions);
+                consents += batch.count(Table::AgentConsents);
+                Ok(())
+            })
+            .expect("infallible sink");
+        assert!(installations > 0);
+        assert_eq!(versions, installations);
+        assert_eq!(consents, 1);
     }
 
     #[test]

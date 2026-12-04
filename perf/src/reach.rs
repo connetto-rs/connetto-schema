@@ -38,7 +38,7 @@ impl Command {
     }
 }
 
-/// One policy that applies to `app`.
+/// One caller policy.
 #[derive(Clone, Debug)]
 pub struct Policy {
     pub name: String,
@@ -49,7 +49,7 @@ pub struct Policy {
     pub check: Option<String>,
 }
 
-/// A table under row security with the policies that apply to `app`.
+/// A table under row security with its caller policies.
 #[derive(Clone, Debug)]
 pub struct Table {
     pub schema: String,
@@ -70,11 +70,17 @@ impl Table {
 
     /// The combined `USING` clause the server applies for `command`, or
     /// `None` when no permissive policy admits a row.
-    fn combined(&self, command: Command) -> Option<String> {
+    fn combined(&self, command: Command, role: &str) -> Option<String> {
         let applying = || {
             self.policies
                 .iter()
                 .filter(move |policy| policy.commands.contains(&command))
+                .filter(move |policy| {
+                    policy
+                        .roles
+                        .iter()
+                        .any(|applies| applies == role || applies == "public")
+                })
         };
         let permissive: Vec<String> = applying()
             .filter(|policy| policy.permissive)
@@ -139,7 +145,7 @@ ORDER BY 1, 2";
 const POLICIES: &str = "
 SELECT policyname::text, permissive = 'PERMISSIVE', roles::text[], cmd, qual, with_check
 FROM pg_policies
-WHERE schemaname = $1 AND tablename = $2 AND (roles && ARRAY['app', 'public']::name[])
+WHERE schemaname = $1 AND tablename = $2 AND (roles && ARRAY['anon', 'authenticated', 'bot_installation', 'bot', 'delegated', 'public']::name[])
 ORDER BY policyname";
 
 const VIEWS: &str = "
@@ -153,7 +159,8 @@ FROM pg_class class JOIN pg_namespace namespace ON namespace.oid = class.relname
   JOIN pg_roles owner ON owner.oid = class.relowner
 WHERE class.relkind = 'v' AND (owner.rolbypassrls OR owner.rolsuper)
   AND namespace.nspname NOT IN ('pg_catalog', 'information_schema')
-  AND has_table_privilege('app', class.oid, 'SELECT')
+  AND EXISTS (SELECT 1 FROM unnest(ARRAY['anon', 'authenticated', 'bot_installation', 'bot', 'delegated']) caller(role)
+    WHERE has_table_privilege(caller.role, class.oid, 'SELECT'))
   AND NOT coalesce('security_invoker=true' = ANY (class.reloptions), false)
 ORDER BY 1, 2";
 
@@ -261,7 +268,7 @@ impl Catalog {
     }
 
     /// Writes the keys every persona reaches into the `reach` schema, as a
-    /// superuser so that `app` never sees the schema.
+    /// superuser so that `authenticated` never sees the schema.
     ///
     /// # Errors
     ///
@@ -275,13 +282,20 @@ impl Catalog {
             {
                 let reach = reach_table(&table.schema, &table.name, command);
                 create(client, &reach, table)?;
-                let Some(combined) = table.combined(command) else {
-                    continue;
-                };
                 for persona in personas {
+                    let Some(combined) = table.combined(command, persona.role()) else {
+                        continue;
+                    };
+                    let privilege = client.query_one(
+                        "SELECT CASE WHEN $3 = 'UPDATE' THEN has_any_column_privilege($1, $2, $3) ELSE has_table_privilege($1, $2, $3) END",
+                        &[&persona.role(), &table.qualified(), &command.keyword()],
+                    )?;
+                    if !privilege.get::<_, bool>(0) {
+                        continue;
+                    }
                     let (setup, select) = if command == Command::Select {
                         (
-                            format!("GRANT SELECT ON {} TO app;", table.quoted()),
+                            format!("GRANT SELECT ON {} TO {};", table.quoted(), persona.role()),
                             format!(
                                 "SELECT {{persona}}, {} FROM {}",
                                 keys(&table.key),
@@ -291,8 +305,9 @@ impl Catalog {
                     } else {
                         (
                             format!(
-                                "ALTER TABLE {0} DISABLE ROW LEVEL SECURITY; GRANT SELECT ON {0} TO app;",
-                                table.quoted()
+                                "ALTER TABLE {0} DISABLE ROW LEVEL SECURITY; GRANT SELECT ON {0} TO {1};",
+                                table.quoted(),
+                                persona.role()
                             ),
                             format!(
                                 "SELECT {{persona}}, {} FROM {} WHERE {combined}",
@@ -310,6 +325,13 @@ impl Catalog {
             let reach = reach_table(&view.schema, &view.name, Command::Select);
             create(client, &reach, &view.table)?;
             for persona in personas {
+                let privilege = client.query_one(
+                    "SELECT has_table_privilege($1, $2, 'SELECT')",
+                    &[&persona.role(), &format!("{}.{}", view.schema, view.name)],
+                )?;
+                if !privilege.get::<_, bool>(0) {
+                    continue;
+                }
                 let select = format!(
                     "SELECT {{persona}}, {} FROM {}.{}",
                     keys(&view.table.key),
@@ -328,7 +350,7 @@ impl Catalog {
     #[must_use]
     pub fn swap(&self, units: &[Unit]) -> Vec<String> {
         let mut statements = vec![
-            "GRANT USAGE ON SCHEMA reach TO app, authz_writer; GRANT SELECT ON ALL TABLES IN SCHEMA reach TO app, authz_writer"
+            "GRANT USAGE ON SCHEMA reach TO anon, authenticated, bot_installation, bot, delegated, authz_writer; GRANT SELECT ON ALL TABLES IN SCHEMA reach TO anon, authenticated, bot_installation, bot, delegated, authz_writer"
                 .to_owned(),
         ];
         for unit in units {
@@ -516,8 +538,7 @@ fn finish(client: &mut Client, reach: &str, key: &[String]) -> Result<(), Error>
     Ok(())
 }
 
-/// Copies the rows `select` returns as `app` acting as `persona` into
-/// `reach`, after `setup` in a transaction that is rolled back.
+/// Copies the persona's visible rows into `reach` within a rolled-back transaction.
 fn copy(
     client: &mut Client,
     persona: &Persona,
@@ -529,7 +550,7 @@ fn copy(
     {
         let mut transaction = client.transaction()?;
         transaction.batch_execute(setup)?;
-        transaction.batch_execute("SET LOCAL ROLE app")?;
+        transaction.batch_execute(persona.set_role_statement())?;
         for (name, value) in &persona.settings {
             transaction.batch_execute(&format!(
                 "SELECT set_config({}, {}, true)",
@@ -588,7 +609,7 @@ mod tests {
         Policy {
             name: name.to_owned(),
             permissive,
-            roles: vec!["app".to_owned()],
+            roles: vec!["authenticated".to_owned()],
             commands: commands.to_vec(),
             using: using.map(str::to_owned),
             check: None,
@@ -634,12 +655,16 @@ mod tests {
                 policy("d", true, &[Command::Delete], None),
             ],
         };
-        assert_eq!(table.combined(Command::Select).as_deref(), Some("((x))"));
         assert_eq!(
-            table.combined(Command::Update).as_deref(),
+            table.combined(Command::Select, "authenticated").as_deref(),
+            Some("((x))")
+        );
+        assert_eq!(
+            table.combined(Command::Update, "authenticated").as_deref(),
             Some("((x) OR (y)) AND (z)")
         );
-        assert_eq!(table.combined(Command::Delete), None);
+        assert_eq!(table.combined(Command::Delete, "authenticated"), None);
+        assert_eq!(table.combined(Command::Select, "delegated"), None);
     }
 
     #[test]

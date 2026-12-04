@@ -14,13 +14,13 @@ setup
 }
 
 session first
-setup { SET statement_timeout = '20s'; SET app.user_id = '00000000-0000-0000-0000-000000000002'; SET ROLE app; }
+setup { SET statement_timeout = '20s'; SET app.user_id = '00000000-0000-0000-0000-000000000002'; SET ROLE authenticated; }
 step first_begin { BEGIN ISOLATION LEVEL READ COMMITTED; }
 step first_write { DELETE FROM user_grants WHERE resource_namespace_id = (SELECT owned_namespace_id FROM users WHERE id = '00000000-0000-0000-0000-000000000002') AND resource_id = '00000000-0000-0000-0000-000000000001' AND user_id = '00000000-0000-0000-0000-000000000002'; SET CONSTRAINTS ALL IMMEDIATE; }
 step first_finish { COMMIT; }
 
 session second
-setup { SET statement_timeout = '20s'; SET app.user_id = '00000000-0000-0000-0000-000000000003'; SET ROLE app; }
+setup { SET statement_timeout = '20s'; SET app.user_id = '00000000-0000-0000-0000-000000000003'; SET ROLE authenticated; }
 step second_begin { BEGIN ISOLATION LEVEL READ COMMITTED; }
 step second_write { DELETE FROM user_grants WHERE resource_namespace_id = (SELECT owned_namespace_id FROM users WHERE id = '00000000-0000-0000-0000-000000000002') AND resource_id = '00000000-0000-0000-0000-000000000001' AND user_id = '00000000-0000-0000-0000-000000000003'; SET CONSTRAINTS ALL IMMEDIATE; }
 step second_finish { ROLLBACK; }

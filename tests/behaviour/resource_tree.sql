@@ -6,7 +6,7 @@ SELECT plan(21);
 
 SELECT pg_temp.provision('10000000-0000-7000-8000-000000000001', '10000000-0000-7000-8000-000000000002');
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000001');
-SET ROLE app;
+SET ROLE authenticated;
 SELECT pg_temp.found_organization(pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001');
 INSERT INTO resources (id, kind, organization_namespace_id, organization_id, parent_id, parent_kind, namespace_id, parent_namespace_id) VALUES ('40000000-0000-7000-8000-000000000001', 'folder', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', '20000000-0000-7000-8000-000000000001', 'organization', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'));
 SELECT pg_temp.create_child_resource('40000000-0000-7000-8000-000000000002', 'folder', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '40000000-0000-7000-8000-000000000001');
@@ -21,7 +21,7 @@ SELECT results_eq($query$SELECT parent_id, parent_kind::text FROM resources WHER
 
 RESET ROLE;
 SELECT throws_ok($statement$INSERT INTO resources (id, kind, organization_namespace_id, organization_id, namespace_id) VALUES ('40000000-0000-7000-8000-000000000099', 'folder', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'))$statement$, '23514', NULL, 'folder without parent is rejected');
-SET ROLE app;
+SET ROLE authenticated;
 
 SELECT throws_ok($statement$UPDATE resource_moves SET parent_namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), parent_id = '50000000-0000-7000-8000-000000000002' WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AND id = '40000000-0000-7000-8000-000000000001'$statement$, '23514', NULL, 'project cannot parent a resource');
 
@@ -36,7 +36,7 @@ SELECT is((SELECT parent_kind FROM resources WHERE kind IN ('folder', 'project')
 
 RESET ROLE;
 SELECT throws_ok($statement$INSERT INTO resources (id, kind, organization_namespace_id, organization_id, namespace_id) VALUES ('60000000-0000-7000-8000-00000000000a', 'ownable', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'))$statement$, '23514', NULL, 'ownable requires parent and creator');
-SET ROLE app;
+SET ROLE authenticated;
 
 INSERT INTO user_grants (resource_id, organization_namespace_id, organization_id, user_id, role, resource_namespace_id) VALUES ('40000000-0000-7000-8000-000000000002', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', '10000000-0000-7000-8000-000000000002', 'admin', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'));
 SELECT set_config('app.user_id', '10000000-0000-7000-8000-000000000002', true);
@@ -54,7 +54,7 @@ SELECT throws_ok($statement$INSERT INTO resources (id, kind, organization_namesp
 SELECT throws_ok($statement$UPDATE resources SET parent_namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), parent_id = '40000000-0000-7000-8000-000000000001', parent_kind = 'folder' WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AND id = '20000000-0000-7000-8000-000000000001'$statement$, '23514', NULL, 'organization cannot have a parent');
 SELECT throws_ok($statement$INSERT INTO resources (id, kind, organization_namespace_id, organization_id, parent_id, parent_kind, created_by_id, namespace_id, parent_namespace_id) VALUES ('60000000-0000-7000-8000-000000000063', 'ownable', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', '40000000-0000-7000-8000-000000000001', 'folder', '10000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000002'), pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'))$statement$, '23514', NULL, 'ownable requires a project parent');
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000001');
-SET ROLE app;
+SET ROLE authenticated;
 SELECT throws_ok($statement$UPDATE resources SET parent_namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), parent_id = '20000000-0000-7000-8000-000000000001' WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AND id = '40000000-0000-7000-8000-000000000001'$statement$, '42501', NULL, 'application cannot update a resource parent directly');
 SELECT throws_ok($statement$UPDATE resources SET parent_namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), parent_id = '20000000-0000-7000-8000-000000000001', archived_at = now() WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AND id = '40000000-0000-7000-8000-000000000001'$statement$, '42501', NULL, 'base table cannot combine movement and archive');
 SELECT throws_ok($statement$UPDATE resource_moves SET parent_namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), parent_id = '20000000-0000-7000-8000-000000000001', archived_at = now() WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AND id = '40000000-0000-7000-8000-000000000001'$statement$, '42703', NULL, 'move view exposes no archive column');
@@ -65,7 +65,7 @@ SELECT is_empty($query$UPDATE resource_moves SET parent_namespace_id = pg_temp.n
 SELECT throws_ok($statement$UPDATE resource_moves SET parent_namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), parent_id = '20000000-0000-7000-8000-000000000001' WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000002') AND id = '40000000-0000-7000-8000-00000000000a'$statement$, '44000', NULL, 'folder move requires destination administration');
 RESET ROLE;
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000002');
-SET ROLE app;
+SET ROLE authenticated;
 SELECT pg_temp.create_child_resource('50000000-0000-7000-8000-000000000004', 'project', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '40000000-0000-7000-8000-000000000002');
 SELECT throws_ok($statement$UPDATE resource_moves SET parent_namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), parent_id = '20000000-0000-7000-8000-000000000001' WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000002') AND id = '50000000-0000-7000-8000-000000000004'$statement$, '44000', NULL, 'project move requires destination administration');
 SELECT results_eq($query$UPDATE resource_moves SET parent_namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000002'), parent_id = '40000000-0000-7000-8000-00000000000a' WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000002') AND id = '50000000-0000-7000-8000-000000000004' RETURNING parent_id, parent_kind::text$query$, $expected$VALUES ('40000000-0000-7000-8000-00000000000a'::uuid, 'folder'::text)$expected$, 'project move derives its destination kind');

@@ -5,7 +5,7 @@ BEGIN;
 SELECT plan(9);
 SELECT pg_temp.provision('10000000-0000-7000-8000-000000000001', '10000000-0000-7000-8000-000000000002');
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000001');
-SET ROLE app;
+SET ROLE authenticated;
 SELECT pg_temp.found_organization(pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001');
 SELECT pg_temp.add_member(pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', '10000000-0000-7000-8000-000000000002');
 SELECT pg_temp.create_child_resource('40000000-0000-7000-8000-000000000001', 'folder', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001');
@@ -27,7 +27,7 @@ SELECT is_empty('SELECT id FROM resources WHERE parent_id IS NOT NULL', 'all sub
 SELECT is_empty('SELECT id FROM resources WHERE kind = ''ownable''', 'all subtree ownables are removed');
 SELECT results_eq($query$SELECT count(*)::int, count(DISTINCT old_row ->> 'id')::int FROM audit_events WHERE table_name = 'resources' AND operation = 'DELETE' AND actor_id = '10000000-0000-7000-8000-000000000001'$query$, $expected$VALUES (6, 6)$expected$, 'each deleted resource is audited with the caller');
 SET CONSTRAINTS ALL DEFERRED;
-SET ROLE app;
+SET ROLE authenticated;
 SELECT pg_temp.create_child_resource('40000000-0000-7000-8000-000000000003', 'folder', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001');
 SELECT pg_temp.create_child_resource('50000000-0000-7000-8000-000000000003', 'project', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '40000000-0000-7000-8000-000000000003');
 SELECT pg_temp.create_ownable('60000000-0000-7000-8000-000000000003', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '50000000-0000-7000-8000-000000000003', '10000000-0000-7000-8000-000000000001');

@@ -1,6 +1,6 @@
 CREATE SCHEMA authz;
 REVOKE ALL ON SCHEMA authz FROM PUBLIC;
-GRANT USAGE ON SCHEMA authz TO app, authz_owner, identity_writer;
+GRANT USAGE ON SCHEMA authz TO anon, authenticated, bot_installation, bot, delegated, authz_owner, authz_mover, identity_writer, app_registrar;
 
 CREATE TYPE authz.role AS ENUM ('reader', 'writer', 'admin');
 CREATE TYPE authz.resource_kind AS ENUM ('organization', 'folder', 'project', 'ownable');
@@ -8,6 +8,7 @@ CREATE TYPE authz.grantee_kind AS ENUM ('user', 'installation', 'team', 'organiz
 CREATE TYPE authz.membership_state AS ENUM ('active', 'deactivated');
 CREATE TYPE authz.team_role AS ENUM ('member', 'admin');
 CREATE TYPE authz.audit_operation AS ENUM ('INSERT', 'UPDATE', 'DELETE');
+CREATE TYPE authz.list_verb AS ENUM ('read', 'insert', 'update', 'delete');
 
 -- Holds no reference to its owner, which names it through `owned_namespace_id`, so a namespace outlives its owner.
 CREATE TABLE namespaces (
@@ -41,6 +42,7 @@ INSERT INTO grantees (namespace_id, id, kind) VALUES
 CREATE TABLE users (
   id UUID NOT NULL,
   owned_namespace_id UUID NOT NULL UNIQUE DEFAULT gen_random_uuid(),
+  agent_share_percent INTEGER NOT NULL DEFAULT 50 CHECK (agent_share_percent BETWEEN 0 AND 100),
   PRIMARY KEY (id),
   FOREIGN KEY (owned_namespace_id) REFERENCES namespaces (id) DEFERRABLE INITIALLY DEFERRED
 );
@@ -54,3 +56,6 @@ CREATE TABLE platform_operators (
 );
 ALTER TABLE platform_operators ENABLE ROW LEVEL SECURITY;
 ALTER TABLE platform_operators FORCE ROW LEVEL SECURITY;
+
+REVOKE ALL ON TABLE namespaces, grantees, users, platform_operators
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar;

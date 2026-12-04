@@ -16,11 +16,11 @@ use pg2sqlite::prelude::postgres_error;
 use pg2sqlite_runtime::statement_refusals::Authorizer;
 
 use crate::{
-    ColumnKind, HarnessError, Principal, TRANSLATION, TableShape, Verdict, ViewRows,
-    case_fold_functions,
+    ColumnKind, HarnessError, Principal, TableShape, Verdict, ViewRows, case_fold_functions,
     error::Context,
     jsonb_functions,
     model::{Line, cells, quote},
+    regex_functions,
 };
 
 diesel::define_sql_function! {
@@ -34,6 +34,15 @@ diesel::define_sql_function! {
 diesel::define_sql_function! {
     /// Answers `app.installation_id`.
     fn app_installation_id() -> Nullable<Text>;
+}
+diesel::define_sql_function! {
+    fn app_app_namespace_id() -> Nullable<Text>;
+}
+diesel::define_sql_function! {
+    fn app_app_id() -> Nullable<Text>;
+}
+diesel::define_sql_function! {
+    fn app_bot_list() -> Nullable<Text>;
 }
 diesel::define_sql_function! {
     /// Answers `app.link_ids`.
@@ -72,6 +81,7 @@ impl Replica {
     ///
     /// Returns an error when SQLite refuses a statement of the translation.
     pub fn new(principal: &Principal) -> Result<Self, HarnessError> {
+        let translation = principal.translation();
         let mut connection =
             SqliteConnection::establish(":memory:").map_err(|source| HarnessError::Connection {
                 target: "an in-memory replica".into(),
@@ -83,6 +93,9 @@ impl Replica {
         case_fold_functions()
             .register(&mut connection)
             .context(|| "registering the case fold functions".into())?;
+        regex_functions()
+            .register(&mut connection)
+            .context(|| "registering the regex function".into())?;
         register_settings(&mut connection, principal)
             .context(|| "registering the setting functions".into())?;
         // The schema's own seed rows are the server's writes, so the script runs exempt.
@@ -103,12 +116,12 @@ impl Replica {
             ::uuid::Uuid::new_v4().as_bytes().to_vec()
         })
         .context(|| "registering the random UUID function".into())?;
-        TRANSLATION
+        translation
             .script
             .register_functions(&mut connection)
             .context(|| "registering the helper functions".into())?;
         // A replica is a fresh database, so every file runs from scratch.
-        for statement in TRANSLATION.script.iter() {
+        for statement in translation.script.iter() {
             let text = statement.to_string();
             connection
                 .batch_execute(&text)
@@ -142,7 +155,9 @@ impl Replica {
         self.connection
             .batch_execute("BEGIN")
             .context(|| "opening a replica transaction".into())?;
-        let before_commit = TRANSLATION
+        let before_commit = self
+            .principal
+            .translation()
             .script
             .before_commit
             .iter()
@@ -167,9 +182,28 @@ impl Replica {
             .authorizer
             .refusal(&error)
             .unwrap_or_else(|| information.message().to_owned());
-        let sqlstate = sqlstate(*kind, &message);
+        let sqlstate = if self.left_off(&message) {
+            "42501".to_owned()
+        } else {
+            sqlstate(*kind, &message)
+        };
         self.rollback()?;
         Ok(Verdict::Refused { sqlstate, message })
+    }
+
+    /// Whether `message` is SQLite missing a table the translation left off
+    /// the replica, as it leaves every table the acting role holds no
+    /// privilege on, where PostgreSQL refuses the statement with `42501`.
+    fn left_off(&self, message: &str) -> bool {
+        message
+            .strip_prefix("no such table: ")
+            .is_some_and(|table| {
+                self.principal
+                    .translation()
+                    .manifest
+                    .iter()
+                    .all(|entry| entry.logical != table)
+            })
     }
 
     /// Rolls back the transaction a failed write left, which SQLite may
@@ -360,6 +394,14 @@ fn register_settings(
     app_installation_id_utils::register_nondeterministic_impl(connection, move || {
         installation.clone()
     })?;
+    let app_namespace = value("app.app_namespace_id");
+    app_app_namespace_id_utils::register_nondeterministic_impl(connection, move || {
+        app_namespace.clone()
+    })?;
+    let app = value("app.app_id");
+    app_app_id_utils::register_nondeterministic_impl(connection, move || app.clone())?;
+    let bot_list = value("app.bot_list");
+    app_bot_list_utils::register_nondeterministic_impl(connection, move || bot_list.clone())?;
     let links = value("app.link_ids");
     app_link_ids_utils::register_nondeterministic_impl(connection, move || links.clone())?;
     let email = value("app.verified_email");

@@ -3,11 +3,12 @@
 use std::{fmt::Write, path::Path};
 
 use connetto_schema_lint::{
-    IRREVERSIBLE_COLUMNS, RAISED_GROUPS, TENANT_ROOT, TENANT_TABLES,
+    ACTING_ROLES, IRREVERSIBLE_COLUMNS, RAISED_GROUPS, TENANT_ROOT, TENANT_TABLES,
     sqlippy::prelude::{Constrainer, DefaultConstrainer, Deployment, Level, ParserDB, TargetName},
 };
 use connetto_schema_replica::{
-    Principal, Replica, SERVER_DERIVED_TABLES, Scenario, TRANSLATION, setting_function,
+    Principal, Replica, SERVER_DERIVED_TABLES, Scenario, Translation, regex_functions,
+    setting_function,
 };
 use pg2sqlite::prelude::{Placement, TranslationWarning};
 use sql_traits::prelude::{ColumnLike, DatabaseLike, ForeignKeyLike, ParseOptions, TableLike};
@@ -20,13 +21,16 @@ const WARNINGS: &str = "warnings.txt";
 /// exactly the committed warnings. `UPDATE_EXPECT=1` rewrites the list.
 #[test]
 fn translation_loads() {
-    let mut replica =
-        Replica::new(&Principal::new([]).expect("no setting")).expect("replica loads");
-    assert_eq!(replica.integrity().expect("checks run"), Vec::new());
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(WARNINGS);
     let mut actual = String::new();
-    for warning in &TRANSLATION.warnings {
-        writeln!(actual, "{warning}").expect("writing to a String succeeds");
+    for kind in ACTING_ROLES {
+        let principal = Principal::new(kind, []).expect("declared caller kind");
+        let mut replica = Replica::new(&principal).expect("replica loads");
+        assert_eq!(replica.integrity().expect("checks run"), Vec::new());
+        writeln!(actual, "[{kind}]").expect("writing to a String succeeds");
+        for warning in &principal.translation().warnings {
+            writeln!(actual, "{warning}").expect("writing to a String succeeds");
+        }
     }
     if std::env::var_os("UPDATE_EXPECT").is_some() {
         std::fs::write(&path, &actual).expect("warning list written");
@@ -64,18 +68,23 @@ fn scenarios() {
 }
 
 /// The table holding the rows of the source table `logical` on the replica.
-fn physical(logical: &str) -> &'static str {
-    let entry = TRANSLATION
+fn physical<'a>(translation: &'a Translation, logical: &str) -> &'a str {
+    held(translation, logical).unwrap_or_else(|| panic!("the replica does not hold {logical}"))
+}
+
+/// The table holding the rows of the source table `logical` on the replica,
+/// if the caller kind's replica holds it.
+fn held<'a>(translation: &'a Translation, logical: &str) -> Option<&'a str> {
+    let entry = translation
         .manifest
         .iter()
-        .find(|entry| entry.logical == logical)
-        .unwrap_or_else(|| panic!("the replica does not hold {logical}"));
+        .find(|entry| entry.logical == logical)?;
     assert_eq!(entry.physical_placement, Placement::Main);
-    &entry.physical
+    Some(&entry.physical)
 }
 
 /// The deployment the replica serves, as its SQLite schema names it.
-fn replica_deployment() -> Deployment {
+fn replica_deployment(translation: &Translation) -> Deployment {
     let caller = format!(
         "unhex(replace(replace(replace(NULLIF({}(), ''), '-', ''), '{{', ''), '}}', ''))",
         setting_function("app.user_id")
@@ -93,22 +102,35 @@ fn replica_deployment() -> Deployment {
         .expect("verified email parses")
         .with_request_setting(&format!("{}()", setting_function("app.installation_id")))
         .expect("installation parses")
-        .with_tenant_key("main", physical(TENANT_ROOT), ["id"]);
+        .with_regex_function(regex_functions().matches);
+    if let Some(table) = held(translation, TENANT_ROOT) {
+        deployment = deployment.with_tenant_key("main", table, ["namespace_id", "id"]);
+    }
     for table in TENANT_TABLES {
-        deployment = deployment.with_tenant_key("main", physical(table), ["organization_id"]);
-    }
-    for (table, column) in IRREVERSIBLE_COLUMNS {
-        deployment = deployment.with_irreversible_column("main", physical(table), *column);
-    }
-    for entry in &TRANSLATION.manifest {
-        // Connetto applies the server's changesets to every replica table.
-        deployment = deployment.with_subscribed_table("main", physical(&entry.logical));
-        if !SERVER_DERIVED_TABLES.contains(&entry.logical.as_str()) {
-            deployment = deployment.with_client_written_table("main", physical(&entry.logical));
+        if let Some(table) = held(translation, table) {
+            deployment = deployment.with_tenant_key(
+                "main",
+                table,
+                ["organization_namespace_id", "organization_id"],
+            );
         }
     }
-    let schema = &TRANSLATION.schema;
-    for warning in &TRANSLATION.warnings {
+    for (table, column) in IRREVERSIBLE_COLUMNS {
+        if let Some(table) = held(translation, table) {
+            deployment = deployment.with_irreversible_column("main", table, *column);
+        }
+    }
+    for entry in &translation.manifest {
+        // Connetto applies the server's changesets to every replica table.
+        deployment =
+            deployment.with_subscribed_table("main", physical(translation, &entry.logical));
+        if !SERVER_DERIVED_TABLES.contains(&entry.logical.as_str()) {
+            deployment =
+                deployment.with_client_written_table("main", physical(translation, &entry.logical));
+        }
+    }
+    let schema = &translation.schema;
+    for warning in &translation.warnings {
         let TranslationWarning::HiddenReferencedRows { name, table, .. } = warning else {
             continue;
         };
@@ -129,15 +151,19 @@ fn replica_deployment() -> Deployment {
         let referenced = foreign_key
             .referenced_table(schema)
             .expect("referenced source table resolves");
+        // A table the acting role holds no privilege on is left off the replica, so no key there can name it.
+        let Some(referenced_table) = held(translation, referenced.table_name()) else {
+            continue;
+        };
         deployment = deployment.with_external_foreign_key(
             "main",
-            physical(table),
+            physical(translation, table),
             foreign_key
                 .host_columns(schema)
                 .expect("host columns resolve")
                 .map(ColumnLike::column_name),
             "main",
-            physical(referenced.table_name()),
+            referenced_table,
             foreign_key
                 .referenced_columns(schema)
                 .expect("referenced columns resolve")
@@ -150,31 +176,45 @@ fn replica_deployment() -> Deployment {
 /// `SQLippy` reports nothing on the SQLite schema the replica runs.
 #[test]
 fn sqlippy_reports_nothing() {
-    let mut script = String::new();
-    for statement in TRANSLATION.script.iter() {
-        writeln!(script, "{statement};").expect("writing to a String succeeds");
+    for kind in ACTING_ROLES {
+        let principal = Principal::new(kind, []).expect("declared caller kind");
+        let translation = principal.translation();
+        let mut script = String::new();
+        for statement in translation.script.iter() {
+            writeln!(script, "{statement};").expect("writing to a String succeeds");
+        }
+        let database = ParseOptions::default()
+            .parse::<SQLiteDialect>(&script)
+            .expect("the replica parses as SQLite");
+        let mut constrainer = DefaultConstrainer::<ParserDB>::default();
+        constrainer.set_deployment(replica_deployment(translation));
+        for group in RAISED_GROUPS {
+            constrainer.set_group_level(group, Level::Warn);
+        }
+        // The replica holds only the rows the acting role reads, so pg2sqlite leaves the reference check of each foreign key to the server
+        for table in ["grants", "resources"]
+            .into_iter()
+            .filter_map(|table| held(translation, table))
+        {
+            constrainer.allow_table("polymorphic_reference", TargetName::new(table, false));
+        }
+        // A membership names the invitation that admitted it, and none when it was not invited, as the lint allows on the source.
+        if held(translation, "memberships").is_some() {
+            constrainer.allow_table(
+                "nullable_unique_column",
+                TargetName::new("memberships_rls", false),
+            );
+        }
+        let findings: Vec<String> = constrainer
+            .diagnostics(&database)
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        assert!(
+            findings.is_empty(),
+            "{} SQLippy findings on the {kind} replica\n{}",
+            findings.len(),
+            findings.join("\n")
+        );
     }
-    let database = ParseOptions::default()
-        .parse::<SQLiteDialect>(&script)
-        .expect("the replica parses as SQLite");
-    let mut constrainer = DefaultConstrainer::<ParserDB>::default();
-    constrainer.set_deployment(replica_deployment());
-    for group in RAISED_GROUPS {
-        constrainer.set_group_level(group, Level::Warn);
-    }
-    // The replica holds only the rows the acting role reads, so pg2sqlite leaves the reference check of each foreign key to the server
-    for table in ["grants_rls", "resources_rls"] {
-        constrainer.allow_table("polymorphic_reference", TargetName::new(table, false));
-    }
-    let findings: Vec<String> = constrainer
-        .diagnostics(&database)
-        .iter()
-        .map(ToString::to_string)
-        .collect();
-    assert!(
-        findings.is_empty(),
-        "{} SQLippy findings on the replica\n{}",
-        findings.len(),
-        findings.join("\n")
-    );
 }

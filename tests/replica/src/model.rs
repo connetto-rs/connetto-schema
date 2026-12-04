@@ -4,12 +4,24 @@ use std::{collections::BTreeSet, fmt};
 
 use thiserror::Error;
 
-use crate::{HarnessError, SETTINGS};
+use crate::{HarnessError, SETTINGS, TRANSLATIONS, Translation};
+
+/// Invalid caller identity or settings.
+#[derive(Debug, Error)]
+pub enum PrincipalError {
+    #[error("unknown caller kind `{0}`")]
+    Kind(String),
+    #[error("unknown setting `{0}`")]
+    Setting(String),
+    #[error("`app_namespace` and `app` must be set together")]
+    AppPair,
+}
 
 /// The session settings one request runs under, every one of [`SETTINGS`]
 /// present and the unset ones empty, as `pg_temp.act` leaves them.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Principal {
+    kind: usize,
     values: Vec<(&'static str, String)>,
 }
 
@@ -19,8 +31,15 @@ impl Principal {
     ///
     /// # Errors
     ///
-    /// Returns the key when it names none of [`SETTINGS`].
-    pub fn new<'a>(values: impl IntoIterator<Item = (&'a str, &'a str)>) -> Result<Self, String> {
+    /// Returns an error for an unknown kind, setting, or incomplete app pair.
+    pub fn new<'a>(
+        kind: &str,
+        values: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> Result<Self, PrincipalError> {
+        let kind = connetto_schema_lint::ACTING_ROLES
+            .iter()
+            .position(|role| *role == kind)
+            .ok_or_else(|| PrincipalError::Kind(kind.to_owned()))?;
         let mut settings: Vec<(&'static str, String)> = SETTINGS
             .iter()
             .map(|(_, setting)| (*setting, String::new()))
@@ -29,10 +48,35 @@ impl Principal {
             let index = SETTINGS
                 .iter()
                 .position(|(name, _)| *name == key)
-                .ok_or_else(|| key.to_owned())?;
+                .ok_or_else(|| PrincipalError::Setting(key.to_owned()))?;
             value.clone_into(&mut settings[index].1);
         }
-        Ok(Self { values: settings })
+        let principal = Self {
+            kind,
+            values: settings,
+        };
+        if principal.value("app.app_namespace_id").is_empty()
+            != principal.value("app.app_id").is_empty()
+        {
+            return Err(PrincipalError::AppPair);
+        }
+        Ok(principal)
+    }
+
+    /// The PostgreSQL role for this caller.
+    #[must_use]
+    pub fn kind(&self) -> &'static str {
+        connetto_schema_lint::ACTING_ROLES[self.kind]
+    }
+
+    /// The translation for this caller's role.
+    ///
+    /// # Panics
+    ///
+    /// Panics if PostgreSQL is unavailable or the schema cannot be translated.
+    #[must_use]
+    pub fn translation(&self) -> &'static Translation {
+        &TRANSLATIONS[self.kind]
     }
 
     /// Each setting with its value, empty when unset.
@@ -53,19 +97,12 @@ impl Principal {
 
 impl fmt::Display for Principal {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mut first = true;
+        write!(formatter, "kind={}", self.kind())?;
         for (key, setting) in SETTINGS {
             let value = self.value(setting);
             if !value.is_empty() {
-                if !first {
-                    formatter.write_str(" ")?;
-                }
-                write!(formatter, "{key}={value}")?;
-                first = false;
+                write!(formatter, " {key}={value}")?;
             }
-        }
-        if first {
-            formatter.write_str("anonymous")?;
         }
         Ok(())
     }

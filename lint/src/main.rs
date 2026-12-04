@@ -12,9 +12,10 @@ use connetto_schema_source::{bootstrap, slices};
 
 fn main() -> ExitCode {
     let bootstrap = bootstrap().expect("cluster bootstrap");
-    let schema = bootstrap.clone() + &slices().expect("schema slices");
     let cluster =
         ParserDB::parse::<PostgreSqlDialect>(&bootstrap).expect("cluster bootstrap parses");
+    let schema =
+        bootstrap + &connetto_schema_lint::reader_bootstrap() + &slices().expect("schema slices");
     let database = ParserDB::parse::<PostgreSqlDialect>(&schema).expect("schema parses");
     let findings = constrainer(deployment(&cluster)).diagnostics(&database);
     for finding in &findings {

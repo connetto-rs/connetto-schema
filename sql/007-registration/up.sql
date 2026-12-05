@@ -2,6 +2,7 @@ GRANT SELECT, DELETE, UPDATE (id) ON app_registration_codes TO authz_owner;
 GRANT SELECT, UPDATE (public_key) ON apps TO authz_owner;
 GRANT SELECT, INSERT ON app_list_versions, app_list_entries TO authz_owner;
 
+-- Validates and stores a versioned app list during registration or publication.
 CREATE FUNCTION authz_private.insert_app_list(target_namespace UUID, target_app UUID, target_version BIGINT, entries JSONB) RETURNS VOID
 LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
@@ -32,6 +33,7 @@ ALTER FUNCTION authz_private.insert_app_list(UUID, UUID, BIGINT, JSONB) OWNER TO
 REVOKE EXECUTE ON FUNCTION authz_private.insert_app_list(UUID, UUID, BIGINT, JSONB)
   FROM PUBLIC, anon, authenticated, bot_installation, bot, delegated, identity_writer, app_registrar;
 
+-- Lets the app registrar consume a valid code to register a public key and initial list.
 CREATE FUNCTION authz.redeem_registration_code(code_namespace UUID, code_id UUID, secret BYTEA, public_key BYTEA, entries JSONB) RETURNS VOID
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
@@ -65,6 +67,7 @@ BEGIN
 END
 $$;
 
+-- Lets the app registrar publish an increasing list version for the identified registered app.
 CREATE FUNCTION authz.publish_list_version(app_namespace UUID, app_id UUID, version BIGINT, entries JSONB) RETURNS VOID
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN

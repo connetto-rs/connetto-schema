@@ -2,6 +2,7 @@ CREATE SCHEMA authz_private;
 REVOKE ALL ON SCHEMA authz_private FROM PUBLIC;
 GRANT USAGE ON SCHEMA authz_private TO authz_owner;
 
+-- Checks the requested table operation against the supplied caller kind's bot list for policy helpers.
 CREATE FUNCTION authz_private.list_allows(caller_kind TEXT, table_name TEXT, verb authz.list_verb) RETURNS BOOLEAN
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT caller_kind NOT IN ('bot', 'bot_installation', 'delegated')
@@ -20,17 +21,20 @@ GRANT SELECT ON grantees, users, platform_operators, organizations, memberships,
   share_links, resources, grants, user_grants, user_blocks, installation_blocks, app_installations, installation_permissions TO authz_owner;
 GRANT SELECT ON namespaces TO authz_owner;
 
+-- Reads the active role for authorization wrappers.
 CREATE FUNCTION authz.caller_kind() RETURNS TEXT
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT current_setting('role')
 $$;
 ALTER FUNCTION authz.caller_kind() OWNER TO authz_owner;
 
+-- Reads the request's user identity for authorization helpers and the identity writer.
 CREATE FUNCTION authz.caller_id() RETURNS UUID
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT NULLIF(current_setting('app.user_id', true), '')::uuid
 $$;
 
+-- Returns the request user only for authenticated and delegated callers used by policy helpers.
 CREATE FUNCTION authz_private.user_id(caller_kind TEXT) RETURNS UUID
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT CASE WHEN caller_kind IN ('authenticated', 'delegated')
@@ -50,22 +54,26 @@ BEGIN
 END
 $$;
 
+-- Extracts the validated installation identifier for authorization helpers.
 CREATE FUNCTION authz.acting_installation_id() RETURNS UUID
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT id FROM authz.acting_installation()
 $$;
 
+-- Extracts the validated installation namespace for authorization helpers.
 CREATE FUNCTION authz.acting_installation_namespace_id() RETURNS UUID
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT CASE WHEN id IS NOT NULL THEN namespace_id END FROM authz.acting_installation()
 $$;
 
+-- Reads the request's app namespace for app policies and registration.
 CREATE FUNCTION authz.acting_app_namespace_id() RETURNS UUID
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT NULLIF(current_setting('app.app_namespace_id', true), '')::UUID
 $$;
 ALTER FUNCTION authz.acting_app_namespace_id() OWNER TO authz_owner;
 
+-- Reads the request's app identifier for app policies and registration.
 CREATE FUNCTION authz.acting_app_id() RETURNS UUID
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT NULLIF(current_setting('app.app_id', true), '')::UUID
@@ -80,16 +88,19 @@ LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_te
   FROM jsonb_to_recordset(NULLIF(current_setting('app.link_ids', true), '')::jsonb) AS link (namespace_id uuid, id uuid)
 $$;
 
+-- Normalizes the request's verified email for invitation policies and acceptance.
 CREATE FUNCTION authz.verified_email() RETURNS TEXT
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT lower(NULLIF(current_setting('app.verified_email', true), ''))
 $$;
 
+-- Supplies the depth limit for team and resource tree checks.
 CREATE FUNCTION authz.max_tree_depth() RETURNS INTEGER
 LANGUAGE sql IMMUTABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT 20
 $$;
 
+-- Finds live user and installation blocks for helpers evaluating the supplied caller kind.
 CREATE FUNCTION authz_private.blocking_organizations(caller_kind TEXT) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT block.organization_namespace_id, block.organization_id FROM public.user_blocks block
@@ -117,6 +128,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
       IN (SELECT * FROM authz_private.blocking_organizations(caller_kind)))
 $$;
 
+-- Finds unblocked installation permissions meeting the requested role for resource access helpers.
 CREATE FUNCTION authz_private.capped_kinds(caller_kind TEXT, min_role authz.role)
 RETURNS TABLE (organization_namespace_id UUID, organization_id UUID, kind authz.resource_kind)
 LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -129,6 +141,7 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_tem
       IN (SELECT * FROM authz_private.blocking_organizations(caller_kind)))
 $$;
 
+-- Finds active memberships within installation caps and blocks for the supplied caller kind.
 CREATE FUNCTION authz_private.member_organizations(caller_kind TEXT) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
   SELECT membership.organization_namespace_id, membership.organization_id FROM public.memberships membership
@@ -140,6 +153,7 @@ LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_te
       IN (SELECT * FROM authz_private.blocking_organizations(caller_kind)))
 $$;
 
+-- Collects eligible audiences, links, memberships and ancestor teams for grant evaluation.
 CREATE FUNCTION authz_private.caller_grantees(caller_kind TEXT) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
   WITH RECURSIVE reached (namespace_id, id) AS (
@@ -209,6 +223,7 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog
     )
 $$;
 
+-- Traverses granted containers and their folder or project descendants for residual access checks.
 CREATE FUNCTION authz_private.residual_read_containers(caller_kind TEXT, min_role authz.role, audiences BOOLEAN) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
   WITH RECURSIVE containers (namespace_id, id) AS (
@@ -223,6 +238,7 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog
   SELECT containers.namespace_id, containers.id FROM containers
 $$;
 
+-- Adds immediate children of reachable containers for residual resource access checks.
 CREATE FUNCTION authz_private.residual_read_reached(caller_kind TEXT, min_role authz.role, audiences BOOLEAN) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
   WITH containers AS MATERIALIZED (
@@ -234,6 +250,7 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog
   WHERE (child.parent_namespace_id, child.parent_id) IN (SELECT * FROM containers)
 $$;
 
+-- Applies installation kind caps to residual resource access for the supplied caller kind.
 CREATE FUNCTION authz_private.residual_read_resources(caller_kind TEXT, min_role authz.role, audiences BOOLEAN) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
   SELECT resource.namespace_id, resource.id FROM public.resources resource
@@ -243,6 +260,7 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog
         IN (SELECT * FROM authz_private.capped_kinds(caller_kind, min_role)))
 $$;
 
+-- Finds organization grants satisfying the requested resource kind cap for access helpers.
 CREATE FUNCTION authz_private.organization_resources_with(caller_kind TEXT, resource_kind authz.resource_kind, min_role authz.role)
 RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
@@ -254,6 +272,7 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog
         IN (SELECT * FROM authz_private.capped_kinds(caller_kind, min_role)))
 $$;
 
+-- Combines organization-wide and residual resource access for helpers evaluating a caller kind.
 CREATE FUNCTION authz_private.resources_with(caller_kind TEXT, min_role authz.role) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
   WITH granted AS MATERIALIZED (
@@ -295,6 +314,7 @@ LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_te
     AND (resource.namespace_id, resource.id) IN (SELECT * FROM authz_private.residual_read_resources(caller_kind, 'writer'::authz.role, false))
 $$;
 
+-- Computes grantable resource and role pairs from administrator and sharing-writer access.
 CREATE FUNCTION authz_private.sharable_grants(caller_kind TEXT) RETURNS TABLE (resource_namespace_id UUID, resource_id UUID, role authz.role)
 LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
   SELECT resource.namespace_id, resource.id, allowed.role
@@ -305,6 +325,7 @@ LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_te
   CROSS JOIN (VALUES ('reader'::authz.role), ('writer'::authz.role)) allowed(role)
 $$;
 
+-- Collects administrator and sharing-writer resources for grant visibility helpers.
 CREATE FUNCTION authz_private.sharable_resources(caller_kind TEXT) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
   SELECT resource.namespace_id, resource.id FROM authz_private.resources_with(caller_kind, 'admin') resource
@@ -312,6 +333,7 @@ LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_te
   SELECT resource.namespace_id, resource.id FROM authz_private.writer_sharable_resources(caller_kind) resource
 $$;
 
+-- Finds active co-members within readable, unblocked organizations for user visibility policies.
 CREATE FUNCTION authz_private.co_member_users(caller_kind TEXT) RETURNS SETOF UUID
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT membership.user_id FROM public.memberships membership
@@ -322,6 +344,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
       IN (SELECT * FROM authz_private.blocking_organizations(caller_kind)))
 $$;
 
+-- Finds teams administered through active memberships within installation caps for policy wrappers.
 CREATE FUNCTION authz_private.administered_teams(caller_kind TEXT) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT member.team_namespace_id, member.team_id FROM public.team_members member
@@ -339,18 +362,21 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
       IN (SELECT * FROM authz_private.blocking_organizations(caller_kind)))
 $$;
 
+-- Finds organizations containing administered teams for the per-kind authorization helpers.
 CREATE FUNCTION authz_private.team_admin_organizations(caller_kind TEXT) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT team.organization_namespace_id, team.organization_id FROM public.teams team
   WHERE (team.namespace_id, team.id) IN (SELECT * FROM authz_private.administered_teams(caller_kind))
 $$;
 
+-- Finds organizations containing accessible resources at the requested role for policy wrappers.
 CREATE FUNCTION authz_private.organizations_reaching(caller_kind TEXT, min_role authz.role) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
   SELECT resource.organization_namespace_id, resource.organization_id FROM public.resources resource
   WHERE (resource.namespace_id, resource.id) IN (SELECT * FROM authz_private.resources_with(caller_kind, min_role))
 $$;
 
+-- Finds organization-level grants within installation caps for the per-kind policy helpers.
 CREATE FUNCTION authz_private.organizations_with(caller_kind TEXT, min_role authz.role) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
   SELECT resource.organization_namespace_id, resource.organization_id FROM public.resources resource
@@ -360,6 +386,7 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog
         IN (SELECT * FROM authz_private.capped_kinds(caller_kind, min_role)))
 $$;
 
+-- Finds unfounded organizations created by the unblocked caller acting without an installation.
 CREATE FUNCTION authz_private.founded_organizations(caller_kind TEXT) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   WITH caller AS MATERIALIZED (
@@ -372,6 +399,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
     AND NOT ((organization.namespace_id, organization.id) IN (SELECT * FROM authz_private.blocking_organizations(caller_kind)))
 $$;
 
+-- Finds live unaccepted email invitations within installation caps for the caller-kind wrapper.
 CREATE FUNCTION authz_private.pending_invitations(caller_kind TEXT)
 RETURNS TABLE (organization_namespace_id UUID, organization_id UUID, namespace_id UUID, id UUID)
 LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$

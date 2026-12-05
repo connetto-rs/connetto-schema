@@ -24,6 +24,7 @@ GRANT INSERT (organization_namespace_id, organization_id, resource_namespace_id,
   ON user_grants TO authz_writer;
 GRANT DELETE ON resources TO authz_writer;
 
+-- Serializes operator grant checks and requires finite support expiry for grant and operator triggers.
 CREATE FUNCTION authz_write.require_support_expiry(target_user UUID) RETURNS VOID
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
@@ -41,6 +42,7 @@ BEGIN
 END
 $$;
 
+-- Checks the recipient's support grant expiry after user grant writes.
 CREATE FUNCTION authz_write.check_grant_support_expiry() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
@@ -49,6 +51,7 @@ BEGIN
 END
 $$;
 
+-- Checks existing support grants when a platform operator identity is added or changed.
 CREATE FUNCTION authz_write.check_operator_support_expiry() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
@@ -57,16 +60,20 @@ BEGIN
 END
 $$;
 
+-- After grant insertion, rejects unbounded support access for platform operators.
 CREATE TRIGGER user_grants_support_expiry AFTER INSERT ON user_grants
   FOR EACH ROW WHEN ((NEW.expires_at IS NULL OR NOT isfinite(NEW.expires_at)))
   EXECUTE FUNCTION authz_write.check_grant_support_expiry();
+-- After recipient or expiry updates, rechecks unbounded support access for platform operators.
 CREATE TRIGGER user_grants_update_support_expiry AFTER UPDATE ON user_grants
   FOR EACH ROW WHEN ((NEW.expires_at IS NULL OR NOT isfinite(NEW.expires_at))
     AND (OLD.user_id, OLD.expires_at)
       IS DISTINCT FROM (NEW.user_id, NEW.expires_at))
   EXECUTE FUNCTION authz_write.check_grant_support_expiry();
+-- After operator insertion, requires finite expiry on that user's grants.
 CREATE TRIGGER platform_operators_support_expiry AFTER INSERT ON platform_operators
   FOR EACH ROW EXECUTE FUNCTION authz_write.check_operator_support_expiry();
+-- After operator identity updates, requires finite expiry on the replacement user's grants.
 CREATE TRIGGER platform_operators_update_support_expiry AFTER UPDATE ON platform_operators
   FOR EACH ROW WHEN (OLD.id IS DISTINCT FROM NEW.id)
   EXECUTE FUNCTION authz_write.check_operator_support_expiry();
@@ -81,6 +88,7 @@ BEGIN
 END
 $$;
 
+-- Removes the former grantee when its subtype row is deleted or rekeyed.
 CREATE FUNCTION authz_write.delete_grantee() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
@@ -98,46 +106,65 @@ BEGIN
 END
 $$;
 
+-- After user insertion, creates the user's owned namespace.
 CREATE TRIGGER users_namespace AFTER INSERT ON users
   FOR EACH ROW EXECUTE FUNCTION authz_write.insert_namespace();
+-- After installation insertion, creates the installation's owned namespace.
 CREATE TRIGGER app_installations_namespace AFTER INSERT ON app_installations
   FOR EACH ROW EXECUTE FUNCTION authz_write.insert_namespace();
 
+-- After organization insertion, creates its matching grantee.
 CREATE TRIGGER organizations_grantee AFTER INSERT ON organizations FOR EACH ROW EXECUTE FUNCTION authz_write.insert_grantee();
+-- After organization key updates, creates the replacement grantee.
 CREATE TRIGGER organizations_grantee_key_changed AFTER UPDATE ON organizations
   FOR EACH ROW WHEN ((OLD.namespace_id, OLD.id) IS DISTINCT FROM (NEW.namespace_id, NEW.id))
   EXECUTE FUNCTION authz_write.insert_grantee();
+-- After organization deletion, removes its grantee.
 CREATE TRIGGER organizations_grantee_removed AFTER DELETE ON organizations FOR EACH ROW EXECUTE FUNCTION authz_write.delete_grantee();
+-- After organization key updates, removes the former grantee.
 CREATE TRIGGER organizations_grantee_rekeyed AFTER UPDATE ON organizations
   FOR EACH ROW WHEN ((OLD.namespace_id, OLD.id) IS DISTINCT FROM (NEW.namespace_id, NEW.id))
   EXECUTE FUNCTION authz_write.delete_grantee();
+-- After team insertion, creates its matching grantee.
 CREATE TRIGGER teams_grantee AFTER INSERT ON teams FOR EACH ROW EXECUTE FUNCTION authz_write.insert_grantee();
+-- After team key updates, creates the replacement grantee.
 CREATE TRIGGER teams_grantee_key_changed AFTER UPDATE ON teams
   FOR EACH ROW WHEN ((OLD.namespace_id, OLD.id) IS DISTINCT FROM (NEW.namespace_id, NEW.id))
   EXECUTE FUNCTION authz_write.insert_grantee();
+-- After team deletion, removes its grantee.
 CREATE TRIGGER teams_grantee_removed AFTER DELETE ON teams FOR EACH ROW EXECUTE FUNCTION authz_write.delete_grantee();
+-- After team key updates, removes the former grantee.
 CREATE TRIGGER teams_grantee_rekeyed AFTER UPDATE ON teams
   FOR EACH ROW WHEN ((OLD.namespace_id, OLD.id) IS DISTINCT FROM (NEW.namespace_id, NEW.id))
   EXECUTE FUNCTION authz_write.delete_grantee();
+-- After share link insertion, creates its matching grantee.
 CREATE TRIGGER share_links_grantee AFTER INSERT ON share_links FOR EACH ROW EXECUTE FUNCTION authz_write.insert_grantee();
+-- After share link key updates, creates the replacement grantee.
 CREATE TRIGGER share_links_grantee_key_changed AFTER UPDATE ON share_links
   FOR EACH ROW WHEN ((OLD.namespace_id, OLD.id) IS DISTINCT FROM (NEW.namespace_id, NEW.id))
   EXECUTE FUNCTION authz_write.insert_grantee();
+-- After share link deletion, removes its grantee.
 CREATE TRIGGER share_links_grantee_removed AFTER DELETE ON share_links FOR EACH ROW EXECUTE FUNCTION authz_write.delete_grantee();
+-- After share link key updates, removes the former grantee.
 CREATE TRIGGER share_links_grantee_rekeyed AFTER UPDATE ON share_links
   FOR EACH ROW WHEN ((OLD.namespace_id, OLD.id) IS DISTINCT FROM (NEW.namespace_id, NEW.id))
   EXECUTE FUNCTION authz_write.delete_grantee();
+-- After installation insertion, creates its matching grantee.
 CREATE TRIGGER app_installations_grantee AFTER INSERT ON app_installations
   FOR EACH ROW EXECUTE FUNCTION authz_write.insert_grantee();
+-- After installation key updates, creates the replacement grantee.
 CREATE TRIGGER app_installations_grantee_key_changed AFTER UPDATE ON app_installations
   FOR EACH ROW WHEN ((OLD.namespace_id, OLD.id) IS DISTINCT FROM (NEW.namespace_id, NEW.id))
   EXECUTE FUNCTION authz_write.insert_grantee();
+-- After installation deletion, removes its grantee.
 CREATE TRIGGER app_installations_grantee_removed AFTER DELETE ON app_installations
   FOR EACH ROW EXECUTE FUNCTION authz_write.delete_grantee();
+-- After installation key updates, removes the former grantee.
 CREATE TRIGGER app_installations_grantee_rekeyed AFTER UPDATE ON app_installations
   FOR EACH ROW WHEN ((OLD.namespace_id, OLD.id) IS DISTINCT FROM (NEW.namespace_id, NEW.id))
   EXECUTE FUNCTION authz_write.delete_grantee();
 
+-- Rejects surviving grantees without matching subtype rows during deferred grantee checks.
 CREATE FUNCTION authz_write.check_grantee_subtype() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
@@ -160,10 +187,12 @@ BEGIN
 END
 $$;
 
+-- After grantee insertion or updates, defers checking that the matching subtype exists.
 CREATE CONSTRAINT TRIGGER grantees_subtype_required AFTER INSERT OR UPDATE ON grantees
   DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.kind IN ('organization', 'team', 'link', 'installation'))
   EXECUTE FUNCTION authz_write.check_grantee_subtype();
 
+-- Sets initial archive timestamps and preserves existing ones during resource writes.
 CREATE FUNCTION authz.stamp_archived_at() RETURNS TRIGGER
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
@@ -178,6 +207,7 @@ BEGIN
 END
 $$;
 
+-- Sets initial revocation timestamps and preserves existing ones during share link writes.
 CREATE FUNCTION authz.stamp_revoked_at() RETURNS TRIGGER
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
@@ -192,12 +222,15 @@ BEGIN
 END
 $$;
 
+-- Before resource insertion or archive timestamp updates, stamps the first archive time.
 CREATE TRIGGER resources_stamp_archived_at BEFORE INSERT OR UPDATE OF archived_at ON resources
   FOR EACH ROW EXECUTE FUNCTION authz.stamp_archived_at();
+-- Before share link insertion or revocation timestamp updates, stamps the first revocation time.
 CREATE TRIGGER share_links_stamp_revoked_at BEFORE INSERT OR UPDATE OF revoked_at ON share_links
   FOR EACH ROW EXECUTE FUNCTION authz.stamp_revoked_at();
 REVOKE EXECUTE ON FUNCTION authz.stamp_archived_at(), authz.stamp_revoked_at() FROM PUBLIC, authenticated;
 
+-- Copies parent kind and archive state during resource insertion or reparenting.
 CREATE FUNCTION authz_write.copy_resource_archive() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
@@ -209,6 +242,7 @@ BEGIN
 END
 $$;
 
+-- Copies resource archive state during grant insertion or resource reassignment.
 CREATE FUNCTION authz_write.copy_grant_archive() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
@@ -218,6 +252,7 @@ BEGIN
 END
 $$;
 
+-- Mirrors parent archive state into inherited archive state during resource updates.
 CREATE FUNCTION authz_write.inherit_resource_archive() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
@@ -226,26 +261,34 @@ BEGIN
 END
 $$;
 
+-- Before resource insertion, copies the parent's kind and archive state.
 CREATE TRIGGER resources_copy_archive BEFORE INSERT ON resources
   FOR EACH ROW EXECUTE FUNCTION authz_write.copy_resource_archive();
+-- Before resource reparenting, refreshes the parent's kind and archive state.
 CREATE TRIGGER resources_move_copy_archive BEFORE UPDATE ON resources
   FOR EACH ROW WHEN ((OLD.parent_namespace_id, OLD.parent_id) IS DISTINCT FROM (NEW.parent_namespace_id, NEW.parent_id))
   EXECUTE FUNCTION authz_write.copy_resource_archive();
+-- Before parent archive state updates, refreshes the resource's inherited archive state.
 CREATE TRIGGER resources_update_inherit_archive BEFORE UPDATE OF parent_archived ON resources
   FOR EACH ROW WHEN (OLD.parent_archived IS DISTINCT FROM NEW.parent_archived)
   EXECUTE FUNCTION authz_write.inherit_resource_archive();
+-- Before grant insertion, copies the resource's archive state.
 CREATE TRIGGER grants_copy_archive BEFORE INSERT ON grants
   FOR EACH ROW EXECUTE FUNCTION authz_write.copy_grant_archive();
+-- Before grant resource reassignment, refreshes the resource's archive state.
 CREATE TRIGGER grants_move_copy_archive BEFORE UPDATE ON grants
   FOR EACH ROW WHEN ((OLD.resource_namespace_id, OLD.resource_id) IS DISTINCT FROM (NEW.resource_namespace_id, NEW.resource_id))
   EXECUTE FUNCTION authz_write.copy_grant_archive();
 
+-- Before user grant insertion, copies the resource's archive state.
 CREATE TRIGGER user_grants_copy_archive BEFORE INSERT ON user_grants
   FOR EACH ROW EXECUTE FUNCTION authz_write.copy_grant_archive();
+-- Before user grant resource reassignment, refreshes the resource's archive state.
 CREATE TRIGGER user_grants_move_copy_archive BEFORE UPDATE ON user_grants
   FOR EACH ROW WHEN ((OLD.resource_namespace_id, OLD.resource_id) IS DISTINCT FROM (NEW.resource_namespace_id, NEW.resource_id))
   EXECUTE FUNCTION authz_write.copy_grant_archive();
 
+-- Locks an existing organization to serialize tree and administrator checks.
 CREATE FUNCTION authz_write.lock_organization(target_namespace UUID, target_organization UUID) RETURNS BOOLEAN
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
@@ -256,6 +299,7 @@ BEGIN
 END
 $$;
 
+-- Rejects cycles and excessive depth during team insertion or hierarchy updates.
 CREATE FUNCTION authz_write.check_team_parent() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
@@ -293,6 +337,7 @@ BEGIN
 END
 $$;
 
+-- Rejects cycles and excessive container depth during folder and project hierarchy writes.
 CREATE FUNCTION authz_write.check_resource_parent() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
@@ -330,23 +375,28 @@ BEGIN
 END
 $$;
 
+-- Before team insertion, locks its organization and checks hierarchy cycles and depth.
 CREATE TRIGGER teams_shape BEFORE INSERT ON teams
   FOR EACH ROW EXECUTE FUNCTION authz_write.check_team_parent();
+-- Before team key or parent updates, rechecks hierarchy cycles and depth under an organization lock.
 CREATE TRIGGER teams_update_shape BEFORE UPDATE ON teams
   FOR EACH ROW WHEN ((OLD.namespace_id, OLD.id, OLD.organization_namespace_id, OLD.organization_id,
       OLD.parent_namespace_id, OLD.parent_id)
     IS DISTINCT FROM (NEW.namespace_id, NEW.id, NEW.organization_namespace_id, NEW.organization_id,
       NEW.parent_namespace_id, NEW.parent_id))
   EXECUTE FUNCTION authz_write.check_team_parent();
+-- Before folder or project insertion, checks container cycles and depth under an organization lock.
 CREATE TRIGGER resources_shape BEFORE INSERT ON resources
   FOR EACH ROW WHEN (NEW.kind IN ('folder', 'project'))
   EXECUTE FUNCTION authz_write.check_resource_parent();
+-- Before folder or project hierarchy updates, rechecks container cycles and depth.
 CREATE TRIGGER resources_update_shape BEFORE UPDATE ON resources
   FOR EACH ROW WHEN (NEW.kind IN ('folder', 'project')
     AND (OLD.namespace_id, OLD.id, OLD.organization_namespace_id, OLD.organization_id, OLD.kind, OLD.parent_namespace_id, OLD.parent_id)
       IS DISTINCT FROM (NEW.namespace_id, NEW.id, NEW.organization_namespace_id, NEW.organization_id, NEW.kind, NEW.parent_namespace_id, NEW.parent_id))
   EXECUTE FUNCTION authz_write.check_resource_parent();
 
+-- Detects active members with permanent organization administrator grants for founding and retention checks.
 CREATE FUNCTION authz_write.has_active_admin(target_namespace UUID, target_organization UUID) RETURNS BOOLEAN
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT EXISTS (
@@ -362,6 +412,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   )
 $$;
 
+-- Requires a surviving organization to retain an active permanent administrator during deferred checks.
 CREATE FUNCTION authz_write.require_organization_admin(target_namespace UUID, target_organization UUID) RETURNS VOID
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
@@ -374,6 +425,7 @@ BEGIN
 END
 $$;
 
+-- Checks administrator retention after a permanent organization administrator grant changes or disappears.
 CREATE FUNCTION authz_write.check_last_admin() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
@@ -382,12 +434,14 @@ BEGIN
 END
 $$;
 
+-- After permanent administrator grant updates or deletion, defers checking administrator retention.
 CREATE CONSTRAINT TRIGGER user_grants_last_admin AFTER UPDATE OR DELETE ON user_grants
   DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
   WHEN (OLD.role = 'admin' AND OLD.expires_at IS NULL
     AND (OLD.resource_namespace_id, OLD.resource_id) = (OLD.organization_namespace_id, OLD.organization_id))
   EXECUTE FUNCTION authz_write.check_last_admin();
 
+-- Checks administrator retention after an active membership changes or disappears.
 CREATE FUNCTION authz_write.check_membership_admin() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
@@ -396,10 +450,12 @@ BEGIN
 END
 $$;
 
+-- After active membership updates or deletion, defers checking that an organization administrator remains.
 CREATE CONSTRAINT TRIGGER memberships_last_admin AFTER UPDATE OR DELETE ON memberships
   DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (OLD.state = 'active')
   EXECUTE FUNCTION authz_write.check_membership_admin();
 
+-- Requires an inserted organization that still exists to have an active permanent administrator.
 CREATE FUNCTION authz_write.check_founded() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
@@ -416,9 +472,11 @@ BEGIN
 END
 $$;
 
+-- After organization insertion, defers checking that an active permanent administrator exists.
 CREATE CONSTRAINT TRIGGER organizations_admin_required AFTER INSERT ON organizations
   DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION authz_write.check_founded();
 
+-- Rejects organization insertion when its identity already appears in organization audit history.
 CREATE FUNCTION authz_write.check_organization_identifier() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
@@ -432,9 +490,11 @@ BEGIN
 END
 $$;
 
+-- After organization insertion, rejects identifiers retained in organization audit history.
 CREATE CONSTRAINT TRIGGER organizations_identifier_retired AFTER INSERT ON organizations
   FOR EACH ROW EXECUTE FUNCTION authz_write.check_organization_identifier();
 
+-- Stamps an organization's founding time on its first inserted organization administrator grant.
 CREATE FUNCTION authz_write.stamp_founded_at() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
@@ -444,10 +504,12 @@ BEGIN
 END
 $$;
 
+-- After organization administrator grant insertion, stamps the organization's founding time.
 CREATE TRIGGER user_grants_founded AFTER INSERT ON user_grants
   FOR EACH ROW WHEN ((NEW.resource_namespace_id, NEW.resource_id) = (NEW.organization_namespace_id, NEW.organization_id) AND NEW.role = 'admin')
   EXECUTE FUNCTION authz_write.stamp_founded_at();
 
+-- Grants organization administration when its founder joins an unfounded organization without an invitation.
 CREATE FUNCTION authz_write.grant_founder_admin() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
@@ -462,9 +524,11 @@ BEGIN
 END
 $$;
 
+-- After membership insertion without an invitation, grants administration to an eligible founder.
 CREATE TRIGGER memberships_founder_admin AFTER INSERT ON memberships
   FOR EACH ROW WHEN (NEW.invitation_id IS NULL) EXECUTE FUNCTION authz_write.grant_founder_admin();
 
+-- Removes a user's organization grants after membership deletion.
 CREATE FUNCTION authz_write.delete_membership_grants() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
@@ -475,9 +539,11 @@ BEGIN
 END
 $$;
 
+-- After membership deletion, removes the departing user's grants in that organization.
 CREATE TRIGGER memberships_grants_removed AFTER DELETE ON memberships
   FOR EACH ROW EXECUTE FUNCTION authz_write.delete_membership_grants();
 
+-- Rejects invitation insertion when an existing membership still references its identity.
 CREATE FUNCTION authz_write.check_invitation_reissue() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
@@ -492,9 +558,11 @@ BEGIN
 END
 $$;
 
+-- After invitation insertion, rejects an identity still referenced by a membership.
 CREATE TRIGGER invitations_reissue AFTER INSERT ON invitations
   FOR EACH ROW EXECUTE FUNCTION authz_write.check_invitation_reissue();
 
+-- Claims an unaccepted invitation for the user after an invited membership is inserted.
 CREATE FUNCTION authz_write.accept_invitation() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
@@ -508,9 +576,11 @@ BEGIN
 END
 $$;
 
+-- After invited membership insertion, records acceptance or rejects an unavailable invitation.
 CREATE TRIGGER memberships_invitation_accepted AFTER INSERT ON memberships
   FOR EACH ROW WHEN (NEW.invitation_id IS NOT NULL) EXECUTE FUNCTION authz_write.accept_invitation();
 
+-- Records actor, installation and row images for organization-scoped audit triggers.
 CREATE FUNCTION authz_write.record_audit_event() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
@@ -537,6 +607,7 @@ BEGIN
 END
 $$;
 
+-- Records actor, installation and row images for platform-scoped audit triggers.
 CREATE FUNCTION authz_write.record_platform_audit_event() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
@@ -555,79 +626,115 @@ BEGIN
 END
 $$;
 
+-- After membership insertion or deletion, records an organization audit event.
 CREATE TRIGGER memberships_audit AFTER INSERT OR DELETE ON memberships
   FOR EACH ROW EXECUTE FUNCTION authz_write.record_audit_event();
+-- After membership updates that change the row, records an organization audit event.
 CREATE TRIGGER memberships_update_audit AFTER UPDATE ON memberships
   FOR EACH ROW WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION authz_write.record_audit_event();
+-- After invitation insertion or deletion, records an organization audit event.
 CREATE TRIGGER invitations_audit AFTER INSERT OR DELETE ON invitations
   FOR EACH ROW EXECUTE FUNCTION authz_write.record_audit_event();
+-- After invitation updates that change the row, records an organization audit event.
 CREATE TRIGGER invitations_update_audit AFTER UPDATE ON invitations
   FOR EACH ROW WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION authz_write.record_audit_event();
+-- After team member insertion or deletion, records an organization audit event.
 CREATE TRIGGER team_members_audit AFTER INSERT OR DELETE ON team_members
   FOR EACH ROW EXECUTE FUNCTION authz_write.record_audit_event();
+-- After team member updates that change the row, records an organization audit event.
 CREATE TRIGGER team_members_update_audit AFTER UPDATE ON team_members
   FOR EACH ROW WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION authz_write.record_audit_event();
+-- After grant insertion or deletion, records an organization audit event.
 CREATE TRIGGER grants_audit AFTER INSERT OR DELETE ON grants
   FOR EACH ROW EXECUTE FUNCTION authz_write.record_audit_event();
+-- After grant updates beyond resource archive propagation, records an organization audit event.
 CREATE TRIGGER grants_update_audit AFTER UPDATE ON grants
   FOR EACH ROW WHEN (to_jsonb(OLD) - 'resource_archived' IS DISTINCT FROM to_jsonb(NEW) - 'resource_archived')
   EXECUTE FUNCTION authz_write.record_audit_event();
+-- After user grant insertion or deletion, records an organization audit event.
 CREATE TRIGGER user_grants_audit AFTER INSERT OR DELETE ON user_grants
   FOR EACH ROW EXECUTE FUNCTION authz_write.record_audit_event();
+-- After user grant updates beyond resource archive propagation, records an organization audit event.
 CREATE TRIGGER user_grants_update_audit AFTER UPDATE ON user_grants
   FOR EACH ROW WHEN (to_jsonb(OLD) - 'resource_archived' IS DISTINCT FROM to_jsonb(NEW) - 'resource_archived')
   EXECUTE FUNCTION authz_write.record_audit_event();
+-- After share link insertion or deletion, records an organization audit event.
 CREATE TRIGGER share_links_audit AFTER INSERT OR DELETE ON share_links
   FOR EACH ROW EXECUTE FUNCTION authz_write.record_audit_event();
+-- After share link updates that change the row, records an organization audit event.
 CREATE TRIGGER share_links_update_audit AFTER UPDATE ON share_links
   FOR EACH ROW WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION authz_write.record_audit_event();
+-- After user block insertion or deletion, records an organization audit event.
 CREATE TRIGGER user_blocks_audit AFTER INSERT OR DELETE ON user_blocks
   FOR EACH ROW EXECUTE FUNCTION authz_write.record_audit_event();
+-- After user block updates that change the row, records an organization audit event.
 CREATE TRIGGER user_blocks_update_audit AFTER UPDATE ON user_blocks
   FOR EACH ROW WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION authz_write.record_audit_event();
+-- After installation block insertion or deletion, records an organization audit event.
 CREATE TRIGGER installation_blocks_audit AFTER INSERT OR DELETE ON installation_blocks
   FOR EACH ROW EXECUTE FUNCTION authz_write.record_audit_event();
+-- After installation block updates that change the row, records an organization audit event.
 CREATE TRIGGER installation_blocks_update_audit AFTER UPDATE ON installation_blocks
   FOR EACH ROW WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION authz_write.record_audit_event();
+-- After installation insertion or deletion, records an organization audit event.
 CREATE TRIGGER app_installations_audit AFTER INSERT OR DELETE ON app_installations
   FOR EACH ROW EXECUTE FUNCTION authz_write.record_audit_event();
+-- After installation updates that change the row, records an organization audit event.
 CREATE TRIGGER app_installations_update_audit AFTER UPDATE ON app_installations
   FOR EACH ROW WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION authz_write.record_audit_event();
+-- After installation permission insertion or deletion, records an organization audit event.
 CREATE TRIGGER installation_permissions_audit AFTER INSERT OR DELETE ON installation_permissions
   FOR EACH ROW EXECUTE FUNCTION authz_write.record_audit_event();
+-- After installation permission updates that change the row, records an organization audit event.
 CREATE TRIGGER installation_permissions_update_audit AFTER UPDATE ON installation_permissions
   FOR EACH ROW WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION authz_write.record_audit_event();
+-- After team insertion or deletion, records an organization audit event.
 CREATE TRIGGER teams_audit AFTER INSERT OR DELETE ON teams
   FOR EACH ROW EXECUTE FUNCTION authz_write.record_audit_event();
+-- After team updates that change the row, records an organization audit event.
 CREATE TRIGGER teams_update_audit AFTER UPDATE ON teams
   FOR EACH ROW WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION authz_write.record_audit_event();
+-- After resource insertion or deletion, records an organization audit event.
 CREATE TRIGGER resources_audit AFTER INSERT OR DELETE ON resources
   FOR EACH ROW EXECUTE FUNCTION authz_write.record_audit_event();
+-- After resource updates beyond derived archive state, records an organization audit event.
 CREATE TRIGGER resources_update_audit AFTER UPDATE ON resources
   FOR EACH ROW WHEN (to_jsonb(OLD) - ARRAY['parent_archived', 'inherits_archive', 'archived'] IS DISTINCT FROM to_jsonb(NEW) - ARRAY['parent_archived', 'inherits_archive', 'archived'])
   EXECUTE FUNCTION authz_write.record_audit_event();
+-- After app insertion or deletion, records an organization audit event.
 CREATE TRIGGER apps_audit AFTER INSERT OR DELETE ON apps
   FOR EACH ROW EXECUTE FUNCTION authz_write.record_audit_event();
+-- After app updates that change the row, records an organization audit event.
 CREATE TRIGGER apps_update_audit AFTER UPDATE ON apps
   FOR EACH ROW WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION authz_write.record_audit_event();
+-- After app wake endpoint insertion or deletion, records an organization audit event.
 CREATE TRIGGER app_wake_endpoints_audit AFTER INSERT OR DELETE ON app_wake_endpoints
   FOR EACH ROW EXECUTE FUNCTION authz_write.record_audit_event();
+-- After app wake endpoint updates that change the row, records an organization audit event.
 CREATE TRIGGER app_wake_endpoints_update_audit AFTER UPDATE ON app_wake_endpoints
   FOR EACH ROW WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION authz_write.record_audit_event();
+-- After user insertion or deletion, records a platform audit event.
 CREATE TRIGGER users_audit AFTER INSERT OR DELETE ON users
   FOR EACH ROW EXECUTE FUNCTION authz_write.record_platform_audit_event();
+-- After user updates that change the row, records a platform audit event.
 CREATE TRIGGER users_update_audit AFTER UPDATE ON users
   FOR EACH ROW WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION authz_write.record_platform_audit_event();
+-- After namespace insertion or deletion, records a platform audit event.
 CREATE TRIGGER namespaces_audit AFTER INSERT OR DELETE ON namespaces
   FOR EACH ROW EXECUTE FUNCTION authz_write.record_platform_audit_event();
+-- After namespace updates that change the row, records a platform audit event.
 CREATE TRIGGER namespaces_update_audit AFTER UPDATE ON namespaces
   FOR EACH ROW WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION authz_write.record_platform_audit_event();
+-- After platform operator insertion or deletion, records a platform audit event.
 CREATE TRIGGER platform_operators_audit AFTER INSERT OR DELETE ON platform_operators
   FOR EACH ROW EXECUTE FUNCTION authz_write.record_platform_audit_event();
+-- After platform operator updates that change the row, records a platform audit event.
 CREATE TRIGGER platform_operators_update_audit AFTER UPDATE ON platform_operators
   FOR EACH ROW WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION authz_write.record_platform_audit_event();
+-- After organization insertion or deletion, records a platform audit event.
 CREATE TRIGGER organizations_audit AFTER INSERT OR DELETE ON organizations
   FOR EACH ROW EXECUTE FUNCTION authz_write.record_platform_audit_event();
+-- After organization updates that change the row, records a platform audit event.
 CREATE TRIGGER organizations_update_audit AFTER UPDATE ON organizations
   FOR EACH ROW WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION authz_write.record_platform_audit_event();
 
@@ -667,6 +774,7 @@ GRANT SELECT ON app_installations TO authz_writer;
 GRANT UPDATE (name) ON apps TO authz_writer;
 GRANT UPDATE (id) ON app_installations TO authz_writer;
 
+-- Serializes deferred consent checks and rejects live allowance shares totaling above one hundred percent.
 CREATE FUNCTION authz_write.check_consent_allocation() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
@@ -682,12 +790,15 @@ BEGIN
   RETURN NULL;
 END
 $$;
+-- After consent insertion, defers checking the user's total live allowance allocation.
 CREATE CONSTRAINT TRIGGER agent_consents_allocation AFTER INSERT ON agent_consents
   DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION authz_write.check_consent_allocation();
+-- After consent updates that change the row, defers rechecking the user's live allowance allocation.
 CREATE CONSTRAINT TRIGGER agent_consents_allocation_update AFTER UPDATE ON agent_consents
   DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
   WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION authz_write.check_consent_allocation();
 
+-- Checks registration code writes for expiry within one hour and at most one live code per app.
 CREATE FUNCTION authz_write.check_registration_code() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
@@ -706,12 +817,15 @@ BEGIN
   RETURN NULL;
 END
 $$;
+-- After registration code insertion, defers checking expiry and uniqueness among the app's live codes.
 CREATE CONSTRAINT TRIGGER app_registration_codes_live AFTER INSERT ON app_registration_codes
   DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION authz_write.check_registration_code();
+-- After registration code updates, defers rechecking expiry and uniqueness among the app's live codes.
 CREATE CONSTRAINT TRIGGER app_registration_codes_live_update AFTER UPDATE ON app_registration_codes
   DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
   WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION authz_write.check_registration_code();
 
+-- Serializes optional table checks against the installation's accepted app list version.
 CREATE FUNCTION authz_write.check_optional_acceptance(target_namespace UUID, target_installation UUID) RETURNS VOID
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
@@ -735,6 +849,7 @@ BEGIN
 END
 $$;
 
+-- Checks accepted list entries after optional table acceptance is inserted or updated.
 CREATE FUNCTION authz_write.check_optional_table_acceptance() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
@@ -743,6 +858,7 @@ BEGIN
 END
 $$;
 
+-- Rechecks optional table acceptances after the installation's app or accepted version changes.
 CREATE FUNCTION authz_write.check_installation_optional_acceptance() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
@@ -750,34 +866,47 @@ BEGIN
   RETURN NULL;
 END
 $$;
+-- After optional table acceptance insertion, defers checking the accepted list contains that optional table.
 CREATE CONSTRAINT TRIGGER installation_optional_tables_valid AFTER INSERT ON installation_optional_tables
   DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION authz_write.check_optional_table_acceptance();
+-- After optional table acceptance updates, defers rechecking the accepted list's optional table.
 CREATE CONSTRAINT TRIGGER installation_optional_tables_valid_update AFTER UPDATE ON installation_optional_tables
   DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
   WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION authz_write.check_optional_table_acceptance();
+-- After installation app or version updates, defers rechecking all optional table acceptances.
 CREATE CONSTRAINT TRIGGER app_installations_optional_acceptance AFTER UPDATE ON app_installations
   DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
   WHEN ((OLD.app_namespace_id, OLD.app_id, OLD.accepted_version) IS DISTINCT FROM (NEW.app_namespace_id, NEW.app_id, NEW.accepted_version))
   EXECUTE FUNCTION authz_write.check_installation_optional_acceptance();
 
+-- After registration code insertion or deletion, records an organization audit event.
 CREATE TRIGGER app_registration_codes_audit AFTER INSERT OR DELETE ON app_registration_codes
   FOR EACH ROW EXECUTE FUNCTION authz_write.record_audit_event();
+-- After registration code updates that change the row, records an organization audit event.
 CREATE TRIGGER app_registration_codes_update_audit AFTER UPDATE ON app_registration_codes
   FOR EACH ROW WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION authz_write.record_audit_event();
+-- After app list version insertion, records an organization audit event.
 CREATE TRIGGER app_list_versions_audit AFTER INSERT ON app_list_versions
   FOR EACH ROW EXECUTE FUNCTION authz_write.record_audit_event();
+-- After app list entry insertion, records an organization audit event.
 CREATE TRIGGER app_list_entries_audit AFTER INSERT ON app_list_entries
   FOR EACH ROW EXECUTE FUNCTION authz_write.record_audit_event();
+-- After optional table acceptance insertion or deletion, records an organization audit event.
 CREATE TRIGGER installation_optional_tables_audit AFTER INSERT OR DELETE ON installation_optional_tables
   FOR EACH ROW EXECUTE FUNCTION authz_write.record_audit_event();
+-- After optional table acceptance updates that change the row, records an organization audit event.
 CREATE TRIGGER installation_optional_tables_update_audit AFTER UPDATE ON installation_optional_tables
   FOR EACH ROW WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION authz_write.record_audit_event();
+-- After agent consent insertion or deletion, records an organization audit event.
 CREATE TRIGGER agent_consents_audit AFTER INSERT OR DELETE ON agent_consents
   FOR EACH ROW EXECUTE FUNCTION authz_write.record_audit_event();
+-- After agent consent updates that change the row, records an organization audit event.
 CREATE TRIGGER agent_consents_update_audit AFTER UPDATE ON agent_consents
   FOR EACH ROW WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION authz_write.record_audit_event();
+-- After app block insertion or deletion, records a platform audit event.
 CREATE TRIGGER app_blocks_audit AFTER INSERT OR DELETE ON app_blocks
   FOR EACH ROW EXECUTE FUNCTION authz_write.record_platform_audit_event();
+-- After app block updates that change the row, records a platform audit event.
 CREATE TRIGGER app_blocks_update_audit AFTER UPDATE ON app_blocks
   FOR EACH ROW WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION authz_write.record_platform_audit_event();
 

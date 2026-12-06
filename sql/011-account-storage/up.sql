@@ -1,5 +1,7 @@
 GRANT USAGE ON SCHEMA authz TO account_service, enrolment_service, account_auditor, abuse_service;
+-- Attestation assurance levels recorded for enrolled device public keys.
 CREATE TYPE authz.device_attestation AS ENUM ('chip-proven', 'app-attested', 'unproven');
+-- Account lifecycle, permission and application operations recorded in account events.
 CREATE TYPE authz.account_operation AS ENUM (
   'logged_in', 'logged_out', 'session_revoked', 'token_replayed',
   'ended_by_owner', 'ended_all', 'ended_others', 'ended_by_ban',
@@ -33,6 +35,7 @@ CREATE TABLE login_sessions (
   CHECK (refreshed_at >= created_at),
   CHECK (revoked_at >= created_at)
 );
+-- Supports session visibility and bulk revocation by user, plus cascading user deletion.
 CREATE INDEX ON login_sessions(user_id);
 ALTER TABLE login_sessions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE login_sessions FORCE ROW LEVEL SECURITY;
@@ -77,6 +80,7 @@ CREATE TABLE device_enrolments (
   CHECK (last_seen >= enrolled_at),
   CHECK (revoked_at >= enrolled_at)
 );
+-- Supports device listings and visibility by owner, plus cascading user deletion.
 CREATE INDEX ON device_enrolments(user_id);
 ALTER TABLE device_enrolments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE device_enrolments FORCE ROW LEVEL SECURITY;
@@ -109,7 +113,9 @@ CREATE TABLE device_certificates (
   -- Time the issued certificate expires.
   expires_at TIMESTAMPTZ NOT NULL
 );
+-- Supports device certificate listings, revocation retention and cascading enrolment deletion.
 CREATE INDEX ON device_certificates(enrolment_id);
+-- Supports certificate expiration queries within an issuer.
 CREATE INDEX ON device_certificates(issuer, expires_at);
 ALTER TABLE device_certificates ENABLE ROW LEVEL SECURITY;
 ALTER TABLE device_certificates FORCE ROW LEVEL SECURITY;
@@ -136,6 +142,7 @@ CREATE TABLE revoked_device_certificates (
   expires_at TIMESTAMPTZ NOT NULL,
   PRIMARY KEY (issuer, serial)
 );
+-- Supports purging certificate revocations past expiration and acceptance skew.
 CREATE INDEX ON revoked_device_certificates(expires_at);
 ALTER TABLE revoked_device_certificates ENABLE ROW LEVEL SECURITY;
 ALTER TABLE revoked_device_certificates FORCE ROW LEVEL SECURITY;
@@ -185,7 +192,9 @@ CREATE TABLE account_events (
   CHECK ((subject_namespace_id IS NULL) = (subject_id IS NULL)),
   CHECK (row_id IS NULL OR table_name IS NOT NULL)
 );
+-- Supports chronological account event queries and visibility by user.
 CREATE INDEX ON account_events(user_id, at);
+-- Supports account event lookups by login session and operation.
 CREATE INDEX ON account_events(session_id, operation);
 ALTER TABLE account_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE account_events FORCE ROW LEVEL SECURITY;

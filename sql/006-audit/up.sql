@@ -25,6 +25,7 @@ CREATE TABLE audit_events (
   CHECK ((installation_namespace_id IS NULL) = (installation_id IS NULL)),
   CHECK ((operation = 'INSERT'::authz.audit_operation) = (old_row IS NULL) AND (operation = 'DELETE'::authz.audit_operation) = (new_row IS NULL))
 );
+-- Supports chronological audit queries within an organization.
 CREATE INDEX ON audit_events (organization_namespace_id, organization_id, at);
 ALTER TABLE audit_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE audit_events FORCE ROW LEVEL SECURITY;
@@ -52,6 +53,7 @@ CREATE TABLE platform_audit_events (
   CHECK ((installation_namespace_id IS NULL) = (installation_id IS NULL)),
   CHECK ((operation = 'INSERT'::authz.audit_operation) = (old_row IS NULL) AND (operation = 'DELETE'::authz.audit_operation) = (new_row IS NULL))
 );
+-- Supports chronological platform audit queries.
 CREATE INDEX ON platform_audit_events (at);
 ALTER TABLE platform_audit_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE platform_audit_events FORCE ROW LEVEL SECURITY;

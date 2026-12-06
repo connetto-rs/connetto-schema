@@ -2,12 +2,19 @@ CREATE SCHEMA authz;
 REVOKE ALL ON SCHEMA authz FROM PUBLIC;
 GRANT USAGE ON SCHEMA authz TO anon, authenticated, bot_installation, bot, delegated, authz_owner, authz_mover, identity_writer, app_registrar;
 
+-- Ordered access levels for resource grants and installation role ceilings.
 CREATE TYPE authz.role AS ENUM ('reader', 'writer', 'admin');
+-- Resource hierarchy categories used by resources and installation permissions.
 CREATE TYPE authz.resource_kind AS ENUM ('organization', 'folder', 'project', 'ownable');
+-- Principal categories used by grantee identities and resource grants.
 CREATE TYPE authz.grantee_kind AS ENUM ('user', 'installation', 'team', 'organization', 'everyone', 'signed_in', 'link');
+-- Activation states of user memberships in organizations.
 CREATE TYPE authz.membership_state AS ENUM ('active', 'deactivated');
+-- Membership and administration roles assigned within teams.
 CREATE TYPE authz.team_role AS ENUM ('member', 'admin');
+-- Row change operations recorded in organization and platform audit events.
 CREATE TYPE authz.audit_operation AS ENUM ('INSERT', 'UPDATE', 'DELETE');
+-- Table operations requested by application access lists and checked by scope helpers.
 CREATE TYPE authz.list_verb AS ENUM ('read', 'insert', 'update', 'delete');
 
 -- Holds no reference to its owner, which names it through `owned_namespace_id`, so a namespace outlives its owner.
@@ -18,6 +25,7 @@ CREATE TABLE namespaces (
   reserved BOOLEAN NOT NULL DEFAULT false,
   CHECK (reserved = (id = 'bc3cf2e2-768c-4af9-bf86-65f23378a212'::uuid))
 );
+-- Enforces a single reserved namespace for public audiences.
 CREATE UNIQUE INDEX ON namespaces (reserved) WHERE reserved;
 ALTER TABLE namespaces ENABLE ROW LEVEL SECURITY;
 ALTER TABLE namespaces FORCE ROW LEVEL SECURITY;
@@ -38,6 +46,7 @@ CREATE TABLE grantees (
 ALTER TABLE grantees ENABLE ROW LEVEL SECURITY;
 ALTER TABLE grantees FORCE ROW LEVEL SECURITY;
 
+-- Enforces one grantee per public audience and supports audience grant lookups.
 CREATE UNIQUE INDEX ON grantees (kind) WHERE kind IN ('everyone', 'signed_in');
 INSERT INTO grantees (namespace_id, id, kind) VALUES
   ('bc3cf2e2-768c-4af9-bf86-65f23378a212', gen_random_uuid(), 'everyone'),

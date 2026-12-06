@@ -65,9 +65,13 @@ CREATE TABLE resources (
     FOREIGN KEY (parent_namespace_id, parent_id, parent_archived)
     REFERENCES resources (namespace_id, id, archived) ON UPDATE CASCADE DEFERRABLE INITIALLY DEFERRED
 );
+-- Supports descendant access traversal and cascading parent archival and deletion.
 CREATE INDEX ON resources (parent_namespace_id, parent_id);
+-- Supports ownable lookups by the creating user.
 CREATE INDEX ON resources (created_by_id);
+-- Supports ownable lookups by the creating installation.
 CREATE INDEX ON resources (created_by_installation_namespace_id, created_by_installation_id);
+-- Supports resource lookups for writer-authorized sharing.
 CREATE INDEX ON resources (namespace_id, id) WHERE writers_can_share;
 ALTER TABLE resources ENABLE ROW LEVEL SECURITY;
 ALTER TABLE resources FORCE ROW LEVEL SECURITY;

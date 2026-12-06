@@ -37,6 +37,7 @@ CREATE TABLE app_wake_endpoints (
   FOREIGN KEY (organization_namespace_id, organization_id, app_namespace_id, app_id)
     REFERENCES apps (organization_namespace_id, organization_id, namespace_id, id) ON DELETE CASCADE
 );
+-- Supports endpoint lookups by owning organization and cascading application deletion.
 CREATE INDEX ON app_wake_endpoints (organization_namespace_id, organization_id, app_namespace_id, app_id);
 ALTER TABLE app_wake_endpoints ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app_wake_endpoints FORCE ROW LEVEL SECURITY;
@@ -65,7 +66,9 @@ CREATE TABLE app_registration_codes (
   FOREIGN KEY (organization_namespace_id, organization_id, app_namespace_id, app_id)
     REFERENCES apps (organization_namespace_id, organization_id, namespace_id, id) ON DELETE CASCADE
 );
+-- Supports registration-code cleanup when the owning application is deleted.
 CREATE INDEX ON app_registration_codes (organization_namespace_id, organization_id, app_namespace_id, app_id);
+-- Supports registration-code visibility for the issuing user.
 CREATE INDEX ON app_registration_codes (created_by_id);
 ALTER TABLE app_registration_codes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app_registration_codes FORCE ROW LEVEL SECURITY;
@@ -112,6 +115,7 @@ CREATE TABLE app_list_entries (
   FOREIGN KEY (organization_namespace_id, organization_id, app_namespace_id, app_id, version)
     REFERENCES app_list_versions (organization_namespace_id, organization_id, app_namespace_id, app_id, version) ON DELETE CASCADE
 );
+-- Supports access-list entry cleanup when a published version is deleted.
 CREATE INDEX ON app_list_entries (organization_namespace_id, organization_id, app_namespace_id, app_id, version);
 ALTER TABLE app_list_entries ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app_list_entries FORCE ROW LEVEL SECURITY;
@@ -143,6 +147,7 @@ CREATE TABLE app_installations (
   FOREIGN KEY (organization_namespace_id, organization_id) REFERENCES organizations (namespace_id, id) ON DELETE CASCADE,
   FOREIGN KEY (owned_namespace_id) REFERENCES namespaces (id) DEFERRABLE INITIALLY DEFERRED
 );
+-- Supports installation lookups by application and cascading access-list version deletion.
 CREATE INDEX ON app_installations (app_namespace_id, app_id, accepted_version);
 ALTER TABLE app_installations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app_installations FORCE ROW LEVEL SECURITY;
@@ -165,6 +170,7 @@ CREATE TABLE installation_permissions (
   FOREIGN KEY (organization_namespace_id, organization_id, installation_namespace_id, installation_id)
     REFERENCES app_installations (organization_namespace_id, organization_id, namespace_id, id) ON DELETE CASCADE
 );
+-- Supports role-ceiling checks and permission visibility for the acting installation.
 CREATE INDEX ON installation_permissions (installation_namespace_id, installation_id);
 ALTER TABLE installation_permissions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE installation_permissions FORCE ROW LEVEL SECURITY;
@@ -185,6 +191,7 @@ CREATE TABLE installation_blocks (
   FOREIGN KEY (organization_namespace_id, organization_id, installation_namespace_id, installation_id)
     REFERENCES app_installations (organization_namespace_id, organization_id, namespace_id, id) ON DELETE CASCADE
 );
+-- Supports block checks and block visibility for the acting installation.
 CREATE INDEX ON installation_blocks (installation_namespace_id, installation_id);
 ALTER TABLE installation_blocks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE installation_blocks FORCE ROW LEVEL SECURITY;
@@ -205,6 +212,7 @@ CREATE TABLE installation_optional_tables (
   FOREIGN KEY (organization_namespace_id, organization_id, installation_namespace_id, installation_id)
     REFERENCES app_installations (organization_namespace_id, organization_id, namespace_id, id) ON DELETE CASCADE
 );
+-- Supports optional-table visibility and acceptance lookups for the acting installation.
 CREATE INDEX ON installation_optional_tables (installation_namespace_id, installation_id);
 ALTER TABLE installation_optional_tables ENABLE ROW LEVEL SECURITY;
 ALTER TABLE installation_optional_tables FORCE ROW LEVEL SECURITY;
@@ -229,6 +237,7 @@ CREATE TABLE agent_consents (
   FOREIGN KEY (organization_namespace_id, organization_id, installation_namespace_id, installation_id)
     REFERENCES app_installations (organization_namespace_id, organization_id, namespace_id, id) ON DELETE CASCADE
 );
+-- Supports consent cleanup when the receiving installation is deleted.
 CREATE INDEX ON agent_consents (organization_namespace_id, organization_id, installation_namespace_id, installation_id);
 ALTER TABLE agent_consents ENABLE ROW LEVEL SECURITY;
 ALTER TABLE agent_consents FORCE ROW LEVEL SECURITY;

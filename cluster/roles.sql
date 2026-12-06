@@ -8,3 +8,7 @@ CREATE ROLE identity_writer NOLOGIN;
 CREATE ROLE authz_owner NOLOGIN BYPASSRLS;
 CREATE ROLE authz_writer NOLOGIN BYPASSRLS;
 CREATE ROLE authz_mover NOLOGIN;
+CREATE ROLE account_service NOLOGIN;
+CREATE ROLE enrolment_service NOLOGIN;
+CREATE ROLE account_auditor NOLOGIN;
+CREATE ROLE abuse_service NOLOGIN;

@@ -16,6 +16,7 @@ pub use sqlparser;
 use sqlparser::ast::DataType;
 
 mod expected_contract;
+mod expected_core;
 
 pub const ACTING_ROLES: [&str; 5] = [
     "anon",
@@ -268,6 +269,13 @@ pub fn reader_bootstrap() -> String {
     )
 }
 
+/// Revokes the reader's possible rewrites of the audit trail, run once the
+/// schema exists.
+#[must_use]
+pub fn reader_revokes() -> String {
+    format!("REVOKE UPDATE, DELETE, TRUNCATE ON public.account_events FROM {READER_ROLE};")
+}
+
 /// The deployment connetto-schema is written for, over the parsed cluster
 /// bootstrap in `cluster/roles.sql`.
 ///
@@ -286,6 +294,10 @@ pub fn deployment(cluster: &ParserDB) -> Deployment {
         .with_cluster_bootstrap(&cluster)
         .with_app_role("identity_writer")
         .with_app_role("app_registrar")
+        .with_app_role("account_service")
+        .with_app_role("enrolment_service")
+        .with_app_role("account_auditor")
+        .with_app_role("abuse_service")
         .with_pooled(true)
         .with_tenant_key("public", TENANT_ROOT, ["namespace_id", "id"])
         .with_audit_function(
@@ -298,6 +310,13 @@ pub fn deployment(cluster: &ParserDB) -> Deployment {
             "record_platform_audit_event",
             [WriteEvent::Insert, WriteEvent::Update, WriteEvent::Delete],
         )
+        .with_audit_function(
+            "authz_write",
+            "record_login_session_audit_event",
+            [WriteEvent::Insert, WriteEvent::Update, WriteEvent::Delete],
+        )
+        // Only service functions append account events, which record who did what and need no audit of their own
+        .with_audit_trail("public", "account_events")
         .without_self_asserted_sources()
         .without_binary_replication_tables();
     for role in ACTING_ROLES {
@@ -360,6 +379,7 @@ pub fn constrainer(deployment: Deployment) -> DefaultConstrainer<ParserDB> {
 /// Excuses the findings the schema keeps on purpose.
 fn allow(constrainer: &mut DefaultConstrainer<ParserDB>) {
     expected_contract::allow(constrainer);
+    expected_core::allow(constrainer);
     let table = |name| TargetName::new(name, false);
     // An organization installs apps that other organizations publish
     constrainer.allow_foreign_key(

@@ -2,9 +2,9 @@
 SET search_path = public, test_tools;
 BEGIN;
 \ir ../fixture.sql
-SELECT plan(15);
+SELECT plan(34);
 
-SELECT pg_temp.provision('10000000-0000-7000-8000-000000000001');
+SELECT pg_temp.provision('10000000-0000-7000-8000-000000000001','10000000-0000-7000-8000-000000000002');
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000001');
 SET ROLE authenticated;
 SELECT pg_temp.found_organization(pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001');
@@ -20,6 +20,39 @@ INSERT INTO app_installations (namespace_id, id, app_id, organization_namespace_
 INSERT INTO share_links (namespace_id, id, organization_namespace_id, organization_id, created_by_id) VALUES
   (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), 'a0000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', '10000000-0000-7000-8000-000000000001');
 RESET ROLE;
+SELECT pg_temp.act('10000000-0000-7000-8000-000000000002');
+SET ROLE authenticated;
+SELECT pg_temp.found_organization(pg_temp.namespace_of('10000000-0000-7000-8000-000000000002'),'20000000-0000-7000-8000-000000000002');
+INSERT INTO teams(namespace_id,id,organization_namespace_id,organization_id) VALUES
+  (pg_temp.namespace_of('10000000-0000-7000-8000-000000000002'),'30000000-0000-7000-8000-000000000002',pg_temp.namespace_of('10000000-0000-7000-8000-000000000002'),'20000000-0000-7000-8000-000000000002');
+SELECT pg_temp.act('10000000-0000-7000-8000-000000000001');
+SELECT throws_ok(format('INSERT INTO organizations(namespace_id,id,created_by_id) VALUES (%L,%L,%L)',namespace,identifier,'10000000-0000-7000-8000-000000000001'),'42501',NULL,'organization refuses ' || label || ' before namespace constraints')
+FROM (VALUES
+  ('ffffffff-ffff-7fff-8fff-ffffffffffff'::uuid,'20000000-0000-7000-8000-000000000009','absent namespace'),
+  ('bc3cf2e2-768c-4af9-bf86-65f23378a212'::uuid,'20000000-0000-7000-8000-000000000009','reserved namespace'),
+  (pg_temp.namespace_of('10000000-0000-7000-8000-000000000002'),'30000000-0000-7000-8000-000000000002','foreign kind collision')
+) AS attempts(namespace,identifier,label);
+SELECT throws_ok(format('INSERT INTO teams(namespace_id,id,organization_namespace_id,organization_id) VALUES (%L,%L,%L,%L)',namespace,identifier,pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'),'20000000-0000-7000-8000-000000000001'),'42501',NULL,'team refuses ' || label || ' before namespace constraints')
+FROM (VALUES
+  ('ffffffff-ffff-7fff-8fff-ffffffffffff'::uuid,'30000000-0000-7000-8000-000000000009','absent namespace'),
+  ('bc3cf2e2-768c-4af9-bf86-65f23378a212'::uuid,'30000000-0000-7000-8000-000000000009','reserved namespace'),
+  (pg_temp.namespace_of('10000000-0000-7000-8000-000000000002'),'20000000-0000-7000-8000-000000000002','foreign kind collision')
+) AS attempts(namespace,identifier,label);
+SELECT throws_ok($statement$INSERT INTO organizations(namespace_id,id,created_by_id) VALUES(pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'),'30000000-0000-7000-8000-000000000001','10000000-0000-7000-8000-000000000001')$statement$,'23503',NULL,'authorized organization collision fails the subtype key');
+SELECT throws_ok($statement$INSERT INTO teams(namespace_id,id,organization_namespace_id,organization_id) VALUES(pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'),'20000000-0000-7000-8000-000000000001',pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'),'20000000-0000-7000-8000-000000000001')$statement$,'23503',NULL,'authorized team collision fails the subtype key');
+RESET ROLE;
+SELECT count(*) AS grantee_count FROM grantees \gset
+SET ROLE authenticated;
+SELECT lives_ok($statement$INSERT INTO organizations(namespace_id,id,created_by_id) VALUES(pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'),'20000000-0000-7000-8000-000000000001','10000000-0000-7000-8000-000000000001') ON CONFLICT DO NOTHING; SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED$statement$,'organization skipped on its key satisfies commit constraints');
+RESET ROLE;
+SELECT is((SELECT count(*) FROM grantees),(:grantee_count)::bigint,'skipped organization leaves grantees unchanged');
+SET ROLE authenticated;
+SELECT lives_ok($statement$INSERT INTO teams(namespace_id,id,organization_namespace_id,organization_id) VALUES(pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'),'30000000-0000-7000-8000-000000000001',pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'),'20000000-0000-7000-8000-000000000001') ON CONFLICT DO NOTHING; SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED$statement$,'team skipped on its key satisfies commit constraints');
+RESET ROLE;
+SELECT is((SELECT count(*) FROM grantees),(:grantee_count)::bigint,'skipped team leaves grantees unchanged');
+SELECT is((SELECT count(*) FROM pg_constraint WHERE conrelid IN ('organizations'::regclass,'teams'::regclass) AND confrelid='grantees'::regclass AND contype='f' AND NOT condeferrable),2::bigint,'organization and team grantee keys are immediate');
+SELECT ok(EXISTS (SELECT FROM organizations organization JOIN grantees grantee USING(namespace_id,id,kind)),'organization has its grantee before transaction end');
+SELECT ok(EXISTS (SELECT FROM teams team JOIN grantees grantee USING(namespace_id,id,kind)),'team has its grantee before transaction end');
 SET CONSTRAINTS ALL IMMEDIATE;
 SET CONSTRAINTS ALL DEFERRED;
 
@@ -79,8 +112,14 @@ SELECT is((SELECT count(*) FROM grantees WHERE id = 'a0000000-0000-7000-8000-000
 SELECT throws_ok($statement$UPDATE grantees SET kind = 'user' WHERE kind = 'everyone'; SET CONSTRAINTS ALL IMMEDIATE$statement$, '23514', NULL, 'a grantee cannot change into a user');
 
 -- A subtype's kind is derived from its table.
-SELECT throws_ok($statement$UPDATE organizations SET kind = 'organization'$statement$, '428C9', NULL, 'an organization kind is never rewritten');
+SELECT throws_ok($statement$UPDATE organizations SET kind = 'team'$statement$, '23514', NULL, 'an organization kind remains organization');
 SELECT throws_ok($statement$UPDATE app_installations SET kind = 'installation'$statement$, '428C9', NULL, 'an installation kind is never rewritten');
+SELECT lives_ok($statement$UPDATE teams SET id='30000000-0000-7000-8000-000000000009' WHERE id='30000000-0000-7000-8000-000000000001'$statement$,'team key change keeps its immediate grantee key');
+SELECT is((SELECT count(*) FROM grantees WHERE id='30000000-0000-7000-8000-000000000001'),0::bigint,'team key change removes its previous grantee');
+DELETE FROM teams WHERE id='30000000-0000-7000-8000-000000000009';
+SELECT is((SELECT count(*) FROM grantees WHERE id='30000000-0000-7000-8000-000000000009'),0::bigint,'team deletion removes its grantee in the transaction');
+DELETE FROM organizations WHERE id='20000000-0000-7000-8000-000000000001';
+SELECT is((SELECT count(*) FROM grantees WHERE id='20000000-0000-7000-8000-000000000001'),0::bigint,'organization deletion removes its grantee in the transaction');
 
 SET CONSTRAINTS ALL IMMEDIATE;
 SELECT * FROM finish();

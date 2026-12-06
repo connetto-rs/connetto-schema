@@ -31,7 +31,7 @@ END
 $$;
 ALTER FUNCTION authz_private.insert_app_list(UUID, UUID, BIGINT, JSONB) OWNER TO authz_owner;
 REVOKE EXECUTE ON FUNCTION authz_private.insert_app_list(UUID, UUID, BIGINT, JSONB)
-  FROM PUBLIC, anon, authenticated, bot_installation, bot, delegated, identity_writer, app_registrar;
+  FROM PUBLIC, anon, authenticated, bot_installation, bot, delegated, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
 
 -- Lets the app registrar consume a valid code to register a public key and initial list.
 CREATE FUNCTION authz.redeem_registration_code(code_namespace UUID, code_id UUID, secret BYTEA, public_key BYTEA, entries JSONB) RETURNS VOID
@@ -93,6 +93,6 @@ ALTER FUNCTION authz.redeem_registration_code(UUID, UUID, BYTEA, BYTEA, JSONB) O
 ALTER FUNCTION authz.publish_list_version(UUID, UUID, BIGINT, JSONB) OWNER TO authz_owner;
 REVOKE EXECUTE ON FUNCTION authz.redeem_registration_code(UUID, UUID, BYTEA, BYTEA, JSONB),
   authz.publish_list_version(UUID, UUID, BIGINT, JSONB)
-  FROM PUBLIC, anon, authenticated, bot_installation, bot, delegated, identity_writer, app_registrar;
+  FROM PUBLIC, anon, authenticated, bot_installation, bot, delegated, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
 GRANT EXECUTE ON FUNCTION authz.redeem_registration_code(UUID, UUID, BYTEA, BYTEA, JSONB),
   authz.publish_list_version(UUID, UUID, BIGINT, JSONB) TO app_registrar;

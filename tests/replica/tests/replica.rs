@@ -191,6 +191,19 @@ fn sqlippy_reports_nothing() {
         for group in RAISED_GROUPS {
             constrainer.set_group_level(group, Level::Warn);
         }
+        // The replica is generated and never read, so the source lint alone holds the documentation
+        for rule in [
+            "missing_table_doc",
+            "missing_column_doc",
+            "missing_view_doc",
+            "missing_index_doc",
+            "missing_sequence_doc",
+            "missing_type_doc",
+            "missing_function_doc",
+            "missing_trigger_doc",
+        ] {
+            constrainer.set_rule_level(rule, Level::Allow);
+        }
         // The replica holds only the rows the acting role reads, so pg2sqlite leaves the reference check of each foreign key to the server
         for table in ["grants", "resources"]
             .into_iter()

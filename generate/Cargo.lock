@@ -839,7 +839,7 @@ dependencies = [
 [[package]]
 name = "sql_relations"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/synql?branch=main#5e6f0439d8b15f79aeb02036d39700fb7dd10970"
+source = "git+https://github.com/connetto-rs/synql?branch=main#9f99d49ecd94873f16839c02127e475a2a90664f"
 dependencies = [
  "sql-traits",
  "sqlparser",
@@ -989,7 +989,7 @@ dependencies = [
 [[package]]
 name = "synql"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/synql?branch=main#5e6f0439d8b15f79aeb02036d39700fb7dd10970"
+source = "git+https://github.com/connetto-rs/synql?branch=main#9f99d49ecd94873f16839c02127e475a2a90664f"
 dependencies = [
  "enumflags2",
  "geometric-traits",

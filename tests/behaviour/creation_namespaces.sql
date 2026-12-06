@@ -49,7 +49,7 @@ SELECT throws_ok($statement$INSERT INTO teams (namespace_id, id, organization_na
 SELECT throws_ok($statement$INSERT INTO teams (namespace_id, id, organization_namespace_id, organization_id) VALUES ('bc3cf2e2-768c-4af9-bf86-65f23378a212', '30000000-0000-7000-8000-000000000003', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001')$statement$, '42501', NULL, 'a caller cannot create in the reserved namespace');
 SELECT throws_ok($statement$INSERT INTO organizations (namespace_id, id, created_by_id) VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000002'), '20000000-0000-7000-8000-000000000002', '10000000-0000-7000-8000-000000000001')$statement$, '42501', NULL, 'a caller cannot found an organization in another user''s namespace');
 RESET ROLE;
-SELECT throws_ok($statement$INSERT INTO teams (namespace_id, id, organization_namespace_id, organization_id) VALUES ('bc3cf2e2-768c-4af9-bf86-65f23378a212', '30000000-0000-7000-8000-000000000003', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001')$statement$, '23514', NULL, 'the reserved namespace holds no team even for the owner');
+SELECT throws_ok($statement$INSERT INTO teams (namespace_id, id, organization_namespace_id, organization_id) VALUES ('bc3cf2e2-768c-4af9-bf86-65f23378a212', '30000000-0000-7000-8000-000000000003', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001')$statement$, '23503', NULL, 'the reserved namespace holds no team even for the owner');
 
 -- Grants, team walks and visibility compare both components.
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000001');

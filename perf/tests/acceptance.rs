@@ -78,6 +78,8 @@ fn broken(finding: Option<&Finding>, assertion: Assertion, mentioning: &str) -> 
 
 const POINT_READ: &str = "-- persona: broad_admin\n-- class: point read\nSELECT namespace_id, id, kind FROM resources WHERE namespace_id = {ownable_namespace} AND id = {ownable}\n";
 
+const SHARE: &str = "-- persona: broad_admin\n-- class: single-row write\nUPDATE resources SET writers_can_share = TRUE WHERE namespace_id = {ownable_namespace} AND id = {ownable}\n";
+
 #[test]
 fn measurement_databases_are_removed_after_errors() {
     let server = Server {
@@ -295,7 +297,6 @@ fn resources_select_before_pr_37_fails_naming_its_policy_and_helper() {
 
 #[test]
 fn a_session_helper_unwrapped_in_a_row_filter_fails_and_passes_wrapped() {
-    const SHARE: &str = "-- persona: broad_admin\n-- class: single-row write\nUPDATE resources SET writers_can_share = TRUE WHERE namespace_id = {ownable_namespace} AND id = {ownable}\n";
     let _loading = loading();
     let unwrap = "DO $unwrap$
       DECLARE
@@ -322,6 +323,78 @@ fn a_session_helper_unwrapped_in_a_row_filter_fails_and_passes_wrapped() {
             finding(&head, "known query share (reachable)"),
             Assertion::CallsFlat,
             "authz.acting_installation_id()"
+        ),
+        "{:#?}",
+        head.findings
+    );
+}
+
+#[test]
+fn a_private_helper_called_in_a_row_filter_fails_and_passes_wrapped() {
+    let _loading = loading();
+    let per_row = "DO $per_row$
+      DECLARE
+        definition TEXT := pg_get_functiondef('authz_private.resources_with(text, authz.role)'::regprocedure);
+        called TEXT := replace(definition,
+          '(SELECT authz.acting_installation_id()) IS NULL',
+          '(SELECT authz.acting_installation_id()) IS NULL AND authz_private.list_allows(caller_kind, ''resources'', ''read''::authz.list_verb)');
+      BEGIN
+        ASSERT called <> definition, 'the fixture must call a private helper per row';
+        EXECUTE called;
+      END $per_row$";
+    let mutated = check("perf_private_per_row", per_row, &[("share", SHARE)]);
+    assert!(
+        broken(
+            finding(&mutated, "known query share (reachable)"),
+            Assertion::CallsFlat,
+            "authz_private.list_allows("
+        ),
+        "{:#?}",
+        mutated.findings
+    );
+    let head = check("perf_private_once", "", &[("share", SHARE)]);
+    assert!(
+        !broken(
+            finding(&head, "known query share (reachable)"),
+            Assertion::CallsFlat,
+            "authz_private.list_allows("
+        ),
+        "{:#?}",
+        head.findings
+    );
+}
+
+#[test]
+fn a_private_helper_built_twice_fails_and_passes_built_once() {
+    let _loading = loading();
+    let twice = "DO $twice$
+      DECLARE
+        definition TEXT := pg_get_functiondef(
+          'authz_private.organization_resources_with(text, authz.resource_kind, authz.role)'::regprocedure);
+        doubled TEXT := replace(definition,
+          'IN (SELECT * FROM authz_private.granted_resources(caller_kind, min_role, true))',
+          'IN (SELECT * FROM authz_private.granted_resources(caller_kind, min_role, true)
+            UNION ALL SELECT * FROM authz_private.granted_resources(caller_kind, min_role, true))');
+      BEGIN
+        ASSERT doubled <> definition, 'the fixture must build a private helper twice';
+        EXECUTE doubled;
+      END $twice$";
+    let mutated = check("perf_private_twice", twice, &[("point", POINT_READ)]);
+    assert!(
+        broken(
+            finding(&mutated, "known query point (reachable)"),
+            Assertion::NoRepeatedReachBuild,
+            "authz_private.granted_resources("
+        ),
+        "{:#?}",
+        mutated.findings
+    );
+    let head = check("perf_private_built_once", "", &[("point", POINT_READ)]);
+    assert!(
+        !broken(
+            finding(&head, "known query point (reachable)"),
+            Assertion::NoRepeatedReachBuild,
+            "authz_private.granted_resources("
         ),
         "{:#?}",
         head.findings

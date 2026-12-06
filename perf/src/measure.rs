@@ -29,7 +29,7 @@ pub struct Measurement {
     pub tuples: BTreeMap<String, u64>,
     /// Sequential scans per relation.
     pub sequential_scans: BTreeMap<String, u64>,
-    /// Calls per function of `authz` and `authz_write`.
+    /// Calls per function of `authz`, `authz_private` and `authz_write`.
     pub calls: BTreeMap<String, u64>,
     /// The `EXPLAIN (ANALYZE, FORMAT JSON)` plan of the statement.
     pub plan: Option<serde_json::Value>,
@@ -110,7 +110,7 @@ WHERE class.relkind IN ('r', 'p', 'm')
 const SNAPSHOT_CALLS: &str = "
 SELECT function.oid::regprocedure::text, coalesce(pg_stat_get_xact_function_calls(function.oid), 0)
 FROM pg_proc function JOIN pg_namespace namespace ON namespace.oid = function.pronamespace
-WHERE namespace.nspname IN ('authz', 'authz_write')";
+WHERE namespace.nspname IN ('authz', 'authz_private', 'authz_write')";
 
 type Snapshot = (BTreeMap<String, (u64, u64)>, BTreeMap<String, u64>);
 
@@ -255,37 +255,46 @@ impl Session {
         Ok(run)
     }
 
-    /// Statements replacing every set-returning helper of `authz` with a
-    /// wrapper that calls a copy of it and reports the call, its arguments
-    /// and the rows it returned.
+    /// Statements replacing every set-returning helper of `authz` and
+    /// `authz_private` with a wrapper that calls a copy of it and reports the
+    /// call, its arguments and the rows it returned.
     fn prepare_wrappers(&mut self) -> Result<(), Error> {
         if self.wrappers.is_some() {
             return Ok(());
         }
         let rows = self.connection.client.query(
-            "SELECT function.proname, pg_get_functiondef(function.oid), pg_get_function_arguments(function.oid),
-               pg_get_function_identity_arguments(function.oid), pg_get_function_result(function.oid),
-               function.proisstrict, function.prorows::bigint, function.pronargs::integer
+            "SELECT function.pronamespace::regnamespace::text, function.proname, pg_get_functiondef(function.oid),
+               pg_get_function_arguments(function.oid), pg_get_function_identity_arguments(function.oid),
+               pg_get_function_result(function.oid), function.proisstrict, function.prorows::bigint,
+               function.pronargs::integer
              FROM pg_proc function
-             WHERE function.pronamespace = 'authz'::regnamespace AND function.proretset
-             ORDER BY function.proname",
+             WHERE function.pronamespace IN ('authz'::regnamespace, 'authz_private'::regnamespace)
+               AND function.proretset
+             ORDER BY 1, function.proname",
             &[],
         )?;
         let mut wrappers = String::from(
-            "CREATE SCHEMA perf_original; GRANT USAGE ON SCHEMA perf_original TO PUBLIC;\n",
+            "CREATE SCHEMA perf_authz; GRANT USAGE ON SCHEMA perf_authz TO PUBLIC;
+CREATE SCHEMA perf_authz_private; GRANT USAGE ON SCHEMA perf_authz_private TO PUBLIC;\n",
         );
         for row in &rows {
-            let name: String = row.get(0);
-            let definition: String = row.get(1);
-            let arguments: String = row.get(2);
-            let identity: String = row.get(3);
-            let result: String = row.get(4);
-            let strict: bool = row.get(5);
-            let estimate: i64 = row.get(6);
-            let count: i32 = row.get(7);
-            let copy = definition.replacen("FUNCTION authz.", "FUNCTION perf_original.", 1);
+            let schema: String = row.get(0);
+            let name: String = row.get(1);
+            let definition: String = row.get(2);
+            let arguments: String = row.get(3);
+            let identity: String = row.get(4);
+            let result: String = row.get(5);
+            let strict: bool = row.get(6);
+            let estimate: i64 = row.get(7);
+            let count: i32 = row.get(8);
+            let original = format!("perf_{schema}");
+            let copy = definition.replacen(
+                &format!("FUNCTION {schema}."),
+                &format!("FUNCTION {original}."),
+                1,
+            );
             let quoted = quote(&name);
-            let reported_name = literal(&format!("authz.{name}"));
+            let reported_name = literal(&format!("{schema}.{name}"));
             let positions: Vec<String> =
                 (1..=count).map(|position| format!("${position}")).collect();
             let passed = positions.join(", ");
@@ -297,12 +306,12 @@ impl Session {
             let _ = write!(
                 wrappers,
                 "{copy};
-ALTER FUNCTION perf_original.{quoted}({identity}) OWNER TO authz_owner;
-GRANT EXECUTE ON FUNCTION perf_original.{quoted}({identity}) TO PUBLIC;
-CREATE OR REPLACE FUNCTION authz.{quoted}({arguments}) RETURNS {result} LANGUAGE plpgsql STABLE{strict} ROWS {estimate} AS $perf$
+ALTER FUNCTION {original}.{quoted}({identity}) OWNER TO authz_owner;
+GRANT EXECUTE ON FUNCTION {original}.{quoted}({identity}) TO PUBLIC;
+CREATE OR REPLACE FUNCTION {schema}.{quoted}({arguments}) RETURNS {result} LANGUAGE plpgsql STABLE{strict} ROWS {estimate} AS $perf$
 DECLARE perf_rows bigint;
 BEGIN
-  RETURN QUERY SELECT * FROM perf_original.{quoted}({passed});
+  RETURN QUERY SELECT * FROM {original}.{quoted}({passed});
   GET DIAGNOSTICS perf_rows = ROW_COUNT;
   RAISE NOTICE 'perf-build %', json_build_object('function', {reported_name}, 'arguments', json_build_array({reported}), 'rows', perf_rows);
 END

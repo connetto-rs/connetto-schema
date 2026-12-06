@@ -162,6 +162,7 @@ CREATE POLICY resources_delete ON resources FOR DELETE TO authenticated, bot_ins
       OR (kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind)
         AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('admin')))));
 
+-- Exposes readable, unarchived resources eligible for moves by users, installations and delegated agents.
 CREATE VIEW resource_moves WITH (check_option = cascaded, security_barrier = true) AS
 SELECT namespace_id, id, kind, parent_namespace_id, parent_id, parent_kind
 FROM resources

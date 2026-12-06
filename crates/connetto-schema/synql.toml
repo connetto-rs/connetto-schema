@@ -20,12 +20,19 @@ CREATE SCHEMA authz;
 REVOKE ALL ON SCHEMA authz FROM PUBLIC;
 GRANT USAGE ON SCHEMA authz TO anon, authenticated, bot_installation, bot, delegated, authz_owner, authz_mover, identity_writer, app_registrar;
 
+-- Ordered access levels for resource grants and installation role ceilings.
 CREATE TYPE authz.role AS ENUM ('reader', 'writer', 'admin');
+-- Resource hierarchy categories used by resources and installation permissions.
 CREATE TYPE authz.resource_kind AS ENUM ('organization', 'folder', 'project', 'ownable');
+-- Principal categories used by grantee identities and resource grants.
 CREATE TYPE authz.grantee_kind AS ENUM ('user', 'installation', 'team', 'organization', 'everyone', 'signed_in', 'link');
+-- Activation states of user memberships in organizations.
 CREATE TYPE authz.membership_state AS ENUM ('active', 'deactivated');
+-- Membership and administration roles assigned within teams.
 CREATE TYPE authz.team_role AS ENUM ('member', 'admin');
+-- Row change operations recorded in organization and platform audit events.
 CREATE TYPE authz.audit_operation AS ENUM ('INSERT', 'UPDATE', 'DELETE');
+-- Table operations requested by application access lists and checked by scope helpers.
 CREATE TYPE authz.list_verb AS ENUM ('read', 'insert', 'update', 'delete');
 
 -- Holds no reference to its owner, which names it through `owned_namespace_id`, so a namespace outlives its owner.
@@ -36,6 +43,7 @@ CREATE TABLE namespaces (
   reserved BOOLEAN NOT NULL DEFAULT false,
   CHECK (reserved = (id = 'bc3cf2e2-768c-4af9-bf86-65f23378a212'::uuid))
 );
+-- Enforces a single reserved namespace for public audiences.
 CREATE UNIQUE INDEX ON namespaces (reserved) WHERE reserved;
 ALTER TABLE namespaces ENABLE ROW LEVEL SECURITY;
 ALTER TABLE namespaces FORCE ROW LEVEL SECURITY;
@@ -56,6 +64,7 @@ CREATE TABLE grantees (
 ALTER TABLE grantees ENABLE ROW LEVEL SECURITY;
 ALTER TABLE grantees FORCE ROW LEVEL SECURITY;
 
+-- Enforces one grantee per public audience and supports audience grant lookups.
 CREATE UNIQUE INDEX ON grantees (kind) WHERE kind IN ('everyone', 'signed_in');
 INSERT INTO grantees (namespace_id, id, kind) VALUES
   ('bc3cf2e2-768c-4af9-bf86-65f23378a212', gen_random_uuid(), 'everyone'),
@@ -103,6 +112,7 @@ CREATE TABLE organizations (
   PRIMARY KEY (namespace_id, id),
   FOREIGN KEY (namespace_id, id, kind) REFERENCES grantees (namespace_id, id, kind) ON DELETE CASCADE NOT DEFERRABLE
 );
+-- Supports founder access checks by the creating user.
 CREATE INDEX ON organizations (created_by_id);
 ALTER TABLE organizations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE organizations FORCE ROW LEVEL SECURITY;
@@ -129,8 +139,11 @@ CREATE TABLE invitations (
   UNIQUE (organization_namespace_id, organization_id, namespace_id, id),
   FOREIGN KEY (organization_namespace_id, organization_id) REFERENCES organizations (namespace_id, id) ON DELETE CASCADE
 );
+-- Supports invitation lookups by the issuing user.
 CREATE INDEX ON invitations (invited_by_id);
+-- Supports unaccepted invitation lookups for organization visibility.
 CREATE INDEX ON invitations (accepted_by_id);
+-- Supports invitation visibility and acceptance checks by verified email.
 CREATE INDEX ON invitations (email);
 ALTER TABLE invitations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE invitations FORCE ROW LEVEL SECURITY;
@@ -155,6 +168,7 @@ CREATE TABLE memberships (
   FOREIGN KEY (organization_namespace_id, organization_id) REFERENCES organizations (namespace_id, id) ON DELETE CASCADE,
   FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 );
+-- Supports caller membership lookups and cascading user deletion.
 CREATE INDEX ON memberships (user_id);
 ALTER TABLE memberships ENABLE ROW LEVEL SECURITY;
 ALTER TABLE memberships FORCE ROW LEVEL SECURITY;
@@ -184,6 +198,7 @@ CREATE TABLE teams (
   FOREIGN KEY (organization_namespace_id, organization_id, parent_namespace_id, parent_id)
     REFERENCES teams (organization_namespace_id, organization_id, namespace_id, id) ON DELETE CASCADE
 );
+-- Supports child-team lookups and cascading parent deletion.
 CREATE INDEX ON teams (parent_namespace_id, parent_id);
 ALTER TABLE teams ENABLE ROW LEVEL SECURITY;
 ALTER TABLE teams FORCE ROW LEVEL SECURITY;
@@ -209,6 +224,7 @@ CREATE TABLE team_members (
   FOREIGN KEY (organization_namespace_id, organization_id, user_id)
     REFERENCES memberships (organization_namespace_id, organization_id, user_id) ON DELETE CASCADE
 );
+-- Supports caller team lookups within active organizations and membership deletion.
 CREATE INDEX ON team_members (user_id, organization_namespace_id, organization_id);
 ALTER TABLE team_members ENABLE ROW LEVEL SECURITY;
 ALTER TABLE team_members FORCE ROW LEVEL SECURITY;
@@ -283,9 +299,13 @@ CREATE TABLE resources (
     FOREIGN KEY (parent_namespace_id, parent_id, parent_archived)
     REFERENCES resources (namespace_id, id, archived) ON UPDATE CASCADE DEFERRABLE INITIALLY DEFERRED
 );
+-- Supports descendant access traversal and cascading parent archival and deletion.
 CREATE INDEX ON resources (parent_namespace_id, parent_id);
+-- Supports ownable lookups by the creating user.
 CREATE INDEX ON resources (created_by_id);
+-- Supports ownable lookups by the creating installation.
 CREATE INDEX ON resources (created_by_installation_namespace_id, created_by_installation_id);
+-- Supports resource lookups for writer-authorized sharing.
 CREATE INDEX ON resources (namespace_id, id) WHERE writers_can_share;
 ALTER TABLE resources ENABLE ROW LEVEL SECURITY;
 ALTER TABLE resources FORCE ROW LEVEL SECURITY;
@@ -325,6 +345,7 @@ CREATE TABLE grants (
   FOREIGN KEY (grantee_namespace_id, grantee_id, grantee_kind) REFERENCES grantees (namespace_id, id, kind) ON DELETE CASCADE,
   CHECK (grantee_kind NOT IN ('everyone'::authz.grantee_kind, 'signed_in'::authz.grantee_kind, 'link'::authz.grantee_kind) OR role < 'admin'::authz.role)
 );
+-- Supports caller grantee access checks and cascading grantee deletion.
 CREATE INDEX ON grants (grantee_namespace_id, grantee_id);
 ALTER TABLE grants ENABLE ROW LEVEL SECURITY;
 ALTER TABLE grants FORCE ROW LEVEL SECURITY;
@@ -355,6 +376,7 @@ CREATE TABLE user_grants (
     FOREIGN KEY (resource_namespace_id, resource_id, resource_archived)
     REFERENCES resources (namespace_id, id, archived) ON UPDATE CASCADE DEFERRABLE INITIALLY DEFERRED
 );
+-- Supports direct user access checks and cascading user deletion.
 CREATE INDEX ON user_grants (user_id);
 ALTER TABLE user_grants ENABLE ROW LEVEL SECURITY;
 ALTER TABLE user_grants FORCE ROW LEVEL SECURITY;
@@ -381,7 +403,9 @@ CREATE TABLE share_links (
   FOREIGN KEY (namespace_id, id, kind) REFERENCES grantees (namespace_id, id, kind) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
   FOREIGN KEY (organization_namespace_id, organization_id) REFERENCES organizations (namespace_id, id) ON DELETE CASCADE
 );
+-- Supports organization-admin link access and cascading organization deletion.
 CREATE INDEX ON share_links (organization_namespace_id, organization_id);
+-- Supports creator visibility and revocation of share links.
 CREATE INDEX ON share_links (created_by_id);
 ALTER TABLE share_links ENABLE ROW LEVEL SECURITY;
 ALTER TABLE share_links FORCE ROW LEVEL SECURITY;
@@ -398,6 +422,7 @@ CREATE TABLE user_blocks (
   expires_at TIMESTAMPTZ,
   PRIMARY KEY (organization_namespace_id, organization_id, user_id)
 );
+-- Supports caller block lookups across organizations.
 CREATE INDEX ON user_blocks (user_id);
 ALTER TABLE user_blocks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE user_blocks FORCE ROW LEVEL SECURITY;
@@ -444,6 +469,7 @@ CREATE TABLE app_wake_endpoints (
   FOREIGN KEY (organization_namespace_id, organization_id, app_namespace_id, app_id)
     REFERENCES apps (organization_namespace_id, organization_id, namespace_id, id) ON DELETE CASCADE
 );
+-- Supports endpoint lookups by owning organization and cascading application deletion.
 CREATE INDEX ON app_wake_endpoints (organization_namespace_id, organization_id, app_namespace_id, app_id);
 ALTER TABLE app_wake_endpoints ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app_wake_endpoints FORCE ROW LEVEL SECURITY;
@@ -472,7 +498,9 @@ CREATE TABLE app_registration_codes (
   FOREIGN KEY (organization_namespace_id, organization_id, app_namespace_id, app_id)
     REFERENCES apps (organization_namespace_id, organization_id, namespace_id, id) ON DELETE CASCADE
 );
+-- Supports registration-code cleanup when the owning application is deleted.
 CREATE INDEX ON app_registration_codes (organization_namespace_id, organization_id, app_namespace_id, app_id);
+-- Supports registration-code visibility for the issuing user.
 CREATE INDEX ON app_registration_codes (created_by_id);
 ALTER TABLE app_registration_codes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app_registration_codes FORCE ROW LEVEL SECURITY;
@@ -519,6 +547,7 @@ CREATE TABLE app_list_entries (
   FOREIGN KEY (organization_namespace_id, organization_id, app_namespace_id, app_id, version)
     REFERENCES app_list_versions (organization_namespace_id, organization_id, app_namespace_id, app_id, version) ON DELETE CASCADE
 );
+-- Supports access-list entry cleanup when a published version is deleted.
 CREATE INDEX ON app_list_entries (organization_namespace_id, organization_id, app_namespace_id, app_id, version);
 ALTER TABLE app_list_entries ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app_list_entries FORCE ROW LEVEL SECURITY;
@@ -550,6 +579,7 @@ CREATE TABLE app_installations (
   FOREIGN KEY (organization_namespace_id, organization_id) REFERENCES organizations (namespace_id, id) ON DELETE CASCADE,
   FOREIGN KEY (owned_namespace_id) REFERENCES namespaces (id) DEFERRABLE INITIALLY DEFERRED
 );
+-- Supports installation lookups by application and cascading access-list version deletion.
 CREATE INDEX ON app_installations (app_namespace_id, app_id, accepted_version);
 ALTER TABLE app_installations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app_installations FORCE ROW LEVEL SECURITY;
@@ -572,6 +602,7 @@ CREATE TABLE installation_permissions (
   FOREIGN KEY (organization_namespace_id, organization_id, installation_namespace_id, installation_id)
     REFERENCES app_installations (organization_namespace_id, organization_id, namespace_id, id) ON DELETE CASCADE
 );
+-- Supports role-ceiling checks and permission visibility for the acting installation.
 CREATE INDEX ON installation_permissions (installation_namespace_id, installation_id);
 ALTER TABLE installation_permissions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE installation_permissions FORCE ROW LEVEL SECURITY;
@@ -592,6 +623,7 @@ CREATE TABLE installation_blocks (
   FOREIGN KEY (organization_namespace_id, organization_id, installation_namespace_id, installation_id)
     REFERENCES app_installations (organization_namespace_id, organization_id, namespace_id, id) ON DELETE CASCADE
 );
+-- Supports block checks and block visibility for the acting installation.
 CREATE INDEX ON installation_blocks (installation_namespace_id, installation_id);
 ALTER TABLE installation_blocks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE installation_blocks FORCE ROW LEVEL SECURITY;
@@ -612,6 +644,7 @@ CREATE TABLE installation_optional_tables (
   FOREIGN KEY (organization_namespace_id, organization_id, installation_namespace_id, installation_id)
     REFERENCES app_installations (organization_namespace_id, organization_id, namespace_id, id) ON DELETE CASCADE
 );
+-- Supports optional-table visibility and acceptance lookups for the acting installation.
 CREATE INDEX ON installation_optional_tables (installation_namespace_id, installation_id);
 ALTER TABLE installation_optional_tables ENABLE ROW LEVEL SECURITY;
 ALTER TABLE installation_optional_tables FORCE ROW LEVEL SECURITY;
@@ -636,6 +669,7 @@ CREATE TABLE agent_consents (
   FOREIGN KEY (organization_namespace_id, organization_id, installation_namespace_id, installation_id)
     REFERENCES app_installations (organization_namespace_id, organization_id, namespace_id, id) ON DELETE CASCADE
 );
+-- Supports consent cleanup when the receiving installation is deleted.
 CREATE INDEX ON agent_consents (organization_namespace_id, organization_id, installation_namespace_id, installation_id);
 ALTER TABLE agent_consents ENABLE ROW LEVEL SECURITY;
 ALTER TABLE agent_consents FORCE ROW LEVEL SECURITY;
@@ -684,6 +718,7 @@ CREATE TABLE audit_events (
   CHECK ((installation_namespace_id IS NULL) = (installation_id IS NULL)),
   CHECK ((operation = 'INSERT'::authz.audit_operation) = (old_row IS NULL) AND (operation = 'DELETE'::authz.audit_operation) = (new_row IS NULL))
 );
+-- Supports chronological audit queries within an organization.
 CREATE INDEX ON audit_events (organization_namespace_id, organization_id, at);
 ALTER TABLE audit_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE audit_events FORCE ROW LEVEL SECURITY;
@@ -711,6 +746,7 @@ CREATE TABLE platform_audit_events (
   CHECK ((installation_namespace_id IS NULL) = (installation_id IS NULL)),
   CHECK ((operation = 'INSERT'::authz.audit_operation) = (old_row IS NULL) AND (operation = 'DELETE'::authz.audit_operation) = (new_row IS NULL))
 );
+-- Supports chronological platform audit queries.
 CREATE INDEX ON platform_audit_events (at);
 ALTER TABLE platform_audit_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE platform_audit_events FORCE ROW LEVEL SECURITY;
@@ -1720,6 +1756,7 @@ CREATE POLICY resources_delete ON resources FOR DELETE TO authenticated, bot_ins
       OR (kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind)
         AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('admin')))));
 
+-- Exposes readable, unarchived resources eligible for moves by users, installations and delegated agents.
 CREATE VIEW resource_moves WITH (check_option = cascaded, security_barrier = true) AS
 SELECT namespace_id, id, kind, parent_namespace_id, parent_id, parent_kind
 FROM resources
@@ -4028,7 +4065,9 @@ CREATE POLICY resources_mover_platform_user_block ON resources AS RESTRICTIVE FO
 GRANT EXECUTE ON FUNCTION authz.user_unblocked() TO authz_mover;
 
 GRANT USAGE ON SCHEMA authz TO account_service, enrolment_service, account_auditor, abuse_service;
+-- Attestation assurance levels recorded for enrolled device public keys.
 CREATE TYPE authz.device_attestation AS ENUM ('chip-proven', 'app-attested', 'unproven');
+-- Account lifecycle, permission and application operations recorded in account events.
 CREATE TYPE authz.account_operation AS ENUM (
   'logged_in', 'logged_out', 'session_revoked', 'token_replayed',
   'ended_by_owner', 'ended_all', 'ended_others', 'ended_by_ban',
@@ -4062,6 +4101,7 @@ CREATE TABLE login_sessions (
   CHECK (refreshed_at >= created_at),
   CHECK (revoked_at >= created_at)
 );
+-- Supports session visibility and bulk revocation by user, plus cascading user deletion.
 CREATE INDEX ON login_sessions(user_id);
 ALTER TABLE login_sessions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE login_sessions FORCE ROW LEVEL SECURITY;
@@ -4106,6 +4146,7 @@ CREATE TABLE device_enrolments (
   CHECK (last_seen >= enrolled_at),
   CHECK (revoked_at >= enrolled_at)
 );
+-- Supports device listings and visibility by owner, plus cascading user deletion.
 CREATE INDEX ON device_enrolments(user_id);
 ALTER TABLE device_enrolments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE device_enrolments FORCE ROW LEVEL SECURITY;
@@ -4138,7 +4179,9 @@ CREATE TABLE device_certificates (
   -- Time the issued certificate expires.
   expires_at TIMESTAMPTZ NOT NULL
 );
+-- Supports device certificate listings, revocation retention and cascading enrolment deletion.
 CREATE INDEX ON device_certificates(enrolment_id);
+-- Supports certificate expiration queries within an issuer.
 CREATE INDEX ON device_certificates(issuer, expires_at);
 ALTER TABLE device_certificates ENABLE ROW LEVEL SECURITY;
 ALTER TABLE device_certificates FORCE ROW LEVEL SECURITY;
@@ -4165,6 +4208,7 @@ CREATE TABLE revoked_device_certificates (
   expires_at TIMESTAMPTZ NOT NULL,
   PRIMARY KEY (issuer, serial)
 );
+-- Supports purging certificate revocations past expiration and acceptance skew.
 CREATE INDEX ON revoked_device_certificates(expires_at);
 ALTER TABLE revoked_device_certificates ENABLE ROW LEVEL SECURITY;
 ALTER TABLE revoked_device_certificates FORCE ROW LEVEL SECURITY;
@@ -4214,7 +4258,9 @@ CREATE TABLE account_events (
   CHECK ((subject_namespace_id IS NULL) = (subject_id IS NULL)),
   CHECK (row_id IS NULL OR table_name IS NOT NULL)
 );
+-- Supports chronological account event queries and visibility by user.
 CREATE INDEX ON account_events(user_id, at);
+-- Supports account event lookups by login session and operation.
 CREATE INDEX ON account_events(session_id, operation);
 ALTER TABLE account_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE account_events FORCE ROW LEVEL SECURITY;
@@ -4406,6 +4452,7 @@ GRANT EXECUTE ON FUNCTION authz.account_events_for_session(UUID) TO account_serv
 
 GRANT UPDATE (id) ON users TO authz_owner;
 
+-- Nonnegative elapsed-time intervals without calendar components for certificate acceptance skew.
 CREATE DOMAIN authz.clock_duration AS INTERVAL
   CHECK (VALUE >= INTERVAL '0' AND date_trunc('month', VALUE) = INTERVAL '0' AND date_trunc('day', VALUE) = INTERVAL '0');
 

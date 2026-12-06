@@ -13,6 +13,7 @@ CREATE TABLE organizations (
   PRIMARY KEY (namespace_id, id),
   FOREIGN KEY (namespace_id, id, kind) REFERENCES grantees (namespace_id, id, kind) ON DELETE CASCADE NOT DEFERRABLE
 );
+-- Supports founder access checks by the creating user.
 CREATE INDEX ON organizations (created_by_id);
 ALTER TABLE organizations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE organizations FORCE ROW LEVEL SECURITY;
@@ -39,8 +40,11 @@ CREATE TABLE invitations (
   UNIQUE (organization_namespace_id, organization_id, namespace_id, id),
   FOREIGN KEY (organization_namespace_id, organization_id) REFERENCES organizations (namespace_id, id) ON DELETE CASCADE
 );
+-- Supports invitation lookups by the issuing user.
 CREATE INDEX ON invitations (invited_by_id);
+-- Supports unaccepted invitation lookups for organization visibility.
 CREATE INDEX ON invitations (accepted_by_id);
+-- Supports invitation visibility and acceptance checks by verified email.
 CREATE INDEX ON invitations (email);
 ALTER TABLE invitations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE invitations FORCE ROW LEVEL SECURITY;
@@ -65,6 +69,7 @@ CREATE TABLE memberships (
   FOREIGN KEY (organization_namespace_id, organization_id) REFERENCES organizations (namespace_id, id) ON DELETE CASCADE,
   FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 );
+-- Supports caller membership lookups and cascading user deletion.
 CREATE INDEX ON memberships (user_id);
 ALTER TABLE memberships ENABLE ROW LEVEL SECURITY;
 ALTER TABLE memberships FORCE ROW LEVEL SECURITY;
@@ -94,6 +99,7 @@ CREATE TABLE teams (
   FOREIGN KEY (organization_namespace_id, organization_id, parent_namespace_id, parent_id)
     REFERENCES teams (organization_namespace_id, organization_id, namespace_id, id) ON DELETE CASCADE
 );
+-- Supports child-team lookups and cascading parent deletion.
 CREATE INDEX ON teams (parent_namespace_id, parent_id);
 ALTER TABLE teams ENABLE ROW LEVEL SECURITY;
 ALTER TABLE teams FORCE ROW LEVEL SECURITY;
@@ -119,6 +125,7 @@ CREATE TABLE team_members (
   FOREIGN KEY (organization_namespace_id, organization_id, user_id)
     REFERENCES memberships (organization_namespace_id, organization_id, user_id) ON DELETE CASCADE
 );
+-- Supports caller team lookups within active organizations and membership deletion.
 CREATE INDEX ON team_members (user_id, organization_namespace_id, organization_id);
 ALTER TABLE team_members ENABLE ROW LEVEL SECURITY;
 ALTER TABLE team_members FORCE ROW LEVEL SECURITY;

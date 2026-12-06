@@ -1,5 +1,6 @@
 GRANT UPDATE (id) ON users TO authz_owner;
 
+-- Nonnegative elapsed-time intervals without calendar components for certificate acceptance skew.
 CREATE DOMAIN authz.clock_duration AS INTERVAL
   CHECK (VALUE >= INTERVAL '0' AND date_trunc('month', VALUE) = INTERVAL '0' AND date_trunc('day', VALUE) = INTERVAL '0');
 

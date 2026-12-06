@@ -248,4 +248,4 @@ ALTER TABLE app_blocks FORCE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE apps, app_wake_endpoints, app_registration_codes, app_list_versions, app_list_entries,
   app_installations, installation_permissions, installation_blocks, installation_optional_tables, agent_consents, app_blocks
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar;
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;

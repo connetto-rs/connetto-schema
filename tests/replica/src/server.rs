@@ -6,7 +6,7 @@ use std::{
     sync::{Arc, LazyLock},
 };
 
-use connetto_schema_lint::{ACTING_ROLES, READER_ROLE, reader_bootstrap};
+use connetto_schema_lint::{ACTING_ROLES, READER_ROLE, reader_bootstrap, reader_revokes};
 use connetto_schema_source::root;
 use diesel::{
     Connection, ExpressionMethods, PgConnection, QueryDsl, RunQueryDsl,
@@ -101,6 +101,9 @@ fn prepare_database(name: &str) -> Result<PgConnection, HarnessError> {
         path: fixture_path.display().to_string(),
         source,
     })?;
+    connection
+        .batch_execute(&reader_revokes())
+        .context(|| "revoking the reader's audit trail rewrites".into())?;
     connection
         .batch_execute("SET search_path = public")
         .and_then(|()| connection.batch_execute(&fixture))

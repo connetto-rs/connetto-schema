@@ -4,14 +4,14 @@ CREATE TABLE organizations (
   namespace_id UUID NOT NULL,
   -- Organization identifier within its namespace.
   id UUID NOT NULL,
-  -- Generated `organization` discriminator for the grantee reference.
-  kind authz.grantee_kind GENERATED ALWAYS AS ('organization') STORED NOT NULL,
+  -- Constant `organization` discriminator for the grantee reference.
+  kind authz.grantee_kind NOT NULL DEFAULT 'organization' CHECK (kind = 'organization'::authz.grantee_kind),
   -- Identity of the user who created the organization.
   created_by_id UUID NOT NULL,
   -- The founder membership writes the admin grant that stamps `founded_at`.
   founded_at TIMESTAMPTZ,
   PRIMARY KEY (namespace_id, id),
-  FOREIGN KEY (namespace_id, id, kind) REFERENCES grantees (namespace_id, id, kind) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED
+  FOREIGN KEY (namespace_id, id, kind) REFERENCES grantees (namespace_id, id, kind) ON DELETE CASCADE NOT DEFERRABLE
 );
 CREATE INDEX ON organizations (created_by_id);
 ALTER TABLE organizations ENABLE ROW LEVEL SECURITY;
@@ -75,8 +75,8 @@ CREATE TABLE teams (
   namespace_id UUID NOT NULL,
   -- Team identifier within its namespace.
   id UUID NOT NULL,
-  -- Generated `team` discriminator for the grantee reference.
-  kind authz.grantee_kind GENERATED ALWAYS AS ('team') STORED NOT NULL,
+  -- Constant `team` discriminator for the grantee reference.
+  kind authz.grantee_kind NOT NULL DEFAULT 'team' CHECK (kind = 'team'::authz.grantee_kind),
   -- Namespace of the organization containing the team.
   organization_namespace_id UUID NOT NULL,
   -- Identifier of the organization containing the team.
@@ -89,7 +89,7 @@ CREATE TABLE teams (
   CHECK ((parent_namespace_id, parent_id) <> (namespace_id, id)),
   PRIMARY KEY (namespace_id, id),
   UNIQUE (organization_namespace_id, organization_id, namespace_id, id),
-  FOREIGN KEY (namespace_id, id, kind) REFERENCES grantees (namespace_id, id, kind) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+  FOREIGN KEY (namespace_id, id, kind) REFERENCES grantees (namespace_id, id, kind) ON DELETE CASCADE NOT DEFERRABLE,
   FOREIGN KEY (organization_namespace_id, organization_id) REFERENCES organizations (namespace_id, id) ON DELETE CASCADE,
   FOREIGN KEY (organization_namespace_id, organization_id, parent_namespace_id, parent_id)
     REFERENCES teams (organization_namespace_id, organization_id, namespace_id, id) ON DELETE CASCADE
@@ -124,4 +124,4 @@ ALTER TABLE team_members ENABLE ROW LEVEL SECURITY;
 ALTER TABLE team_members FORCE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE organizations, invitations, memberships, teams, team_members
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar;
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;

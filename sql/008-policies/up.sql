@@ -175,7 +175,7 @@ WHERE (namespace_id, id) IN (SELECT * FROM authz.resources_with('reader'::authz.
       AND (parent_namespace_id, parent_id) IN (SELECT * FROM authz.resources_with('writer'::authz.role)))
   );
 REVOKE ALL ON TABLE resource_moves
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar;
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
 ALTER VIEW resource_moves OWNER TO authz_mover;
 GRANT SELECT, UPDATE (parent_namespace_id, parent_id) ON resources TO authz_mover;
 GRANT SELECT, UPDATE (parent_namespace_id, parent_id) ON resource_moves TO authenticated, bot_installation, delegated;

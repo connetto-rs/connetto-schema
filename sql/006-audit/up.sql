@@ -57,6 +57,6 @@ ALTER TABLE platform_audit_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE platform_audit_events FORCE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE audit_events, platform_audit_events
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar;
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
 REVOKE ALL ON SEQUENCE audit_events_id_seq, platform_audit_events_id_seq
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar;
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;

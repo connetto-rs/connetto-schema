@@ -4,7 +4,11 @@ BEGIN;
 SELECT no_plan();
 CREATE TEMP TABLE operation_cases (kind TEXT, command TEXT, permitted BOOLEAN, description TEXT);
 INSERT INTO operation_cases
-SELECT kind, format('SELECT * FROM %I LIMIT 0', relation.relname), has_table_privilege(kind, relation.oid, 'SELECT'), kind || ' executes read on ' || relation.relname
+SELECT kind, format('SELECT * FROM %I LIMIT 0', relation.relname),
+  NOT EXISTS (SELECT FROM pg_attribute attribute WHERE attribute.attrelid=relation.oid
+    AND attribute.attnum>0 AND NOT attribute.attisdropped
+    AND NOT has_column_privilege(kind,relation.oid,attribute.attnum,'SELECT')),
+  kind || ' executes read on ' || relation.relname
 FROM pg_class relation JOIN pg_namespace namespace ON namespace.oid = relation.relnamespace
 CROSS JOIN (VALUES ('anon'), ('authenticated'), ('bot_installation'), ('bot'), ('delegated')) kinds(kind)
 WHERE namespace.nspname = 'public' AND relation.relkind IN ('r', 'v');

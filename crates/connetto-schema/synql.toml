@@ -11,6 +11,10 @@ CREATE ROLE identity_writer NOLOGIN;
 CREATE ROLE authz_owner NOLOGIN BYPASSRLS;
 CREATE ROLE authz_writer NOLOGIN BYPASSRLS;
 CREATE ROLE authz_mover NOLOGIN;
+CREATE ROLE account_service NOLOGIN;
+CREATE ROLE enrolment_service NOLOGIN;
+CREATE ROLE account_auditor NOLOGIN;
+CREATE ROLE abuse_service NOLOGIN;
 
 CREATE SCHEMA authz;
 REVOKE ALL ON SCHEMA authz FROM PUBLIC;
@@ -82,7 +86,7 @@ ALTER TABLE platform_operators ENABLE ROW LEVEL SECURITY;
 ALTER TABLE platform_operators FORCE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE namespaces, grantees, users, platform_operators
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar;
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
 
 -- Organization identities that scope memberships, resources and applications.
 CREATE TABLE organizations (
@@ -90,14 +94,14 @@ CREATE TABLE organizations (
   namespace_id UUID NOT NULL,
   -- Organization identifier within its namespace.
   id UUID NOT NULL,
-  -- Generated `organization` discriminator for the grantee reference.
-  kind authz.grantee_kind GENERATED ALWAYS AS ('organization') STORED NOT NULL,
+  -- Constant `organization` discriminator for the grantee reference.
+  kind authz.grantee_kind NOT NULL DEFAULT 'organization' CHECK (kind = 'organization'::authz.grantee_kind),
   -- Identity of the user who created the organization.
   created_by_id UUID NOT NULL,
   -- The founder membership writes the admin grant that stamps `founded_at`.
   founded_at TIMESTAMPTZ,
   PRIMARY KEY (namespace_id, id),
-  FOREIGN KEY (namespace_id, id, kind) REFERENCES grantees (namespace_id, id, kind) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED
+  FOREIGN KEY (namespace_id, id, kind) REFERENCES grantees (namespace_id, id, kind) ON DELETE CASCADE NOT DEFERRABLE
 );
 CREATE INDEX ON organizations (created_by_id);
 ALTER TABLE organizations ENABLE ROW LEVEL SECURITY;
@@ -161,8 +165,8 @@ CREATE TABLE teams (
   namespace_id UUID NOT NULL,
   -- Team identifier within its namespace.
   id UUID NOT NULL,
-  -- Generated `team` discriminator for the grantee reference.
-  kind authz.grantee_kind GENERATED ALWAYS AS ('team') STORED NOT NULL,
+  -- Constant `team` discriminator for the grantee reference.
+  kind authz.grantee_kind NOT NULL DEFAULT 'team' CHECK (kind = 'team'::authz.grantee_kind),
   -- Namespace of the organization containing the team.
   organization_namespace_id UUID NOT NULL,
   -- Identifier of the organization containing the team.
@@ -175,7 +179,7 @@ CREATE TABLE teams (
   CHECK ((parent_namespace_id, parent_id) <> (namespace_id, id)),
   PRIMARY KEY (namespace_id, id),
   UNIQUE (organization_namespace_id, organization_id, namespace_id, id),
-  FOREIGN KEY (namespace_id, id, kind) REFERENCES grantees (namespace_id, id, kind) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+  FOREIGN KEY (namespace_id, id, kind) REFERENCES grantees (namespace_id, id, kind) ON DELETE CASCADE NOT DEFERRABLE,
   FOREIGN KEY (organization_namespace_id, organization_id) REFERENCES organizations (namespace_id, id) ON DELETE CASCADE,
   FOREIGN KEY (organization_namespace_id, organization_id, parent_namespace_id, parent_id)
     REFERENCES teams (organization_namespace_id, organization_id, namespace_id, id) ON DELETE CASCADE
@@ -210,7 +214,7 @@ ALTER TABLE team_members ENABLE ROW LEVEL SECURITY;
 ALTER TABLE team_members FORCE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE organizations, invitations, memberships, teams, team_members
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar;
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
 
 -- Hierarchical authorization resources with organization scope and inherited archive state.
 CREATE TABLE resources (
@@ -287,7 +291,7 @@ ALTER TABLE resources ENABLE ROW LEVEL SECURITY;
 ALTER TABLE resources FORCE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE resources
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar;
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
 
 -- Resource roles assigned to non-user grantees.
 CREATE TABLE grants (
@@ -399,7 +403,7 @@ ALTER TABLE user_blocks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE user_blocks FORCE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE grants, user_grants, share_links, user_blocks
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar;
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
 
 -- Registered applications owned by organizations.
 CREATE TABLE apps (
@@ -651,7 +655,7 @@ ALTER TABLE app_blocks FORCE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE apps, app_wake_endpoints, app_registration_codes, app_list_versions, app_list_entries,
   app_installations, installation_permissions, installation_blocks, installation_optional_tables, agent_consents, app_blocks
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar;
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
 
 -- No foreign keys, so the record outlives the rows, principals and organizations it names.
 CREATE TABLE audit_events (
@@ -712,9 +716,9 @@ ALTER TABLE platform_audit_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE platform_audit_events FORCE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE audit_events, platform_audit_events
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar;
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
 REVOKE ALL ON SEQUENCE audit_events_id_seq, platform_audit_events_id_seq
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar;
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
 
 CREATE SCHEMA authz_private;
 REVOKE ALL ON SCHEMA authz_private FROM PUBLIC;
@@ -1183,7 +1187,7 @@ ALTER FUNCTION authz_private.residual_read_reached(TEXT, authz.role, BOOLEAN) OW
 ALTER FUNCTION authz_private.residual_read_resources(TEXT, authz.role, BOOLEAN) OWNER TO authz_owner;
 ALTER FUNCTION authz_private.organization_resources_with(TEXT, authz.resource_kind, authz.role) OWNER TO authz_owner;
 
-REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA authz_private FROM PUBLIC, anon, authenticated, bot_installation, bot, delegated, identity_writer, app_registrar;
+REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA authz_private FROM PUBLIC, anon, authenticated, bot_installation, bot, delegated, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA authz FROM PUBLIC, anon, authenticated, bot_installation, bot, delegated;
 GRANT EXECUTE ON FUNCTION authz.refuse_repeatable_read() TO PUBLIC;
 GRANT EXECUTE ON FUNCTION authz.caller_id() TO identity_writer;
@@ -1486,7 +1490,7 @@ END
 $$;
 ALTER FUNCTION authz_private.insert_app_list(UUID, UUID, BIGINT, JSONB) OWNER TO authz_owner;
 REVOKE EXECUTE ON FUNCTION authz_private.insert_app_list(UUID, UUID, BIGINT, JSONB)
-  FROM PUBLIC, anon, authenticated, bot_installation, bot, delegated, identity_writer, app_registrar;
+  FROM PUBLIC, anon, authenticated, bot_installation, bot, delegated, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
 
 -- Lets the app registrar consume a valid code to register a public key and initial list.
 CREATE FUNCTION authz.redeem_registration_code(code_namespace UUID, code_id UUID, secret BYTEA, public_key BYTEA, entries JSONB) RETURNS VOID
@@ -1548,7 +1552,7 @@ ALTER FUNCTION authz.redeem_registration_code(UUID, UUID, BYTEA, BYTEA, JSONB) O
 ALTER FUNCTION authz.publish_list_version(UUID, UUID, BIGINT, JSONB) OWNER TO authz_owner;
 REVOKE EXECUTE ON FUNCTION authz.redeem_registration_code(UUID, UUID, BYTEA, BYTEA, JSONB),
   authz.publish_list_version(UUID, UUID, BIGINT, JSONB)
-  FROM PUBLIC, anon, authenticated, bot_installation, bot, delegated, identity_writer, app_registrar;
+  FROM PUBLIC, anon, authenticated, bot_installation, bot, delegated, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
 GRANT EXECUTE ON FUNCTION authz.redeem_registration_code(UUID, UUID, BYTEA, BYTEA, JSONB),
   authz.publish_list_version(UUID, UUID, BIGINT, JSONB) TO app_registrar;
 
@@ -1729,7 +1733,7 @@ WHERE (namespace_id, id) IN (SELECT * FROM authz.resources_with('reader'::authz.
       AND (parent_namespace_id, parent_id) IN (SELECT * FROM authz.resources_with('writer'::authz.role)))
   );
 REVOKE ALL ON TABLE resource_moves
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar;
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
 ALTER VIEW resource_moves OWNER TO authz_mover;
 GRANT SELECT, UPDATE (parent_namespace_id, parent_id) ON resources TO authz_mover;
 GRANT SELECT, UPDATE (parent_namespace_id, parent_id) ON resource_moves TO authenticated, bot_installation, delegated;
@@ -2995,13 +2999,22 @@ CREATE TRIGGER platform_operators_update_support_expiry AFTER UPDATE ON platform
   FOR EACH ROW WHEN (OLD.id IS DISTINCT FROM NEW.id)
   EXECUTE FUNCTION authz_write.check_operator_support_expiry();
 
--- Runs after the row passed its insert policy, so a refused row writes no grantee.
+GRANT SELECT ON namespaces TO authz_writer;
+
+-- Subtype kinds conflict only on the primary key and the unique namespace, id and kind key.
 CREATE FUNCTION authz_write.insert_grantee() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
-  INSERT INTO public.grantees (namespace_id, id, kind) VALUES (NEW.namespace_id, NEW.id, NEW.kind)
-    ON CONFLICT (namespace_id, id, kind) DO NOTHING;
-  RETURN NULL;
+  IF TG_WHEN = 'BEFORE' THEN
+    INSERT INTO public.grantees (namespace_id, id, kind)
+      SELECT NEW.namespace_id, NEW.id, NEW.kind FROM public.namespaces namespace
+      WHERE namespace.id = NEW.namespace_id AND NOT namespace.reserved
+      ON CONFLICT DO NOTHING;
+  ELSE
+    INSERT INTO public.grantees (namespace_id, id, kind) VALUES (NEW.namespace_id, NEW.id, NEW.kind)
+      ON CONFLICT (namespace_id, id, kind) DO NOTHING;
+  END IF;
+  RETURN NEW;
 END
 $$;
 
@@ -3030,10 +3043,10 @@ CREATE TRIGGER users_namespace AFTER INSERT ON users
 CREATE TRIGGER app_installations_namespace AFTER INSERT ON app_installations
   FOR EACH ROW EXECUTE FUNCTION authz_write.insert_namespace();
 
--- After organization insertion, creates its matching grantee.
-CREATE TRIGGER organizations_grantee AFTER INSERT ON organizations FOR EACH ROW EXECUTE FUNCTION authz_write.insert_grantee();
--- After organization key updates, creates the replacement grantee.
-CREATE TRIGGER organizations_grantee_key_changed AFTER UPDATE ON organizations
+-- Before organization insertion, creates its grantee so the grantee foreign key holds.
+CREATE TRIGGER organizations_grantee BEFORE INSERT ON organizations FOR EACH ROW EXECUTE FUNCTION authz_write.insert_grantee();
+-- Before organization key updates, creates the replacement grantee the new key references.
+CREATE TRIGGER organizations_grantee_key_changed BEFORE UPDATE ON organizations
   FOR EACH ROW WHEN ((OLD.namespace_id, OLD.id) IS DISTINCT FROM (NEW.namespace_id, NEW.id))
   EXECUTE FUNCTION authz_write.insert_grantee();
 -- After organization deletion, removes its grantee.
@@ -3042,10 +3055,10 @@ CREATE TRIGGER organizations_grantee_removed AFTER DELETE ON organizations FOR E
 CREATE TRIGGER organizations_grantee_rekeyed AFTER UPDATE ON organizations
   FOR EACH ROW WHEN ((OLD.namespace_id, OLD.id) IS DISTINCT FROM (NEW.namespace_id, NEW.id))
   EXECUTE FUNCTION authz_write.delete_grantee();
--- After team insertion, creates its matching grantee.
-CREATE TRIGGER teams_grantee AFTER INSERT ON teams FOR EACH ROW EXECUTE FUNCTION authz_write.insert_grantee();
--- After team key updates, creates the replacement grantee.
-CREATE TRIGGER teams_grantee_key_changed AFTER UPDATE ON teams
+-- Before team insertion, creates its grantee so the grantee foreign key holds.
+CREATE TRIGGER teams_grantee BEFORE INSERT ON teams FOR EACH ROW EXECUTE FUNCTION authz_write.insert_grantee();
+-- Before team key updates, creates the replacement grantee the new key references.
+CREATE TRIGGER teams_grantee_key_changed BEFORE UPDATE ON teams
   FOR EACH ROW WHEN ((OLD.namespace_id, OLD.id) IS DISTINCT FROM (NEW.namespace_id, NEW.id))
   EXECUTE FUNCTION authz_write.insert_grantee();
 -- After team deletion, removes its grantee.
@@ -3832,11 +3845,1124 @@ ALTER FUNCTION authz_write.check_registration_code() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.check_optional_acceptance(UUID, UUID) OWNER TO authz_writer;
 ALTER FUNCTION authz_write.check_optional_table_acceptance() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.check_installation_optional_acceptance() OWNER TO authz_writer;
-REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA authz_write FROM PUBLIC, anon, authenticated, bot_installation, bot, delegated, identity_writer, app_registrar;
+REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA authz_write FROM PUBLIC, anon, authenticated, bot_installation, bot, delegated, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
+
+-- Platform-wide user blocks imposed by operators or the abuse service.
+CREATE TABLE platform_user_blocks (
+  -- Identifier of the blocked user.
+  id UUID PRIMARY KEY,
+  -- Time the block ends, or `NULL` for an indefinite block.
+  expires_at TIMESTAMPTZ
+);
+ALTER TABLE platform_user_blocks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE platform_user_blocks FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE platform_user_blocks
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
+GRANT SELECT, INSERT, UPDATE (expires_at), DELETE ON platform_user_blocks TO authenticated;
+GRANT SELECT ON platform_user_blocks TO delegated, authz_owner;
+CREATE POLICY platform_user_blocks_operator_select ON platform_user_blocks FOR SELECT TO authenticated
+  USING (id = (SELECT authz.caller_id()) OR (SELECT authz.is_platform_operator()));
+CREATE POLICY platform_user_blocks_operator_insert ON platform_user_blocks FOR INSERT TO authenticated
+  WITH CHECK ((SELECT authz.is_platform_operator()));
+CREATE POLICY platform_user_blocks_operator_update ON platform_user_blocks FOR UPDATE TO authenticated
+  USING ((SELECT authz.is_platform_operator())) WITH CHECK ((SELECT authz.is_platform_operator()));
+CREATE POLICY platform_user_blocks_operator_delete ON platform_user_blocks FOR DELETE TO authenticated
+  USING ((SELECT authz.is_platform_operator()));
+CREATE POLICY platform_user_blocks_own_select ON platform_user_blocks FOR SELECT TO delegated
+  USING (id = (SELECT authz.caller_id()));
+
+-- Reports whether the acting user has no active platform block for restrictive access policies.
+CREATE FUNCTION authz.user_unblocked() RETURNS BOOLEAN
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT NOT EXISTS (
+    SELECT 1 FROM public.platform_user_blocks block
+    WHERE block.id = (SELECT authz.user_id())
+      AND (block.expires_at IS NULL OR block.expires_at > now())
+  )
+$$;
+ALTER FUNCTION authz.user_unblocked() OWNER TO authz_owner;
+REVOKE ALL ON FUNCTION authz.user_unblocked()
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
+GRANT EXECUTE ON FUNCTION authz.user_unblocked() TO authenticated, bot_installation, delegated;
+
+-- Inserting or deleting a platform user block records its row image in the platform audit log.
+CREATE TRIGGER platform_user_blocks_audit AFTER INSERT OR DELETE ON platform_user_blocks
+  FOR EACH ROW EXECUTE FUNCTION authz_write.record_platform_audit_event();
+-- Changing a platform user block records both row images in the platform audit log.
+CREATE TRIGGER platform_user_blocks_update_audit AFTER UPDATE ON platform_user_blocks
+  FOR EACH ROW WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION authz_write.record_platform_audit_event();
+
+CREATE POLICY namespaces_platform_user_block ON namespaces AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked()))
+  WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY grantees_platform_user_block ON grantees AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked()))
+  WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY users_platform_user_block ON users AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked()))
+  WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY platform_operators_platform_user_block ON platform_operators AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked()))
+  WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY organizations_platform_user_block ON organizations AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked()))
+  WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY invitations_platform_user_block ON invitations AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked()))
+  WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY memberships_platform_user_block ON memberships AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked()))
+  WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY teams_platform_user_block ON teams AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked()))
+  WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY team_members_platform_user_block ON team_members AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked()))
+  WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY resources_platform_user_block ON resources AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked()))
+  WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY grants_platform_user_block ON grants AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked()))
+  WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY user_grants_platform_user_block ON user_grants AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked()))
+  WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY share_links_platform_user_block ON share_links AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked()))
+  WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY user_blocks_platform_user_block ON user_blocks AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked()))
+  WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY apps_platform_user_block ON apps AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked()))
+  WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY app_wake_endpoints_platform_user_block ON app_wake_endpoints AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked()))
+  WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY app_registration_codes_platform_user_block ON app_registration_codes AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked()))
+  WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY app_list_versions_platform_user_block ON app_list_versions AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked()))
+  WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY app_list_entries_platform_user_block ON app_list_entries AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked()))
+  WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY app_installations_platform_user_block ON app_installations AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked()))
+  WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY installation_permissions_platform_user_block ON installation_permissions AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked()))
+  WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY installation_blocks_platform_user_block ON installation_blocks AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked()))
+  WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY installation_optional_tables_platform_user_block ON installation_optional_tables AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked()))
+  WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY agent_consents_platform_user_block_select ON agent_consents AS RESTRICTIVE FOR SELECT TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked()) OR user_id = (SELECT authz.caller_id()));
+
+CREATE POLICY agent_consents_platform_user_block_insert ON agent_consents AS RESTRICTIVE FOR INSERT TO authenticated, delegated
+  WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY agent_consents_platform_user_block_update ON agent_consents AS RESTRICTIVE FOR UPDATE TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked()))
+  WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY agent_consents_platform_user_block_delete ON agent_consents AS RESTRICTIVE FOR DELETE TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked()) OR user_id = (SELECT authz.caller_id()));
+
+CREATE POLICY app_blocks_platform_user_block ON app_blocks AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked()))
+  WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY audit_events_platform_user_block ON audit_events AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked()))
+  WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY platform_audit_events_platform_user_block ON platform_audit_events AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked()))
+  WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY platform_user_blocks_platform_user_block_select ON platform_user_blocks AS RESTRICTIVE FOR SELECT TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked()) OR id = (SELECT authz.caller_id()));
+
+CREATE POLICY platform_user_blocks_platform_user_block_insert ON platform_user_blocks AS RESTRICTIVE FOR INSERT TO authenticated, delegated
+  WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY platform_user_blocks_platform_user_block_update ON platform_user_blocks AS RESTRICTIVE FOR UPDATE TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked()))
+  WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY platform_user_blocks_platform_user_block_delete ON platform_user_blocks AS RESTRICTIVE FOR DELETE TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked()));
+
+CREATE POLICY resources_mover_platform_user_block ON resources AS RESTRICTIVE FOR ALL TO authz_mover
+  USING ((SELECT authz.caller_kind()) NOT IN ('authenticated','delegated') OR (SELECT authz.user_unblocked()))
+  WITH CHECK ((SELECT authz.caller_kind()) NOT IN ('authenticated','delegated') OR (SELECT authz.user_unblocked()));
+GRANT EXECUTE ON FUNCTION authz.user_unblocked() TO authz_mover;
+
+GRANT USAGE ON SCHEMA authz TO account_service, enrolment_service, account_auditor, abuse_service;
+CREATE TYPE authz.device_attestation AS ENUM ('chip-proven', 'app-attested', 'unproven');
+CREATE TYPE authz.account_operation AS ENUM (
+  'logged_in', 'logged_out', 'session_revoked', 'token_replayed',
+  'ended_by_owner', 'ended_all', 'ended_others', 'ended_by_ban',
+  'capability_minted', 'permission_change', 'banned', 'ban_lifted',
+  'bot_registered', 'bot_list_registered', 'bot_key_rotated', 'bot_removed', 'bot_login_refused'
+);
+
+-- User login sessions with refresh credentials and expiration deadlines.
+CREATE TABLE login_sessions (
+  -- Session identifier supplied by the account service.
+  id UUID PRIMARY KEY,
+  -- User who owns the login session.
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  -- Current 32-byte refresh credential hash checked during rotation.
+  current_refresh_hash BYTEA NOT NULL CHECK (octet_length(current_refresh_hash) = 32),
+  -- Idle expiration time extended by successful refreshes within the absolute deadline.
+  idle_deadline TIMESTAMPTZ NOT NULL,
+  -- Final expiration time that session refreshes cannot extend.
+  absolute_deadline TIMESTAMPTZ NOT NULL,
+  -- Time the session was revoked, or `NULL` while unrevoked.
+  revoked_at TIMESTAMPTZ,
+  -- Session creation time, defaulting to the current transaction time.
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  -- Time of the last successful refresh, or `NULL` before the first refresh.
+  refreshed_at TIMESTAMPTZ,
+  -- Login provider name using lowercase letters, digits and underscores.
+  provider TEXT NOT NULL CHECK (provider ~ '^[a-z][a-z0-9_]{0,62}$'),
+  -- HTTPS issuer address recorded when the session is created.
+  issuer TEXT NOT NULL CHECK (issuer LIKE 'https://%' AND length(issuer) <= 2048),
+  CHECK (created_at <= idle_deadline AND idle_deadline <= absolute_deadline),
+  CHECK (refreshed_at >= created_at),
+  CHECK (revoked_at >= created_at)
+);
+CREATE INDEX ON login_sessions(user_id);
+ALTER TABLE login_sessions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE login_sessions FORCE ROW LEVEL SECURITY;
+
+-- Provider tokens stored for individual login sessions.
+CREATE TABLE login_provider_tokens (
+  -- Login session whose provider tokens are stored.
+  id UUID PRIMARY KEY REFERENCES login_sessions(id) ON DELETE CASCADE,
+  -- HTTPS address of the token issuer.
+  token_issuer TEXT NOT NULL CHECK (token_issuer LIKE 'https://%' AND length(token_issuer) <= 2048),
+  -- Nonempty provider access token of at most 16384 bytes.
+  access_token TEXT NOT NULL CHECK (access_token <> '' AND octet_length(access_token) <= 16384),
+  -- Optional provider refresh token of at most 16384 bytes.
+  refresh_token TEXT CHECK (refresh_token <> '' AND octet_length(refresh_token) <= 16384),
+  -- Provider token expiration time supplied by the account service, if known.
+  expires_at TIMESTAMPTZ
+);
+ALTER TABLE login_provider_tokens ENABLE ROW LEVEL SECURITY;
+ALTER TABLE login_provider_tokens FORCE ROW LEVEL SECURITY;
+
+-- Device public keys enrolled by users through active login sessions.
+CREATE TABLE device_enrolments (
+  -- SHA-256 digest of the enrolled public key.
+  id BYTEA PRIMARY KEY CHECK (octet_length(id) = 32),
+  -- User who owns the enrolled device.
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  -- Login session used for enrolment or the latest renewal.
+  session_id UUID NOT NULL,
+  -- Time the device was enrolled, defaulting to the current transaction time.
+  enrolled_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  -- Time of enrolment or the most recent device renewal.
+  last_seen TIMESTAMPTZ NOT NULL DEFAULT now(),
+  -- Time the enrolment was revoked, or `NULL` while unrevoked.
+  revoked_at TIMESTAMPTZ,
+  -- Enrolled public key bytes, between 1 and 4096 bytes long.
+  public_key BYTEA NOT NULL CHECK (octet_length(public_key) BETWEEN 1 AND 4096),
+  -- Attestation level of `chip-proven`, `app-attested` or `unproven`.
+  attestation authz.device_attestation NOT NULL,
+  -- Whether the device scope permits every table and verb.
+  unrestricted BOOLEAN NOT NULL DEFAULT false,
+  UNIQUE (id, unrestricted),
+  CHECK (last_seen >= enrolled_at),
+  CHECK (revoked_at >= enrolled_at)
+);
+CREATE INDEX ON device_enrolments(user_id);
+ALTER TABLE device_enrolments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE device_enrolments FORCE ROW LEVEL SECURITY;
+
+-- Explicit table and verb permissions for restricted device enrolments.
+CREATE TABLE device_enrolment_scopes (
+  -- Restricted device enrolment receiving this permission.
+  enrolment_id BYTEA NOT NULL,
+  -- Table name covered by the device permission.
+  table_name TEXT NOT NULL CHECK ((table_name ~ '^[a-z_][a-z0-9_]*$') AND length(table_name) <= 63),
+  -- Operation permitted on the named table.
+  verb authz.list_verb NOT NULL,
+  -- Constant `false` linking the permission only to a restricted enrolment.
+  enrolment_unrestricted BOOLEAN NOT NULL GENERATED ALWAYS AS (false) STORED,
+  PRIMARY KEY (enrolment_id, table_name, verb),
+  FOREIGN KEY (enrolment_id, enrolment_unrestricted)
+    REFERENCES device_enrolments(id, unrestricted) ON DELETE CASCADE ON UPDATE RESTRICT
+);
+ALTER TABLE device_enrolment_scopes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE device_enrolment_scopes FORCE ROW LEVEL SECURITY;
+
+-- Issued device certificates linked to their enrolled public keys.
+CREATE TABLE device_certificates (
+  -- Certificate serial encoded in 16 bytes.
+  id BYTEA PRIMARY KEY CHECK (octet_length(id) = 16),
+  -- Device enrolment certified by this certificate.
+  enrolment_id BYTEA NOT NULL REFERENCES device_enrolments(id) ON DELETE CASCADE,
+  -- 32-byte identifier of the certificate issuer.
+  issuer BYTEA NOT NULL CHECK (octet_length(issuer) = 32),
+  -- Time the issued certificate expires.
+  expires_at TIMESTAMPTZ NOT NULL
+);
+CREATE INDEX ON device_certificates(enrolment_id);
+CREATE INDEX ON device_certificates(issuer, expires_at);
+ALTER TABLE device_certificates ENABLE ROW LEVEL SECURITY;
+ALTER TABLE device_certificates FORCE ROW LEVEL SECURITY;
+
+-- Per-issuer counters used to allocate device certificate numbers.
+CREATE TABLE device_certificate_numbers (
+  -- 32-byte identifier of the issuer whose counter is stored.
+  id BYTEA PRIMARY KEY CHECK (octet_length(id) = 32),
+  -- Most recently allocated positive certificate number for the issuer.
+  last_number BIGINT NOT NULL CHECK (last_number > 0)
+);
+ALTER TABLE device_certificate_numbers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE device_certificate_numbers FORCE ROW LEVEL SECURITY;
+
+-- Revoked device certificates retained through expiration and acceptance skew.
+CREATE TABLE revoked_device_certificates (
+  -- 32-byte identifier of the revoked certificate's issuer.
+  issuer BYTEA NOT NULL CHECK (octet_length(issuer) = 32),
+  -- Revoked certificate serial encoded in 16 bytes.
+  serial BYTEA NOT NULL CHECK (octet_length(serial) = 16),
+  -- Time certificate revocation was recorded.
+  revoked_at TIMESTAMPTZ NOT NULL,
+  -- Certificate expiration time used with acceptance skew to determine retention.
+  expires_at TIMESTAMPTZ NOT NULL,
+  PRIMARY KEY (issuer, serial)
+);
+CREATE INDEX ON revoked_device_certificates(expires_at);
+ALTER TABLE revoked_device_certificates ENABLE ROW LEVEL SECURITY;
+ALTER TABLE revoked_device_certificates FORCE ROW LEVEL SECURITY;
+
+-- Account lifecycle and permission events recorded for auditing.
+CREATE TABLE account_events (
+  -- Database-generated account event identifier.
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  -- Event time, defaulting to the current transaction time.
+  at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  -- Account operation classified by the `authz.account_operation` enumeration.
+  operation authz.account_operation NOT NULL,
+  -- Login session associated with the event, if present.
+  session_id UUID,
+  -- User associated with the event, mutually exclusive with an app or installation.
+  user_id UUID,
+  -- Namespace of the app associated with the event.
+  app_namespace_id UUID,
+  -- Identifier of the app within its recorded namespace.
+  app_id UUID,
+  -- Namespace of the installation associated with the event.
+  installation_namespace_id UUID,
+  -- Identifier of the installation within its recorded namespace.
+  installation_id UUID,
+  -- Operator identifier supplied for the audited action, if present.
+  operator_id UUID,
+  -- Name of the affected table, required when a row identifier is recorded.
+  table_name TEXT CHECK (table_name <> '' AND length(table_name) <= 63),
+  -- Namespace of the affected row, when the row has a namespace.
+  row_namespace_id UUID,
+  -- Identifier of the affected row in the named table.
+  row_id UUID,
+  -- Namespace of the subject associated with the event.
+  subject_namespace_id UUID,
+  -- Identifier of the subject within its recorded namespace.
+  subject_id UUID,
+  -- Login provider name attached to the event, if present.
+  provider TEXT CHECK (provider ~ '^[a-z][a-z0-9_]{0,62}$'),
+  -- HTTPS login issuer address attached to the event, if present.
+  issuer TEXT CHECK (issuer LIKE 'https://%' AND length(issuer) <= 2048),
+  CHECK ((app_namespace_id IS NULL) = (app_id IS NULL)),
+  CHECK ((installation_namespace_id IS NULL) = (installation_id IS NULL)),
+  CHECK (user_id IS NULL OR app_id IS NULL),
+  CHECK (user_id IS NULL OR installation_id IS NULL),
+  CHECK (app_id IS NULL OR installation_id IS NULL),
+  CHECK (row_namespace_id IS NULL OR row_id IS NOT NULL),
+  CHECK ((subject_namespace_id IS NULL) = (subject_id IS NULL)),
+  CHECK (row_id IS NULL OR table_name IS NOT NULL)
+);
+CREATE INDEX ON account_events(user_id, at);
+CREATE INDEX ON account_events(session_id, operation);
+ALTER TABLE account_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE account_events FORCE ROW LEVEL SECURITY;
+
+REVOKE ALL ON TABLE login_sessions, login_provider_tokens, device_enrolments, device_enrolment_scopes, device_certificates,
+  device_certificate_numbers, revoked_device_certificates, account_events
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar,
+  account_service, enrolment_service, account_auditor, abuse_service;
+REVOKE UPDATE, DELETE, TRUNCATE ON account_events FROM authz_owner, authz_writer;
+REVOKE ALL ON SEQUENCE account_events_id_seq
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar,
+  account_service, enrolment_service, account_auditor, abuse_service;
+GRANT SELECT, INSERT, UPDATE, DELETE ON login_sessions, login_provider_tokens, device_enrolments, device_enrolment_scopes, device_certificates,
+  revoked_device_certificates TO authz_owner;
+GRANT SELECT, INSERT, UPDATE ON device_certificate_numbers TO authz_owner;
+GRANT SELECT, INSERT ON account_events TO authz_owner;
+GRANT USAGE ON SEQUENCE account_events_id_seq TO authz_owner;
+GRANT SELECT (id, user_id, idle_deadline, absolute_deadline, revoked_at, created_at, refreshed_at, provider, issuer)
+  ON login_sessions TO authenticated;
+GRANT SELECT (id, user_id, session_id, enrolled_at, last_seen, revoked_at, public_key, attestation, unrestricted)
+  ON device_enrolments TO authenticated;
+GRANT SELECT ON device_certificates, device_enrolment_scopes, account_events TO authenticated;
+CREATE POLICY login_sessions_own_select ON login_sessions FOR SELECT TO authenticated
+  USING (user_id = (SELECT authz.caller_id()));
+CREATE POLICY device_enrolments_own_select ON device_enrolments FOR SELECT TO authenticated
+  USING (user_id = (SELECT authz.caller_id()));
+CREATE POLICY device_certificates_own_select ON device_certificates FOR SELECT TO authenticated
+  USING (enrolment_id IN (SELECT enrolment.id FROM device_enrolments enrolment WHERE enrolment.user_id = (SELECT authz.caller_id())));
+CREATE POLICY device_enrolment_scopes_own_select ON device_enrolment_scopes FOR SELECT TO authenticated
+  USING (enrolment_id IN (SELECT enrolment.id FROM device_enrolments enrolment WHERE enrolment.user_id = (SELECT authz.caller_id())));
+CREATE POLICY account_events_own_select ON account_events FOR SELECT TO authenticated
+  USING (user_id = (SELECT authz.caller_id()) OR (SELECT authz.is_platform_operator()));
+
+-- Creates a login session for `account_service` after locking the user and rejecting active blocks.
+CREATE FUNCTION authz.create_login_session(target_session UUID, target_user UUID, refresh_hash BYTEA, idle_until TIMESTAMPTZ, absolute_until TIMESTAMPTZ, login_provider TEXT, login_issuer TEXT) RETURNS VOID
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  PERFORM authz.refuse_repeatable_read();
+  PERFORM person.id FROM public.users person WHERE person.id = target_user FOR UPDATE;
+  IF NOT FOUND OR EXISTS (SELECT 1 FROM public.platform_user_blocks block WHERE block.id = target_user AND (block.expires_at IS NULL OR block.expires_at > now())) THEN
+    RAISE EXCEPTION 'account is unavailable' USING ERRCODE = 'check_violation';
+  END IF;
+  INSERT INTO public.login_sessions(id,user_id,current_refresh_hash,idle_deadline,absolute_deadline,provider,issuer)
+    VALUES (target_session,target_user,refresh_hash,idle_until,absolute_until,login_provider,login_issuer);
+END
+$$;
+
+-- Returns the requested login session, including its refresh hash, to `account_service`.
+CREATE FUNCTION authz.login_session(target_session UUID) RETURNS SETOF public.login_sessions
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT session.* FROM public.login_sessions session WHERE session.id = target_session
+$$;
+
+-- Rotates a live session's refresh hash for `account_service`, revoking it on a hash mismatch.
+CREATE FUNCTION authz.refresh_login_session(target_session UUID, expected_hash BYTEA, next_hash BYTEA, idle_until TIMESTAMPTZ) RETURNS BOOLEAN
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  target_user UUID;
+  session public.login_sessions%ROWTYPE;
+BEGIN
+  PERFORM authz.refuse_repeatable_read();
+  SELECT stored.user_id INTO target_user FROM public.login_sessions stored WHERE stored.id = target_session;
+  PERFORM person.id FROM public.users person WHERE person.id = target_user FOR UPDATE;
+  SELECT stored.* INTO session FROM public.login_sessions stored WHERE stored.id = target_session FOR UPDATE;
+  IF NOT FOUND OR session.revoked_at IS NOT NULL OR session.idle_deadline <= now() OR session.absolute_deadline <= now()
+    OR EXISTS (SELECT 1 FROM public.platform_user_blocks block WHERE block.id = target_user AND (block.expires_at IS NULL OR block.expires_at > now())) THEN
+    RETURN false;
+  END IF;
+  IF session.current_refresh_hash IS DISTINCT FROM expected_hash THEN
+    UPDATE public.login_sessions SET revoked_at = now() WHERE id = target_session;
+    DELETE FROM public.login_provider_tokens WHERE id = target_session;
+    RETURN false;
+  END IF;
+  UPDATE public.login_sessions SET current_refresh_hash = next_hash,
+    idle_deadline = least(idle_until, absolute_deadline), refreshed_at = now() WHERE id = target_session;
+  RETURN true;
+END
+$$;
+
+-- Revokes one session and deletes its provider tokens for `account_service` and device revocation.
+CREATE FUNCTION authz.revoke_login_session(target_session UUID) RETURNS BOOLEAN
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  target_user UUID;
+  changed BOOLEAN;
+BEGIN
+  PERFORM authz.refuse_repeatable_read();
+  SELECT session.user_id INTO target_user FROM public.login_sessions session WHERE session.id = target_session;
+  PERFORM person.id FROM public.users person WHERE person.id = target_user FOR UPDATE;
+  UPDATE public.login_sessions SET revoked_at = now() WHERE id = target_session AND revoked_at IS NULL;
+  changed := FOUND;
+  DELETE FROM public.login_provider_tokens WHERE id = target_session;
+  RETURN changed;
+END
+$$;
+
+-- Revokes a user's sessions except an optional exemption and clears their tokens for account service
+-- calls and platform block triggers.
+CREATE FUNCTION authz.revoke_login_sessions(target_user UUID, except_session UUID DEFAULT NULL) RETURNS BIGINT
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  changed BIGINT;
+BEGIN
+  PERFORM authz.refuse_repeatable_read();
+  PERFORM person.id FROM public.users person WHERE person.id = target_user FOR UPDATE;
+  UPDATE public.login_sessions SET revoked_at = now()
+    WHERE user_id = target_user AND id IS DISTINCT FROM except_session AND revoked_at IS NULL;
+  GET DIAGNOSTICS changed = ROW_COUNT;
+  DELETE FROM public.login_provider_tokens token USING public.login_sessions session
+    WHERE token.id = session.id AND session.user_id = target_user AND session.id IS DISTINCT FROM except_session;
+  RETURN changed;
+END
+$$;
+
+-- Stores or replaces provider tokens for `account_service` only while the session is live.
+CREATE FUNCTION authz.store_provider_tokens(target_session UUID, token_issuer TEXT, access_value TEXT, refresh_value TEXT, expires TIMESTAMPTZ) RETURNS VOID
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  PERFORM authz.refuse_repeatable_read();
+  PERFORM session.id FROM public.login_sessions session
+    WHERE session.id = target_session AND session.revoked_at IS NULL
+      AND session.idle_deadline > now() AND session.absolute_deadline > now() FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'session is unavailable' USING ERRCODE = 'check_violation';
+  END IF;
+  INSERT INTO public.login_provider_tokens(id,token_issuer,access_token,refresh_token,expires_at)
+    VALUES (target_session,store_provider_tokens.token_issuer,access_value,refresh_value,expires)
+    ON CONFLICT (id) DO UPDATE SET token_issuer=excluded.token_issuer,access_token=excluded.access_token,
+      refresh_token=excluded.refresh_token,expires_at=excluded.expires_at;
+END
+$$;
+
+-- Returns a session's stored provider tokens to `account_service`.
+CREATE FUNCTION authz.provider_tokens(target_session UUID) RETURNS SETOF public.login_provider_tokens
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT token.* FROM public.login_provider_tokens token WHERE token.id = target_session
+$$;
+
+-- Deletes a session's stored provider tokens at the request of `account_service`.
+CREATE FUNCTION authz.delete_provider_tokens(target_session UUID) RETURNS VOID
+LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  DELETE FROM public.login_provider_tokens WHERE id = target_session
+$$;
+
+-- Appends an account event for `account_auditor` and returns its generated identifier.
+CREATE FUNCTION authz.record_account_event(event_operation authz.account_operation, event_session UUID, event_user UUID,
+  event_app_namespace UUID, event_app UUID, event_installation_namespace UUID, event_installation UUID,
+  event_operator UUID, event_table TEXT, event_row_namespace UUID, event_row UUID, event_subject_namespace UUID,
+  event_subject UUID, event_provider TEXT, event_issuer TEXT) RETURNS BIGINT
+LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  INSERT INTO public.account_events(operation,session_id,user_id,app_namespace_id,app_id,installation_namespace_id,installation_id,
+    operator_id,table_name,row_namespace_id,row_id,subject_namespace_id,subject_id,provider,issuer)
+  VALUES (event_operation,event_session,event_user,event_app_namespace,event_app,event_installation_namespace,event_installation,
+    event_operator,event_table,event_row_namespace,event_row,event_subject_namespace,event_subject,event_provider,event_issuer)
+  RETURNING id
+$$;
+
+-- Returns a session's account events to `account_auditor` and `account_service`.
+CREATE FUNCTION authz.account_events_for_session(target_session UUID) RETURNS SETOF public.account_events
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT event.* FROM public.account_events event WHERE event.session_id = target_session
+$$;
+
+ALTER FUNCTION authz.create_login_session(UUID,UUID,BYTEA,TIMESTAMPTZ,TIMESTAMPTZ,TEXT,TEXT) OWNER TO authz_owner;
+ALTER FUNCTION authz.login_session(UUID) OWNER TO authz_owner;
+ALTER FUNCTION authz.refresh_login_session(UUID,BYTEA,BYTEA,TIMESTAMPTZ) OWNER TO authz_owner;
+ALTER FUNCTION authz.revoke_login_session(UUID) OWNER TO authz_owner;
+ALTER FUNCTION authz.revoke_login_sessions(UUID,UUID) OWNER TO authz_owner;
+ALTER FUNCTION authz.store_provider_tokens(UUID,TEXT,TEXT,TEXT,TIMESTAMPTZ) OWNER TO authz_owner;
+ALTER FUNCTION authz.provider_tokens(UUID) OWNER TO authz_owner;
+ALTER FUNCTION authz.delete_provider_tokens(UUID) OWNER TO authz_owner;
+ALTER FUNCTION authz.record_account_event(authz.account_operation,UUID,UUID,UUID,UUID,UUID,UUID,UUID,TEXT,UUID,UUID,UUID,UUID,TEXT,TEXT) OWNER TO authz_owner;
+ALTER FUNCTION authz.account_events_for_session(UUID) OWNER TO authz_owner;
+REVOKE ALL ON FUNCTION authz.create_login_session(UUID,UUID,BYTEA,TIMESTAMPTZ,TIMESTAMPTZ,TEXT,TEXT),
+  authz.login_session(UUID), authz.refresh_login_session(UUID,BYTEA,BYTEA,TIMESTAMPTZ),
+  authz.revoke_login_session(UUID), authz.revoke_login_sessions(UUID,UUID), authz.store_provider_tokens(UUID,TEXT,TEXT,TEXT,TIMESTAMPTZ),
+  authz.provider_tokens(UUID), authz.delete_provider_tokens(UUID),
+  authz.record_account_event(authz.account_operation,UUID,UUID,UUID,UUID,UUID,UUID,UUID,TEXT,UUID,UUID,UUID,UUID,TEXT,TEXT),
+  authz.account_events_for_session(UUID)
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar,
+  account_service, enrolment_service, account_auditor, abuse_service;
+GRANT EXECUTE ON FUNCTION authz.create_login_session(UUID,UUID,BYTEA,TIMESTAMPTZ,TIMESTAMPTZ,TEXT,TEXT),
+  authz.login_session(UUID), authz.refresh_login_session(UUID,BYTEA,BYTEA,TIMESTAMPTZ),
+  authz.revoke_login_session(UUID), authz.revoke_login_sessions(UUID,UUID), authz.store_provider_tokens(UUID,TEXT,TEXT,TEXT,TIMESTAMPTZ),
+  authz.provider_tokens(UUID), authz.delete_provider_tokens(UUID) TO account_service;
+GRANT EXECUTE ON FUNCTION authz.record_account_event(authz.account_operation,UUID,UUID,UUID,UUID,UUID,UUID,UUID,TEXT,UUID,UUID,UUID,UUID,TEXT,TEXT),
+  authz.account_events_for_session(UUID) TO account_auditor;
+GRANT EXECUTE ON FUNCTION authz.account_events_for_session(UUID) TO account_service;
+
+GRANT UPDATE (id) ON users TO authz_owner;
+
+CREATE DOMAIN authz.clock_duration AS INTERVAL
+  CHECK (VALUE >= INTERVAL '0' AND date_trunc('month', VALUE) = INTERVAL '0' AND date_trunc('day', VALUE) = INTERVAL '0');
+
+-- Validates scope syntax and requires read access for each write permission during device enrolment
+-- and renewal.
+CREATE FUNCTION authz_private.check_device_scope(device_scope TEXT) RETURNS VOID
+LANGUAGE plpgsql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  IF device_scope IS NULL OR (device_scope NOT IN ('', '*') AND
+    (device_scope !~ '^[a-z_][a-z0-9_]*:(read|insert|update|delete)(,[a-z_][a-z0-9_]*:(read|insert|update|delete))*$')) THEN
+    RAISE EXCEPTION 'invalid device scope' USING ERRCODE = 'check_violation';
+  END IF;
+  IF EXISTS (SELECT 1 FROM unnest(string_to_array(device_scope, ',')) AS entries(entry)
+    WHERE split_part(entry, ':', 2) IN ('insert', 'update', 'delete')
+      AND (NOT ((split_part(entry, ':', 1) || ':read') = ANY(string_to_array(device_scope, ','))))) THEN
+    RAISE EXCEPTION 'write entries require a read entry on the same table' USING ERRCODE = 'check_violation';
+  END IF;
+END
+$$;
+
+-- Replaces a device's explicit permissions and unrestricted flag during enrolment and renewal.
+CREATE FUNCTION authz_private.replace_device_scope(target_key BYTEA, device_scope TEXT) RETURNS VOID
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  DELETE FROM public.device_enrolment_scopes WHERE enrolment_id=target_key;
+  UPDATE public.device_enrolments SET unrestricted=(device_scope='*') WHERE id=target_key;
+  IF device_scope NOT IN ('', '*') THEN
+    INSERT INTO public.device_enrolment_scopes(enrolment_id,table_name,verb)
+      SELECT target_key,split_part(entry,':',1),split_part(entry,':',2)::authz.list_verb
+      FROM unnest(string_to_array(device_scope,',')) AS entries(entry);
+  END IF;
+END
+$$;
+
+-- Enrols a public key through a live user session for `enrolment_service`, returning whether it was
+-- inserted.
+CREATE FUNCTION authz.enrol_device(target_user UUID, target_session UUID, key_bytes BYTEA, level authz.device_attestation, device_scope TEXT) RETURNS BOOLEAN
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  existing public.device_enrolments%ROWTYPE;
+  target_key BYTEA := sha256(key_bytes);
+BEGIN
+  PERFORM authz.refuse_repeatable_read();
+  PERFORM authz_private.check_device_scope(device_scope);
+  PERFORM person.id FROM public.users person WHERE person.id = target_user FOR UPDATE;
+  PERFORM session.id FROM public.login_sessions session WHERE session.id = target_session
+    AND session.user_id = target_user AND session.revoked_at IS NULL
+    AND session.idle_deadline > now() AND session.absolute_deadline > now() FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'session is unavailable' USING ERRCODE = 'check_violation';
+  END IF;
+  INSERT INTO public.device_enrolments(id,user_id,session_id,public_key,attestation)
+    VALUES (target_key,target_user,target_session,key_bytes,level) ON CONFLICT (id) DO NOTHING;
+  IF FOUND THEN
+    PERFORM authz_private.replace_device_scope(target_key,device_scope);
+    RETURN true;
+  END IF;
+  SELECT enrolment.* INTO existing FROM public.device_enrolments enrolment WHERE enrolment.id = target_key FOR UPDATE;
+  IF existing.user_id IS DISTINCT FROM target_user OR existing.revoked_at IS NOT NULL THEN
+    RAISE EXCEPTION 'device is unavailable' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN false;
+END
+$$;
+
+-- Renews an unrevoked device's session, last-seen time and scope for `enrolment_service`.
+CREATE FUNCTION authz.renew_device(target_key BYTEA, target_user UUID, target_session UUID, device_scope TEXT) RETURNS VOID
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  PERFORM authz.refuse_repeatable_read();
+  PERFORM authz_private.check_device_scope(device_scope);
+  PERFORM person.id FROM public.users person WHERE person.id = target_user FOR UPDATE;
+  PERFORM session.id FROM public.login_sessions session WHERE session.id = target_session
+    AND session.user_id = target_user AND session.revoked_at IS NULL
+    AND session.idle_deadline > now() AND session.absolute_deadline > now() FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'session is unavailable' USING ERRCODE = 'check_violation';
+  END IF;
+  UPDATE public.device_enrolments SET session_id=target_session,last_seen=now()
+    WHERE id=target_key AND user_id=target_user AND revoked_at IS NULL;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'device is unavailable' USING ERRCODE = 'check_violation';
+  END IF;
+  PERFORM authz_private.replace_device_scope(target_key,device_scope);
+END
+$$;
+
+-- Records an unexpired certificate for an unrevoked device at the request of `enrolment_service`.
+CREATE FUNCTION authz.issue_device_certificate(certificate_serial BYTEA, target_key BYTEA, certificate_issuer BYTEA, expires TIMESTAMPTZ) RETURNS VOID
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  target_user UUID;
+BEGIN
+  PERFORM authz.refuse_repeatable_read();
+  SELECT enrolment.user_id INTO target_user FROM public.device_enrolments enrolment WHERE enrolment.id=target_key;
+  PERFORM person.id FROM public.users person WHERE person.id=target_user FOR UPDATE;
+  PERFORM enrolment.id FROM public.device_enrolments enrolment WHERE enrolment.id=target_key AND enrolment.revoked_at IS NULL FOR UPDATE;
+  IF NOT FOUND OR expires IS NULL OR expires <= now() THEN
+    RAISE EXCEPTION 'device or certificate is unavailable' USING ERRCODE = 'check_violation';
+  END IF;
+  INSERT INTO public.device_certificates(id,enrolment_id,issuer,expires_at) VALUES (certificate_serial,target_key,certificate_issuer,expires);
+END
+$$;
+
+-- Revokes a device, retains its certificate revocations and ends its login session for
+-- `enrolment_service`.
+CREATE FUNCTION authz.revoke_device(target_key BYTEA) RETURNS BOOLEAN
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  target_user UUID;
+  enrolment public.device_enrolments%ROWTYPE;
+  changed BOOLEAN;
+BEGIN
+  PERFORM authz.refuse_repeatable_read();
+  SELECT stored.user_id INTO target_user FROM public.device_enrolments stored WHERE stored.id=target_key;
+  PERFORM person.id FROM public.users person WHERE person.id=target_user FOR UPDATE;
+  SELECT stored.* INTO enrolment FROM public.device_enrolments stored WHERE stored.id=target_key FOR UPDATE;
+  IF NOT FOUND THEN RETURN false; END IF;
+  changed := enrolment.revoked_at IS NULL;
+  UPDATE public.device_enrolments SET revoked_at=coalesce(revoked_at,now()) WHERE id=target_key;
+  INSERT INTO public.revoked_device_certificates(issuer,serial,revoked_at,expires_at)
+    SELECT certificate.issuer,certificate.id,coalesce(enrolment.revoked_at,now()),certificate.expires_at
+    FROM public.device_certificates certificate WHERE certificate.enrolment_id=target_key
+    ON CONFLICT (issuer,serial) DO NOTHING;
+  PERFORM authz.revoke_login_session(enrolment.session_id);
+  RETURN changed;
+END
+$$;
+
+-- Allocates the next per-issuer certificate number for `enrolment_service`.
+CREATE FUNCTION authz.next_device_certificate_number(target_issuer BYTEA) RETURNS BIGINT
+LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  INSERT INTO public.device_certificate_numbers(id,last_number) VALUES (target_issuer,1)
+    ON CONFLICT (id) DO UPDATE SET last_number=public.device_certificate_numbers.last_number+1
+    RETURNING last_number
+$$;
+
+-- Returns an issuer's retained certificate revocations within acceptance skew to `enrolment_service`.
+CREATE FUNCTION authz.revoked_device_certificates(target_issuer BYTEA, acceptance_skew authz.clock_duration)
+RETURNS SETOF public.revoked_device_certificates
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  RETURN QUERY SELECT certificate.* FROM public.revoked_device_certificates certificate
+    WHERE certificate.issuer=target_issuer AND certificate.expires_at > now()-acceptance_skew;
+END
+$$;
+
+-- Deletes certificate revocations past expiration and acceptance skew for `enrolment_service`.
+CREATE FUNCTION authz.purge_revoked_device_certificates(acceptance_skew authz.clock_duration) RETURNS BIGINT
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  removed BIGINT;
+BEGIN
+  DELETE FROM public.revoked_device_certificates WHERE expires_at <= now()-acceptance_skew;
+  GET DIAGNOSTICS removed = ROW_COUNT;
+  RETURN removed;
+END
+$$;
+
+-- Lists all device enrolments belonging to a user for `enrolment_service`.
+CREATE FUNCTION authz.devices_for_user(target_user UUID) RETURNS SETOF public.device_enrolments
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT enrolment.* FROM public.device_enrolments enrolment WHERE enrolment.user_id=target_user
+$$;
+
+-- Returns the enrolment matching a public key digest to `enrolment_service`.
+CREATE FUNCTION authz.device_enrolment(target_key BYTEA) RETURNS SETOF public.device_enrolments
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT enrolment.* FROM public.device_enrolments enrolment WHERE enrolment.id=target_key
+$$;
+
+-- Returns a device's explicit table and verb permissions to `enrolment_service`.
+CREATE FUNCTION authz.device_enrolment_scopes(target_key BYTEA) RETURNS SETOF public.device_enrolment_scopes
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT scope.* FROM public.device_enrolment_scopes scope WHERE scope.enrolment_id=target_key
+$$;
+
+-- Lists certificates issued for a device's public key digest for `enrolment_service`.
+CREATE FUNCTION authz.device_certificates_for_key(target_key BYTEA) RETURNS SETOF public.device_certificates
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT certificate.* FROM public.device_certificates certificate WHERE certificate.enrolment_id=target_key
+$$;
+
+-- Retains certificate revocations before the device deletion trigger allows cascading removal.
+CREATE FUNCTION authz_private.retain_deleted_device_certificates() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  INSERT INTO public.revoked_device_certificates(issuer,serial,revoked_at,expires_at)
+    SELECT certificate.issuer,certificate.id,coalesce(OLD.revoked_at,now()),certificate.expires_at
+    FROM public.device_certificates certificate WHERE certificate.enrolment_id=OLD.id
+    ON CONFLICT (issuer,serial) DO NOTHING;
+  RETURN OLD;
+END
+$$;
+-- Deleting a device enrolment retains its certificates as revoked before they are cascade-deleted.
+CREATE TRIGGER device_enrolments_retain_certificates BEFORE DELETE ON device_enrolments
+  FOR EACH ROW EXECUTE FUNCTION authz_private.retain_deleted_device_certificates();
+
+ALTER FUNCTION authz_private.check_device_scope(TEXT) OWNER TO authz_owner;
+ALTER FUNCTION authz_private.replace_device_scope(BYTEA,TEXT) OWNER TO authz_owner;
+ALTER FUNCTION authz.enrol_device(UUID,UUID,BYTEA,authz.device_attestation,TEXT) OWNER TO authz_owner;
+ALTER FUNCTION authz.renew_device(BYTEA,UUID,UUID,TEXT) OWNER TO authz_owner;
+ALTER FUNCTION authz.issue_device_certificate(BYTEA,BYTEA,BYTEA,TIMESTAMPTZ) OWNER TO authz_owner;
+ALTER FUNCTION authz.revoke_device(BYTEA) OWNER TO authz_owner;
+ALTER FUNCTION authz.next_device_certificate_number(BYTEA) OWNER TO authz_owner;
+ALTER FUNCTION authz.revoked_device_certificates(BYTEA,authz.clock_duration) OWNER TO authz_owner;
+ALTER FUNCTION authz.purge_revoked_device_certificates(authz.clock_duration) OWNER TO authz_owner;
+ALTER FUNCTION authz.devices_for_user(UUID) OWNER TO authz_owner;
+ALTER FUNCTION authz.device_enrolment(BYTEA) OWNER TO authz_owner;
+ALTER FUNCTION authz.device_enrolment_scopes(BYTEA) OWNER TO authz_owner;
+ALTER FUNCTION authz.device_certificates_for_key(BYTEA) OWNER TO authz_owner;
+ALTER FUNCTION authz_private.retain_deleted_device_certificates() OWNER TO authz_owner;
+REVOKE ALL ON FUNCTION authz_private.check_device_scope(TEXT), authz_private.replace_device_scope(BYTEA,TEXT),
+  authz.enrol_device(UUID,UUID,BYTEA,authz.device_attestation,TEXT), authz.renew_device(BYTEA,UUID,UUID,TEXT),
+  authz.issue_device_certificate(BYTEA,BYTEA,BYTEA,TIMESTAMPTZ), authz.revoke_device(BYTEA),
+  authz.next_device_certificate_number(BYTEA), authz.revoked_device_certificates(BYTEA,authz.clock_duration),
+  authz.purge_revoked_device_certificates(authz.clock_duration), authz.devices_for_user(UUID), authz.device_enrolment(BYTEA),
+  authz.device_certificates_for_key(BYTEA), authz.device_enrolment_scopes(BYTEA), authz_private.retain_deleted_device_certificates()
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar,
+  account_service, enrolment_service, account_auditor, abuse_service;
+GRANT EXECUTE ON FUNCTION authz.enrol_device(UUID,UUID,BYTEA,authz.device_attestation,TEXT), authz.renew_device(BYTEA,UUID,UUID,TEXT),
+  authz.issue_device_certificate(BYTEA,BYTEA,BYTEA,TIMESTAMPTZ), authz.revoke_device(BYTEA),
+  authz.next_device_certificate_number(BYTEA), authz.revoked_device_certificates(BYTEA,authz.clock_duration),
+  authz.purge_revoked_device_certificates(authz.clock_duration), authz.devices_for_user(UUID), authz.device_enrolment(BYTEA),
+  authz.device_certificates_for_key(BYTEA), authz.device_enrolment_scopes(BYTEA) TO enrolment_service;
+
+CREATE POLICY login_sessions_platform_user_block ON login_sessions AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked())) WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY login_sessions_bot_read ON login_sessions AS RESTRICTIVE FOR SELECT TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('login_sessions', 'read'::authz.list_verb)));
+
+CREATE POLICY login_sessions_bot_insert ON login_sessions AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
+  WITH CHECK ((SELECT authz.list_allows('login_sessions', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('login_sessions', 'read'::authz.list_verb)));
+
+CREATE POLICY login_sessions_bot_update ON login_sessions AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('login_sessions', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('login_sessions', 'read'::authz.list_verb)))
+  WITH CHECK ((SELECT authz.list_allows('login_sessions', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('login_sessions', 'read'::authz.list_verb)));
+
+CREATE POLICY login_sessions_bot_delete ON login_sessions AS RESTRICTIVE FOR DELETE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('login_sessions', 'delete'::authz.list_verb)) AND (SELECT authz.list_allows('login_sessions', 'read'::authz.list_verb)));
+
+CREATE POLICY login_sessions_bot_block ON login_sessions AS RESTRICTIVE FOR ALL TO bot, bot_installation, delegated
+  USING ((SELECT authz.app_unblocked())) WITH CHECK ((SELECT authz.app_unblocked()));
+
+CREATE POLICY login_sessions_delegated_consent ON login_sessions AS RESTRICTIVE FOR ALL TO delegated
+  USING ((SELECT authz.has_live_consent())) WITH CHECK ((SELECT authz.has_live_consent()));
+
+CREATE POLICY login_provider_tokens_platform_user_block ON login_provider_tokens AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked())) WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY login_provider_tokens_bot_read ON login_provider_tokens AS RESTRICTIVE FOR SELECT TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('login_provider_tokens', 'read'::authz.list_verb)));
+
+CREATE POLICY login_provider_tokens_bot_insert ON login_provider_tokens AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
+  WITH CHECK ((SELECT authz.list_allows('login_provider_tokens', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('login_provider_tokens', 'read'::authz.list_verb)));
+
+CREATE POLICY login_provider_tokens_bot_update ON login_provider_tokens AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('login_provider_tokens', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('login_provider_tokens', 'read'::authz.list_verb)))
+  WITH CHECK ((SELECT authz.list_allows('login_provider_tokens', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('login_provider_tokens', 'read'::authz.list_verb)));
+
+CREATE POLICY login_provider_tokens_bot_delete ON login_provider_tokens AS RESTRICTIVE FOR DELETE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('login_provider_tokens', 'delete'::authz.list_verb)) AND (SELECT authz.list_allows('login_provider_tokens', 'read'::authz.list_verb)));
+
+CREATE POLICY login_provider_tokens_bot_block ON login_provider_tokens AS RESTRICTIVE FOR ALL TO bot, bot_installation, delegated
+  USING ((SELECT authz.app_unblocked())) WITH CHECK ((SELECT authz.app_unblocked()));
+
+CREATE POLICY login_provider_tokens_delegated_consent ON login_provider_tokens AS RESTRICTIVE FOR ALL TO delegated
+  USING ((SELECT authz.has_live_consent())) WITH CHECK ((SELECT authz.has_live_consent()));
+
+CREATE POLICY device_enrolments_platform_user_block ON device_enrolments AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked())) WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY device_enrolments_bot_read ON device_enrolments AS RESTRICTIVE FOR SELECT TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('device_enrolments', 'read'::authz.list_verb)));
+
+CREATE POLICY device_enrolments_bot_insert ON device_enrolments AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
+  WITH CHECK ((SELECT authz.list_allows('device_enrolments', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('device_enrolments', 'read'::authz.list_verb)));
+
+CREATE POLICY device_enrolments_bot_update ON device_enrolments AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('device_enrolments', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('device_enrolments', 'read'::authz.list_verb)))
+  WITH CHECK ((SELECT authz.list_allows('device_enrolments', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('device_enrolments', 'read'::authz.list_verb)));
+
+CREATE POLICY device_enrolments_bot_delete ON device_enrolments AS RESTRICTIVE FOR DELETE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('device_enrolments', 'delete'::authz.list_verb)) AND (SELECT authz.list_allows('device_enrolments', 'read'::authz.list_verb)));
+
+CREATE POLICY device_enrolments_bot_block ON device_enrolments AS RESTRICTIVE FOR ALL TO bot, bot_installation, delegated
+  USING ((SELECT authz.app_unblocked())) WITH CHECK ((SELECT authz.app_unblocked()));
+
+CREATE POLICY device_enrolments_delegated_consent ON device_enrolments AS RESTRICTIVE FOR ALL TO delegated
+  USING ((SELECT authz.has_live_consent())) WITH CHECK ((SELECT authz.has_live_consent()));
+
+CREATE POLICY device_certificates_platform_user_block ON device_certificates AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked())) WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY device_certificates_bot_read ON device_certificates AS RESTRICTIVE FOR SELECT TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('device_certificates', 'read'::authz.list_verb)));
+
+CREATE POLICY device_certificates_bot_insert ON device_certificates AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
+  WITH CHECK ((SELECT authz.list_allows('device_certificates', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('device_certificates', 'read'::authz.list_verb)));
+
+CREATE POLICY device_certificates_bot_update ON device_certificates AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('device_certificates', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('device_certificates', 'read'::authz.list_verb)))
+  WITH CHECK ((SELECT authz.list_allows('device_certificates', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('device_certificates', 'read'::authz.list_verb)));
+
+CREATE POLICY device_certificates_bot_delete ON device_certificates AS RESTRICTIVE FOR DELETE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('device_certificates', 'delete'::authz.list_verb)) AND (SELECT authz.list_allows('device_certificates', 'read'::authz.list_verb)));
+
+CREATE POLICY device_certificates_bot_block ON device_certificates AS RESTRICTIVE FOR ALL TO bot, bot_installation, delegated
+  USING ((SELECT authz.app_unblocked())) WITH CHECK ((SELECT authz.app_unblocked()));
+
+CREATE POLICY device_certificates_delegated_consent ON device_certificates AS RESTRICTIVE FOR ALL TO delegated
+  USING ((SELECT authz.has_live_consent())) WITH CHECK ((SELECT authz.has_live_consent()));
+
+CREATE POLICY device_certificate_numbers_platform_user_block ON device_certificate_numbers AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked())) WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY device_certificate_numbers_bot_read ON device_certificate_numbers AS RESTRICTIVE FOR SELECT TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('device_certificate_numbers', 'read'::authz.list_verb)));
+
+CREATE POLICY device_certificate_numbers_bot_insert ON device_certificate_numbers AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
+  WITH CHECK ((SELECT authz.list_allows('device_certificate_numbers', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('device_certificate_numbers', 'read'::authz.list_verb)));
+
+CREATE POLICY device_certificate_numbers_bot_update ON device_certificate_numbers AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('device_certificate_numbers', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('device_certificate_numbers', 'read'::authz.list_verb)))
+  WITH CHECK ((SELECT authz.list_allows('device_certificate_numbers', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('device_certificate_numbers', 'read'::authz.list_verb)));
+
+CREATE POLICY device_certificate_numbers_bot_delete ON device_certificate_numbers AS RESTRICTIVE FOR DELETE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('device_certificate_numbers', 'delete'::authz.list_verb)) AND (SELECT authz.list_allows('device_certificate_numbers', 'read'::authz.list_verb)));
+
+CREATE POLICY device_certificate_numbers_bot_block ON device_certificate_numbers AS RESTRICTIVE FOR ALL TO bot, bot_installation, delegated
+  USING ((SELECT authz.app_unblocked())) WITH CHECK ((SELECT authz.app_unblocked()));
+
+CREATE POLICY device_certificate_numbers_delegated_consent ON device_certificate_numbers AS RESTRICTIVE FOR ALL TO delegated
+  USING ((SELECT authz.has_live_consent())) WITH CHECK ((SELECT authz.has_live_consent()));
+
+CREATE POLICY revoked_device_certificates_platform_user_block ON revoked_device_certificates AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked())) WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY revoked_device_certificates_bot_read ON revoked_device_certificates AS RESTRICTIVE FOR SELECT TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('revoked_device_certificates', 'read'::authz.list_verb)));
+
+CREATE POLICY revoked_device_certificates_bot_insert ON revoked_device_certificates AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
+  WITH CHECK ((SELECT authz.list_allows('revoked_device_certificates', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('revoked_device_certificates', 'read'::authz.list_verb)));
+
+CREATE POLICY revoked_device_certificates_bot_update ON revoked_device_certificates AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('revoked_device_certificates', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('revoked_device_certificates', 'read'::authz.list_verb)))
+  WITH CHECK ((SELECT authz.list_allows('revoked_device_certificates', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('revoked_device_certificates', 'read'::authz.list_verb)));
+
+CREATE POLICY revoked_device_certificates_bot_delete ON revoked_device_certificates AS RESTRICTIVE FOR DELETE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('revoked_device_certificates', 'delete'::authz.list_verb)) AND (SELECT authz.list_allows('revoked_device_certificates', 'read'::authz.list_verb)));
+
+CREATE POLICY revoked_device_certificates_bot_block ON revoked_device_certificates AS RESTRICTIVE FOR ALL TO bot, bot_installation, delegated
+  USING ((SELECT authz.app_unblocked())) WITH CHECK ((SELECT authz.app_unblocked()));
+
+CREATE POLICY revoked_device_certificates_delegated_consent ON revoked_device_certificates AS RESTRICTIVE FOR ALL TO delegated
+  USING ((SELECT authz.has_live_consent())) WITH CHECK ((SELECT authz.has_live_consent()));
+
+CREATE POLICY account_events_platform_user_block ON account_events AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked())) WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY account_events_bot_read ON account_events AS RESTRICTIVE FOR SELECT TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('account_events', 'read'::authz.list_verb)));
+
+CREATE POLICY account_events_bot_insert ON account_events AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
+  WITH CHECK ((SELECT authz.list_allows('account_events', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('account_events', 'read'::authz.list_verb)));
+
+CREATE POLICY account_events_bot_update ON account_events AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('account_events', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('account_events', 'read'::authz.list_verb)))
+  WITH CHECK ((SELECT authz.list_allows('account_events', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('account_events', 'read'::authz.list_verb)));
+
+CREATE POLICY account_events_bot_delete ON account_events AS RESTRICTIVE FOR DELETE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('account_events', 'delete'::authz.list_verb)) AND (SELECT authz.list_allows('account_events', 'read'::authz.list_verb)));
+
+CREATE POLICY account_events_bot_block ON account_events AS RESTRICTIVE FOR ALL TO bot, bot_installation, delegated
+  USING ((SELECT authz.app_unblocked())) WITH CHECK ((SELECT authz.app_unblocked()));
+
+CREATE POLICY account_events_delegated_consent ON account_events AS RESTRICTIVE FOR ALL TO delegated
+  USING ((SELECT authz.has_live_consent())) WITH CHECK ((SELECT authz.has_live_consent()));
+
+CREATE POLICY platform_user_blocks_bot_read ON platform_user_blocks AS RESTRICTIVE FOR SELECT TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('platform_user_blocks', 'read'::authz.list_verb)) OR id = (SELECT authz.caller_id()));
+
+CREATE POLICY platform_user_blocks_bot_insert ON platform_user_blocks AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
+  WITH CHECK ((SELECT authz.list_allows('platform_user_blocks', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('platform_user_blocks', 'read'::authz.list_verb)));
+
+CREATE POLICY platform_user_blocks_bot_update ON platform_user_blocks AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('platform_user_blocks', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('platform_user_blocks', 'read'::authz.list_verb)))
+  WITH CHECK ((SELECT authz.list_allows('platform_user_blocks', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('platform_user_blocks', 'read'::authz.list_verb)));
+
+CREATE POLICY platform_user_blocks_bot_delete ON platform_user_blocks AS RESTRICTIVE FOR DELETE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('platform_user_blocks', 'delete'::authz.list_verb)) AND (SELECT authz.list_allows('platform_user_blocks', 'read'::authz.list_verb)));
+
+CREATE POLICY platform_user_blocks_bot_block_insert ON platform_user_blocks AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
+  WITH CHECK ((SELECT authz.app_unblocked()));
+
+CREATE POLICY platform_user_blocks_delegated_consent_insert ON platform_user_blocks AS RESTRICTIVE FOR INSERT TO delegated
+  WITH CHECK ((SELECT authz.has_live_consent()));
+
+CREATE POLICY platform_user_blocks_bot_block_update ON platform_user_blocks AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
+  USING ((SELECT authz.app_unblocked()))
+  WITH CHECK ((SELECT authz.app_unblocked()));
+
+CREATE POLICY platform_user_blocks_delegated_consent_update ON platform_user_blocks AS RESTRICTIVE FOR UPDATE TO delegated
+  USING ((SELECT authz.has_live_consent()))
+  WITH CHECK ((SELECT authz.has_live_consent()));
+
+CREATE POLICY platform_user_blocks_bot_block_delete ON platform_user_blocks AS RESTRICTIVE FOR DELETE TO bot, bot_installation, delegated
+  USING ((SELECT authz.app_unblocked()));
+
+CREATE POLICY platform_user_blocks_delegated_consent_delete ON platform_user_blocks AS RESTRICTIVE FOR DELETE TO delegated
+  USING ((SELECT authz.has_live_consent()));
+
+CREATE POLICY device_enrolment_scopes_platform_user_block ON device_enrolment_scopes AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked())) WITH CHECK ((SELECT authz.user_unblocked()));
+CREATE POLICY device_enrolment_scopes_bot_read ON device_enrolment_scopes AS RESTRICTIVE FOR SELECT TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('device_enrolment_scopes','read'::authz.list_verb)));
+CREATE POLICY device_enrolment_scopes_bot_insert ON device_enrolment_scopes AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
+  WITH CHECK ((SELECT authz.list_allows('device_enrolment_scopes','insert'::authz.list_verb)) AND (SELECT authz.list_allows('device_enrolment_scopes','read'::authz.list_verb)));
+CREATE POLICY device_enrolment_scopes_bot_update ON device_enrolment_scopes AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('device_enrolment_scopes','update'::authz.list_verb)) AND (SELECT authz.list_allows('device_enrolment_scopes','read'::authz.list_verb)))
+  WITH CHECK ((SELECT authz.list_allows('device_enrolment_scopes','update'::authz.list_verb)) AND (SELECT authz.list_allows('device_enrolment_scopes','read'::authz.list_verb)));
+CREATE POLICY device_enrolment_scopes_bot_delete ON device_enrolment_scopes AS RESTRICTIVE FOR DELETE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('device_enrolment_scopes','delete'::authz.list_verb)) AND (SELECT authz.list_allows('device_enrolment_scopes','read'::authz.list_verb)));
+CREATE POLICY device_enrolment_scopes_bot_block ON device_enrolment_scopes AS RESTRICTIVE FOR ALL TO bot, bot_installation, delegated
+  USING ((SELECT authz.app_unblocked())) WITH CHECK ((SELECT authz.app_unblocked()));
+CREATE POLICY device_enrolment_scopes_delegated_consent ON device_enrolment_scopes AS RESTRICTIVE FOR ALL TO delegated
+  USING ((SELECT authz.has_live_consent())) WITH CHECK ((SELECT authz.has_live_consent()));
+
+GRANT INSERT, UPDATE, DELETE ON platform_user_blocks TO authz_owner;
+
+-- Inserts or replaces a user's platform block expiration for `abuse_service`.
+CREATE FUNCTION authz.impose_platform_user_block(target_user UUID, expires TIMESTAMPTZ) RETURNS VOID
+LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  INSERT INTO public.platform_user_blocks(id,expires_at) VALUES (target_user,expires)
+    ON CONFLICT (id) DO UPDATE SET expires_at=excluded.expires_at
+$$;
+-- Removes a user's platform block for `abuse_service` and reports whether a block existed.
+CREATE FUNCTION authz.lift_platform_user_block(target_user UUID) RETURNS BOOLEAN
+LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  WITH removed AS (DELETE FROM public.platform_user_blocks WHERE id=target_user RETURNING id)
+  SELECT EXISTS (SELECT 1 FROM removed)
+$$;
+-- Returns a user's stored platform block to `abuse_service` and `account_service`.
+CREATE FUNCTION authz.platform_user_block(target_user UUID) RETURNS SETOF public.platform_user_blocks
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT block.* FROM public.platform_user_blocks block WHERE block.id=target_user
+$$;
+
+-- Locks the affected user before platform block writes to serialize them with session operations.
+CREATE FUNCTION authz_private.lock_platform_user_block() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  PERFORM authz.refuse_repeatable_read();
+  PERFORM person.id FROM public.users person WHERE person.id=NEW.id FOR UPDATE;
+  RETURN NEW;
+END
+$$;
+-- Inserting or updating a platform user block locks its user before session operations can proceed.
+CREATE TRIGGER platform_user_blocks_lock BEFORE INSERT OR UPDATE ON platform_user_blocks
+  FOR EACH ROW EXECUTE FUNCTION authz_private.lock_platform_user_block();
+
+-- Revokes all of a user's sessions when platform block triggers receive an active block.
+CREATE FUNCTION authz_private.end_blocked_sessions() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  IF NEW.expires_at IS NULL OR NEW.expires_at > now() THEN
+    PERFORM authz.revoke_login_sessions(NEW.id,NULL);
+  END IF;
+  RETURN NULL;
+END
+$$;
+-- Inserting an active platform user block revokes all of the user's sessions and clears their tokens.
+CREATE TRIGGER platform_user_blocks_end_sessions AFTER INSERT ON platform_user_blocks
+  FOR EACH ROW EXECUTE FUNCTION authz_private.end_blocked_sessions();
+-- Changing a platform block's expiration revokes the user's sessions and clears tokens if it is active.
+CREATE TRIGGER platform_user_blocks_update_sessions AFTER UPDATE ON platform_user_blocks
+  FOR EACH ROW WHEN (OLD.expires_at IS DISTINCT FROM NEW.expires_at)
+  EXECUTE FUNCTION authz_private.end_blocked_sessions();
+
+-- Records login creation and first revocation events for the login session triggers.
+CREATE FUNCTION authz_private.record_login_event() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    INSERT INTO public.account_events(operation,session_id,user_id,provider,issuer)
+      VALUES ('logged_in'::authz.account_operation,NEW.id,NEW.user_id,NEW.provider,NEW.issuer);
+  ELSIF NEW.revoked_at IS NOT NULL AND OLD.revoked_at IS NULL THEN
+    INSERT INTO public.account_events(operation,session_id,user_id) VALUES ('session_revoked'::authz.account_operation,NEW.id,NEW.user_id);
+  END IF;
+  RETURN NULL;
+END
+$$;
+-- Inserting a login session appends a login event with its provider and issuer.
+CREATE TRIGGER login_sessions_account_event AFTER INSERT ON login_sessions
+  FOR EACH ROW EXECUTE FUNCTION authz_private.record_login_event();
+-- Updating a session's revocation time appends a session revocation event on the first revocation.
+CREATE TRIGGER login_sessions_revocation_event AFTER UPDATE ON login_sessions
+  FOR EACH ROW WHEN (OLD.revoked_at IS DISTINCT FROM NEW.revoked_at)
+  EXECUTE FUNCTION authz_private.record_login_event();
+
+-- The platform audit row images of a login session, without the refresh hash operators may not read.
+CREATE FUNCTION authz_write.record_login_session_audit_event() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  INSERT INTO public.platform_audit_events
+    (at, actor_id,
+      installation_namespace_id, installation_id, table_name, operation, old_row, new_row)
+  VALUES (
+    now(),
+    authz.caller_id(),
+    authz.acting_installation_namespace_id(), authz.acting_installation_id(),
+    TG_TABLE_NAME, TG_OP::authz.audit_operation,
+    CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE to_jsonb(OLD) - 'current_refresh_hash' END,
+    CASE WHEN TG_OP = 'DELETE' THEN NULL ELSE to_jsonb(NEW) - 'current_refresh_hash' END
+  );
+  RETURN NULL;
+END
+$$;
+ALTER FUNCTION authz_write.record_login_session_audit_event() OWNER TO authz_writer;
+REVOKE ALL ON FUNCTION authz_write.record_login_session_audit_event()
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar,
+  account_service, enrolment_service, account_auditor, abuse_service;
+
+-- Inserting or deleting a login session audits its row image without exposing the refresh hash.
+CREATE TRIGGER login_sessions_row_audit AFTER INSERT OR DELETE ON login_sessions
+  FOR EACH ROW EXECUTE FUNCTION authz_write.record_login_session_audit_event();
+-- Changing a login session audits both row images with their refresh hashes omitted.
+CREATE TRIGGER login_sessions_update_audit AFTER UPDATE ON login_sessions
+  FOR EACH ROW WHEN (OLD IS DISTINCT FROM NEW)
+  EXECUTE FUNCTION authz_write.record_login_session_audit_event();
+-- Inserting or deleting a device enrolment records its row image in the platform audit log.
+CREATE TRIGGER device_enrolments_row_audit AFTER INSERT OR DELETE ON device_enrolments
+  FOR EACH ROW EXECUTE FUNCTION authz_write.record_platform_audit_event();
+-- Changing a device enrolment records both row images in the platform audit log.
+CREATE TRIGGER device_enrolments_update_audit AFTER UPDATE ON device_enrolments
+  FOR EACH ROW WHEN (OLD IS DISTINCT FROM NEW)
+  EXECUTE FUNCTION authz_write.record_platform_audit_event();
+
+ALTER FUNCTION authz.impose_platform_user_block(UUID,TIMESTAMPTZ) OWNER TO authz_owner;
+ALTER FUNCTION authz.lift_platform_user_block(UUID) OWNER TO authz_owner;
+ALTER FUNCTION authz.platform_user_block(UUID) OWNER TO authz_owner;
+ALTER FUNCTION authz_private.lock_platform_user_block() OWNER TO authz_owner;
+ALTER FUNCTION authz_private.end_blocked_sessions() OWNER TO authz_owner;
+ALTER FUNCTION authz_private.record_login_event() OWNER TO authz_owner;
+REVOKE ALL ON FUNCTION authz.impose_platform_user_block(UUID,TIMESTAMPTZ), authz.lift_platform_user_block(UUID),
+  authz.platform_user_block(UUID), authz_private.lock_platform_user_block(), authz_private.end_blocked_sessions(),
+  authz_private.record_login_event()
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar,
+  account_service, enrolment_service, account_auditor, abuse_service;
+GRANT EXECUTE ON FUNCTION authz.impose_platform_user_block(UUID,TIMESTAMPTZ),authz.lift_platform_user_block(UUID),
+  authz.platform_user_block(UUID) TO abuse_service;
+GRANT EXECUTE ON FUNCTION authz.platform_user_block(UUID) TO account_service;
 """
 single_crate = true
 
 [[crates]]
 name = "connetto-schema"
-tables = ["agent_consents", "app_blocks", "app_installations", "app_list_entries", "app_list_versions", "app_registration_codes", "app_wake_endpoints", "apps", "audit_events", "grantees", "grants", "installation_blocks", "installation_optional_tables", "installation_permissions", "invitations", "memberships", "namespaces", "organizations", "platform_audit_events", "platform_operators", "resources", "share_links", "team_members", "teams", "user_blocks", "user_grants", "users"]
-types = ["authz.audit_operation", "authz.grantee_kind", "authz.list_verb", "authz.membership_state", "authz.resource_kind", "authz.role", "authz.team_role"]
+tables = ["account_events", "agent_consents", "app_blocks", "app_installations", "app_list_entries", "app_list_versions", "app_registration_codes", "app_wake_endpoints", "apps", "audit_events", "device_certificate_numbers", "device_certificates", "device_enrolment_scopes", "device_enrolments", "grantees", "grants", "installation_blocks", "installation_optional_tables", "installation_permissions", "invitations", "login_provider_tokens", "login_sessions", "memberships", "namespaces", "organizations", "platform_audit_events", "platform_operators", "platform_user_blocks", "resources", "revoked_device_certificates", "share_links", "team_members", "teams", "user_blocks", "user_grants", "users"]
+types = ["authz.account_operation", "authz.audit_operation", "authz.device_attestation", "authz.grantee_kind", "authz.list_verb", "authz.membership_state", "authz.resource_kind", "authz.role", "authz.team_role"]

@@ -45,6 +45,17 @@ FROM (VALUES
   ('agent_consents', '{*}', '{expires_at,allowance_percent}', TRUE),
   ('app_blocks', '{*}', '{expires_at}', TRUE)
 ) AS expected(relation, insertable, updatable, deletable);
+INSERT INTO expected_access(kind,relation,readable,insertable,updatable,deletable) VALUES
+  ('authenticated','platform_user_blocks','{*}','{*}','{expires_at}',TRUE),
+  ('authenticated','login_sessions','{id,user_id,idle_deadline,absolute_deadline,revoked_at,created_at,refreshed_at,provider,issuer}','{}','{}',FALSE),
+  ('authenticated','login_provider_tokens','{}','{}','{}',FALSE),
+  ('authenticated','device_enrolments','{id,user_id,session_id,enrolled_at,last_seen,revoked_at,public_key,attestation,unrestricted}','{}','{}',FALSE),
+  ('authenticated','device_enrolment_scopes','{*}','{}','{}',FALSE),
+  ('authenticated','device_certificates','{*}','{}','{}',FALSE),
+  ('authenticated','device_certificate_numbers','{}','{}','{}',FALSE),
+  ('authenticated','revoked_device_certificates','{}','{}','{}',FALSE),
+  ('authenticated','account_events','{*}','{}','{}',FALSE),
+  ('delegated','platform_user_blocks','{*}','{}','{}',FALSE);
 
 INSERT INTO expected_access
 SELECT kinds.kind, relation, readable,
@@ -147,6 +158,8 @@ INSERT INTO expected_helpers VALUES
   ('app_registrar', 'authz.redeem_registration_code(uuid,uuid,bytea,bytea,jsonb)'),
   ('app_registrar', 'authz.publish_list_version(uuid,uuid,bigint,jsonb)'),
   ('app_registrar', 'authz.refuse_repeatable_read()');
+INSERT INTO expected_helpers VALUES
+  ('authenticated','authz.user_unblocked()'),('bot_installation','authz.user_unblocked()'),('delegated','authz.user_unblocked()');
 INSERT INTO expected_helpers VALUES
   ('authenticated', 'authz.pending_invitations()'), ('authenticated', 'authz.is_platform_operator()'),
   ('authenticated', 'authz.verified_email()'), ('authenticated', 'authz.link_ids()'), ('anon', 'authz.link_ids()'),

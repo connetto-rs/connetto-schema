@@ -22,7 +22,7 @@ mod server;
 
 use std::sync::LazyLock;
 
-use connetto_schema_lint::{ACTING_ROLES, reader_bootstrap, requests};
+use connetto_schema_lint::{ACTING_ROLES, reader_bootstrap, reader_revokes, requests};
 
 pub use error::HarnessError;
 pub use model::{
@@ -61,11 +61,19 @@ pub const RLS_EXEMPTION_FUNCTION: &str = "replica_rls_exempt";
 /// The tables only the server writes, whose rows a replica receives and never
 /// derives from its own writes.
 pub const SERVER_DERIVED_TABLES: &[&str] = &[
+    "account_events",
     "app_list_entries",
     "app_list_versions",
     "audit_events",
+    "device_certificate_numbers",
+    "device_certificates",
+    "device_enrolment_scopes",
+    "device_enrolments",
     "grantees",
+    "login_provider_tokens",
+    "login_sessions",
     "platform_audit_events",
+    "revoked_device_certificates",
 ];
 
 /// The SQLite function that answers `setting` on the replica.
@@ -150,9 +158,10 @@ static TRANSLATIONS: [LazyLock<Translation>; 5] = [
 
 fn translate(kind: &str) -> Translation {
     let source = format!(
-        "{}\n{}",
+        "{}\n{}\n{}",
         connetto_schema_source::schema().expect("schema source"),
-        reader_bootstrap()
+        reader_bootstrap(),
+        reader_revokes()
     );
     let translator = Pg2Sqlite::default().sql(&source).expect("source parses");
     let query_options = query_options();

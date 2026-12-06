@@ -78,13 +78,22 @@ CREATE TRIGGER platform_operators_update_support_expiry AFTER UPDATE ON platform
   FOR EACH ROW WHEN (OLD.id IS DISTINCT FROM NEW.id)
   EXECUTE FUNCTION authz_write.check_operator_support_expiry();
 
--- Runs after the row passed its insert policy, so a refused row writes no grantee.
+GRANT SELECT ON namespaces TO authz_writer;
+
+-- Subtype kinds conflict only on the primary key and the unique namespace, id and kind key.
 CREATE FUNCTION authz_write.insert_grantee() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
-  INSERT INTO public.grantees (namespace_id, id, kind) VALUES (NEW.namespace_id, NEW.id, NEW.kind)
-    ON CONFLICT (namespace_id, id, kind) DO NOTHING;
-  RETURN NULL;
+  IF TG_WHEN = 'BEFORE' THEN
+    INSERT INTO public.grantees (namespace_id, id, kind)
+      SELECT NEW.namespace_id, NEW.id, NEW.kind FROM public.namespaces namespace
+      WHERE namespace.id = NEW.namespace_id AND NOT namespace.reserved
+      ON CONFLICT DO NOTHING;
+  ELSE
+    INSERT INTO public.grantees (namespace_id, id, kind) VALUES (NEW.namespace_id, NEW.id, NEW.kind)
+      ON CONFLICT (namespace_id, id, kind) DO NOTHING;
+  END IF;
+  RETURN NEW;
 END
 $$;
 
@@ -113,10 +122,10 @@ CREATE TRIGGER users_namespace AFTER INSERT ON users
 CREATE TRIGGER app_installations_namespace AFTER INSERT ON app_installations
   FOR EACH ROW EXECUTE FUNCTION authz_write.insert_namespace();
 
--- After organization insertion, creates its matching grantee.
-CREATE TRIGGER organizations_grantee AFTER INSERT ON organizations FOR EACH ROW EXECUTE FUNCTION authz_write.insert_grantee();
--- After organization key updates, creates the replacement grantee.
-CREATE TRIGGER organizations_grantee_key_changed AFTER UPDATE ON organizations
+-- Before organization insertion, creates its grantee so the grantee foreign key holds.
+CREATE TRIGGER organizations_grantee BEFORE INSERT ON organizations FOR EACH ROW EXECUTE FUNCTION authz_write.insert_grantee();
+-- Before organization key updates, creates the replacement grantee the new key references.
+CREATE TRIGGER organizations_grantee_key_changed BEFORE UPDATE ON organizations
   FOR EACH ROW WHEN ((OLD.namespace_id, OLD.id) IS DISTINCT FROM (NEW.namespace_id, NEW.id))
   EXECUTE FUNCTION authz_write.insert_grantee();
 -- After organization deletion, removes its grantee.
@@ -125,10 +134,10 @@ CREATE TRIGGER organizations_grantee_removed AFTER DELETE ON organizations FOR E
 CREATE TRIGGER organizations_grantee_rekeyed AFTER UPDATE ON organizations
   FOR EACH ROW WHEN ((OLD.namespace_id, OLD.id) IS DISTINCT FROM (NEW.namespace_id, NEW.id))
   EXECUTE FUNCTION authz_write.delete_grantee();
--- After team insertion, creates its matching grantee.
-CREATE TRIGGER teams_grantee AFTER INSERT ON teams FOR EACH ROW EXECUTE FUNCTION authz_write.insert_grantee();
--- After team key updates, creates the replacement grantee.
-CREATE TRIGGER teams_grantee_key_changed AFTER UPDATE ON teams
+-- Before team insertion, creates its grantee so the grantee foreign key holds.
+CREATE TRIGGER teams_grantee BEFORE INSERT ON teams FOR EACH ROW EXECUTE FUNCTION authz_write.insert_grantee();
+-- Before team key updates, creates the replacement grantee the new key references.
+CREATE TRIGGER teams_grantee_key_changed BEFORE UPDATE ON teams
   FOR EACH ROW WHEN ((OLD.namespace_id, OLD.id) IS DISTINCT FROM (NEW.namespace_id, NEW.id))
   EXECUTE FUNCTION authz_write.insert_grantee();
 -- After team deletion, removes its grantee.
@@ -915,4 +924,4 @@ ALTER FUNCTION authz_write.check_registration_code() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.check_optional_acceptance(UUID, UUID) OWNER TO authz_writer;
 ALTER FUNCTION authz_write.check_optional_table_acceptance() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.check_installation_optional_acceptance() OWNER TO authz_writer;
-REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA authz_write FROM PUBLIC, anon, authenticated, bot_installation, bot, delegated, identity_writer, app_registrar;
+REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA authz_write FROM PUBLIC, anon, authenticated, bot_installation, bot, delegated, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;

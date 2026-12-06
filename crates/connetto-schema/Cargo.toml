@@ -11,14 +11,14 @@ serde = { workspace = true, optional = true }
 diesel-builders = { workspace = true, optional = true }
 diesel = { workspace = true, features = ["postgres_backend"], optional = true }
 validation-errors = { workspace = true, optional = true }
+regex = { workspace = true, optional = true }
 rosetta-utc = { workspace = true, optional = true }
 rosetta-uuid = { workspace = true, optional = true }
-regex = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 
 [features]
 default = ["models", "sqlite"]
-models = ["dep:serde", "dep:diesel-builders", "dep:diesel", "dep:validation-errors", "dep:rosetta-utc", "dep:rosetta-uuid", "dep:regex", "dep:serde_json"]
+models = ["dep:serde", "dep:diesel-builders", "dep:diesel", "dep:validation-errors", "dep:regex", "dep:rosetta-utc", "dep:rosetta-uuid", "dep:serde_json"]
 sqlite = ["models", "diesel/sqlite", "diesel-builders/sqlite", "rosetta-utc/sqlite", "rosetta-uuid/sqlite"]
 
 [lints]

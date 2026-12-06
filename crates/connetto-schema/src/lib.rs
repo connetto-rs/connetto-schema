@@ -7,6 +7,198 @@ extern crate self as connetto_schema;
 /// `BaseWorkspace` to generate another schema on top of it.
 pub const DESCRIPTION: &str = include_str!("../synql.toml");
 #[cfg(feature = "models")]
+pub mod authz_account_operation {
+    pub mod sql_types {
+        #[derive(
+            Debug,
+            Clone,
+            Copy,
+            ::diesel::query_builder::QueryId,
+            ::diesel::sql_types::SqlType
+        )]
+        #[diesel(postgres_type(name = "account_operation", schema = "authz"))]
+        #[cfg_attr(feature = "sqlite", diesel(sqlite_type(name = "Text")))]
+        pub struct AccountOperation;
+    }
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    #[derive(::diesel::AsExpression, ::diesel::FromSqlRow)]
+    #[diesel(sql_type = self::sql_types::AccountOperation)]
+    pub enum AccountOperation {
+        #[serde(rename = "logged_in")]
+        LoggedIn,
+        #[serde(rename = "logged_out")]
+        LoggedOut,
+        #[serde(rename = "session_revoked")]
+        SessionRevoked,
+        #[serde(rename = "token_replayed")]
+        TokenReplayed,
+        #[serde(rename = "ended_by_owner")]
+        EndedByOwner,
+        #[serde(rename = "ended_all")]
+        EndedAll,
+        #[serde(rename = "ended_others")]
+        EndedOthers,
+        #[serde(rename = "ended_by_ban")]
+        EndedByBan,
+        #[serde(rename = "capability_minted")]
+        CapabilityMinted,
+        #[serde(rename = "permission_change")]
+        PermissionChange,
+        #[serde(rename = "banned")]
+        Banned,
+        #[serde(rename = "ban_lifted")]
+        BanLifted,
+        #[serde(rename = "bot_registered")]
+        BotRegistered,
+        #[serde(rename = "bot_list_registered")]
+        BotListRegistered,
+        #[serde(rename = "bot_key_rotated")]
+        BotKeyRotated,
+        #[serde(rename = "bot_removed")]
+        BotRemoved,
+        #[serde(rename = "bot_login_refused")]
+        BotLoginRefused,
+    }
+    impl ::diesel::serialize::ToSql<self::sql_types::AccountOperation, ::diesel::pg::Pg>
+    for AccountOperation {
+        fn to_sql<'b>(
+            &'b self,
+            out: &mut ::diesel::serialize::Output<'b, '_, ::diesel::pg::Pg>,
+        ) -> ::diesel::serialize::Result {
+            let label: &[u8] = match *self {
+                Self::LoggedIn => b"logged_in",
+                Self::LoggedOut => b"logged_out",
+                Self::SessionRevoked => b"session_revoked",
+                Self::TokenReplayed => b"token_replayed",
+                Self::EndedByOwner => b"ended_by_owner",
+                Self::EndedAll => b"ended_all",
+                Self::EndedOthers => b"ended_others",
+                Self::EndedByBan => b"ended_by_ban",
+                Self::CapabilityMinted => b"capability_minted",
+                Self::PermissionChange => b"permission_change",
+                Self::Banned => b"banned",
+                Self::BanLifted => b"ban_lifted",
+                Self::BotRegistered => b"bot_registered",
+                Self::BotListRegistered => b"bot_list_registered",
+                Self::BotKeyRotated => b"bot_key_rotated",
+                Self::BotRemoved => b"bot_removed",
+                Self::BotLoginRefused => b"bot_login_refused",
+            };
+            ::std::io::Write::write_all(out, label)?;
+            Ok(::diesel::serialize::IsNull::No)
+        }
+    }
+    impl ::diesel::deserialize::FromSql<
+        self::sql_types::AccountOperation,
+        ::diesel::pg::Pg,
+    > for AccountOperation {
+        fn from_sql(
+            value: ::diesel::pg::PgValue<'_>,
+        ) -> ::diesel::deserialize::Result<Self> {
+            match value.as_bytes() {
+                b"logged_in" => Ok(Self::LoggedIn),
+                b"logged_out" => Ok(Self::LoggedOut),
+                b"session_revoked" => Ok(Self::SessionRevoked),
+                b"token_replayed" => Ok(Self::TokenReplayed),
+                b"ended_by_owner" => Ok(Self::EndedByOwner),
+                b"ended_all" => Ok(Self::EndedAll),
+                b"ended_others" => Ok(Self::EndedOthers),
+                b"ended_by_ban" => Ok(Self::EndedByBan),
+                b"capability_minted" => Ok(Self::CapabilityMinted),
+                b"permission_change" => Ok(Self::PermissionChange),
+                b"banned" => Ok(Self::Banned),
+                b"ban_lifted" => Ok(Self::BanLifted),
+                b"bot_registered" => Ok(Self::BotRegistered),
+                b"bot_list_registered" => Ok(Self::BotListRegistered),
+                b"bot_key_rotated" => Ok(Self::BotKeyRotated),
+                b"bot_removed" => Ok(Self::BotRemoved),
+                b"bot_login_refused" => Ok(Self::BotLoginRefused),
+                unknown => {
+                    Err(
+                        format!(
+                            "Unrecognized label of the `{}` enum type: {}",
+                            "authz.account_operation", String::from_utf8_lossy(unknown)
+                        )
+                            .into(),
+                    )
+                }
+            }
+        }
+    }
+    #[cfg(feature = "sqlite")]
+    impl ::diesel::serialize::ToSql<
+        self::sql_types::AccountOperation,
+        ::diesel::sqlite::Sqlite,
+    > for AccountOperation {
+        fn to_sql<'b>(
+            &'b self,
+            out: &mut ::diesel::serialize::Output<'b, '_, ::diesel::sqlite::Sqlite>,
+        ) -> ::diesel::serialize::Result {
+            out.set_value(
+                match *self {
+                    Self::LoggedIn => "logged_in",
+                    Self::LoggedOut => "logged_out",
+                    Self::SessionRevoked => "session_revoked",
+                    Self::TokenReplayed => "token_replayed",
+                    Self::EndedByOwner => "ended_by_owner",
+                    Self::EndedAll => "ended_all",
+                    Self::EndedOthers => "ended_others",
+                    Self::EndedByBan => "ended_by_ban",
+                    Self::CapabilityMinted => "capability_minted",
+                    Self::PermissionChange => "permission_change",
+                    Self::Banned => "banned",
+                    Self::BanLifted => "ban_lifted",
+                    Self::BotRegistered => "bot_registered",
+                    Self::BotListRegistered => "bot_list_registered",
+                    Self::BotKeyRotated => "bot_key_rotated",
+                    Self::BotRemoved => "bot_removed",
+                    Self::BotLoginRefused => "bot_login_refused",
+                },
+            );
+            Ok(::diesel::serialize::IsNull::No)
+        }
+    }
+    #[cfg(feature = "sqlite")]
+    impl ::diesel::deserialize::FromSql<
+        self::sql_types::AccountOperation,
+        ::diesel::sqlite::Sqlite,
+    > for AccountOperation {
+        fn from_sql(
+            mut value: ::diesel::sqlite::SqliteValue<'_, '_, '_>,
+        ) -> ::diesel::deserialize::Result<Self> {
+            match value.read_text() {
+                "logged_in" => Ok(Self::LoggedIn),
+                "logged_out" => Ok(Self::LoggedOut),
+                "session_revoked" => Ok(Self::SessionRevoked),
+                "token_replayed" => Ok(Self::TokenReplayed),
+                "ended_by_owner" => Ok(Self::EndedByOwner),
+                "ended_all" => Ok(Self::EndedAll),
+                "ended_others" => Ok(Self::EndedOthers),
+                "ended_by_ban" => Ok(Self::EndedByBan),
+                "capability_minted" => Ok(Self::CapabilityMinted),
+                "permission_change" => Ok(Self::PermissionChange),
+                "banned" => Ok(Self::Banned),
+                "ban_lifted" => Ok(Self::BanLifted),
+                "bot_registered" => Ok(Self::BotRegistered),
+                "bot_list_registered" => Ok(Self::BotListRegistered),
+                "bot_key_rotated" => Ok(Self::BotKeyRotated),
+                "bot_removed" => Ok(Self::BotRemoved),
+                "bot_login_refused" => Ok(Self::BotLoginRefused),
+                unknown => {
+                    Err(
+                        format!(
+                            "Unrecognized label of the `{}` enum type: {unknown}",
+                            "authz.account_operation"
+                        )
+                            .into(),
+                    )
+                }
+            }
+        }
+    }
+}
+#[cfg(feature = "models")]
 pub mod authz_audit_operation {
     pub mod sql_types {
         #[derive(
@@ -106,6 +298,114 @@ pub mod authz_audit_operation {
                         format!(
                             "Unrecognized label of the `{}` enum type: {unknown}",
                             "authz.audit_operation"
+                        )
+                            .into(),
+                    )
+                }
+            }
+        }
+    }
+}
+#[cfg(feature = "models")]
+pub mod authz_device_attestation {
+    pub mod sql_types {
+        #[derive(
+            Debug,
+            Clone,
+            Copy,
+            ::diesel::query_builder::QueryId,
+            ::diesel::sql_types::SqlType
+        )]
+        #[diesel(postgres_type(name = "device_attestation", schema = "authz"))]
+        #[cfg_attr(feature = "sqlite", diesel(sqlite_type(name = "Text")))]
+        pub struct DeviceAttestation;
+    }
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    #[derive(::diesel::AsExpression, ::diesel::FromSqlRow)]
+    #[diesel(sql_type = self::sql_types::DeviceAttestation)]
+    pub enum DeviceAttestation {
+        #[serde(rename = "chip-proven")]
+        ChipProven,
+        #[serde(rename = "app-attested")]
+        AppAttested,
+        #[serde(rename = "unproven")]
+        Unproven,
+    }
+    impl ::diesel::serialize::ToSql<self::sql_types::DeviceAttestation, ::diesel::pg::Pg>
+    for DeviceAttestation {
+        fn to_sql<'b>(
+            &'b self,
+            out: &mut ::diesel::serialize::Output<'b, '_, ::diesel::pg::Pg>,
+        ) -> ::diesel::serialize::Result {
+            let label: &[u8] = match *self {
+                Self::ChipProven => b"chip-proven",
+                Self::AppAttested => b"app-attested",
+                Self::Unproven => b"unproven",
+            };
+            ::std::io::Write::write_all(out, label)?;
+            Ok(::diesel::serialize::IsNull::No)
+        }
+    }
+    impl ::diesel::deserialize::FromSql<
+        self::sql_types::DeviceAttestation,
+        ::diesel::pg::Pg,
+    > for DeviceAttestation {
+        fn from_sql(
+            value: ::diesel::pg::PgValue<'_>,
+        ) -> ::diesel::deserialize::Result<Self> {
+            match value.as_bytes() {
+                b"chip-proven" => Ok(Self::ChipProven),
+                b"app-attested" => Ok(Self::AppAttested),
+                b"unproven" => Ok(Self::Unproven),
+                unknown => {
+                    Err(
+                        format!(
+                            "Unrecognized label of the `{}` enum type: {}",
+                            "authz.device_attestation", String::from_utf8_lossy(unknown)
+                        )
+                            .into(),
+                    )
+                }
+            }
+        }
+    }
+    #[cfg(feature = "sqlite")]
+    impl ::diesel::serialize::ToSql<
+        self::sql_types::DeviceAttestation,
+        ::diesel::sqlite::Sqlite,
+    > for DeviceAttestation {
+        fn to_sql<'b>(
+            &'b self,
+            out: &mut ::diesel::serialize::Output<'b, '_, ::diesel::sqlite::Sqlite>,
+        ) -> ::diesel::serialize::Result {
+            out.set_value(
+                match *self {
+                    Self::ChipProven => "chip-proven",
+                    Self::AppAttested => "app-attested",
+                    Self::Unproven => "unproven",
+                },
+            );
+            Ok(::diesel::serialize::IsNull::No)
+        }
+    }
+    #[cfg(feature = "sqlite")]
+    impl ::diesel::deserialize::FromSql<
+        self::sql_types::DeviceAttestation,
+        ::diesel::sqlite::Sqlite,
+    > for DeviceAttestation {
+        fn from_sql(
+            mut value: ::diesel::sqlite::SqliteValue<'_, '_, '_>,
+        ) -> ::diesel::deserialize::Result<Self> {
+            match value.read_text() {
+                "chip-proven" => Ok(Self::ChipProven),
+                "app-attested" => Ok(Self::AppAttested),
+                "unproven" => Ok(Self::Unproven),
+                unknown => {
+                    Err(
+                        format!(
+                            "Unrecognized label of the `{}` enum type: {unknown}",
+                            "authz.device_attestation"
                         )
                             .into(),
                     )
@@ -767,6 +1067,348 @@ pub mod authz_team_role {
         }
     }
 }
+#[cfg(feature = "models")]
+pub mod account_events_model {
+    #[derive(Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    #[derive(
+        ::diesel::Queryable,
+        ::diesel::Selectable,
+        ::diesel::Identifiable,
+        ::diesel_builders::prelude::TableModel
+    )]
+    ///Account lifecycle and permission events recorded for auditing.
+    #[table_model(error = ::validation_errors::ValidationError)]
+    #[table_model(record_error = ::validation_errors::ValidationError)]
+    #[table_model(surrogate_key)]
+    #[diesel(table_name = account_events)]
+    pub struct AccountEvent {
+        ///Database-generated account event identifier.
+        id: i64,
+        ///Event time, defaulting to the current transaction time.
+        #[table_model(database_default)]
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_utc::diesel_impls::TimestampUTC)]
+        at: ::rosetta_utc::TimestampUTC,
+        ///Account operation classified by the `authz.account_operation` enumeration.
+        #[infallible]
+        #[diesel(
+            sql_type = ::connetto_schema::authz_account_operation::sql_types::AccountOperation
+        )]
+        operation: ::connetto_schema::authz_account_operation::AccountOperation,
+        ///Login session associated with the event, if present.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        session_id: Option<::rosetta_uuid::Uuid>,
+        ///User associated with the event, mutually exclusive with an app or installation.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        user_id: Option<::rosetta_uuid::Uuid>,
+        ///Namespace of the app associated with the event.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        app_namespace_id: Option<::rosetta_uuid::Uuid>,
+        ///Identifier of the app within its recorded namespace.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        app_id: Option<::rosetta_uuid::Uuid>,
+        ///Namespace of the installation associated with the event.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        installation_namespace_id: Option<::rosetta_uuid::Uuid>,
+        ///Identifier of the installation within its recorded namespace.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        installation_id: Option<::rosetta_uuid::Uuid>,
+        ///Operator identifier supplied for the audited action, if present.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        operator_id: Option<::rosetta_uuid::Uuid>,
+        ///Name of the affected table, required when a row identifier is recorded.
+        table_name: Option<String>,
+        ///Namespace of the affected row, when the row has a namespace.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        row_namespace_id: Option<::rosetta_uuid::Uuid>,
+        ///Identifier of the affected row in the named table.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        row_id: Option<::rosetta_uuid::Uuid>,
+        ///Namespace of the subject associated with the event.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        subject_namespace_id: Option<::rosetta_uuid::Uuid>,
+        ///Identifier of the subject within its recorded namespace.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        subject_id: Option<::rosetta_uuid::Uuid>,
+        ///Login provider name attached to the event, if present.
+        provider: Option<String>,
+        ///HTTPS login issuer address attached to the event, if present.
+        issuer: Option<String>,
+    }
+    impl ::diesel_builders::ValidateColumn<account_events::table_name>
+    for <account_events::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(table_name: &String) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if table_name.is_empty() {
+                return Err(
+                    ::validation_errors::ValidationError::empty(
+                        <crate::account_events::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::account_events::table_name::NAME,
+                    ),
+                );
+            }
+            if table_name.chars().count() > 63usize {
+                return Err(
+                    ::validation_errors::ValidationError::exceeds_max_length(
+                        <crate::account_events::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::account_events::table_name::NAME,
+                        63usize,
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::ValidateColumn<account_events::provider>
+    for <account_events::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(provider: &String) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if !({
+                static PATTERN: ::std::sync::LazyLock<::regex::Regex> = ::std::sync::LazyLock::new(||
+                {
+                    ::regex::Regex::new("(?:\\A[a-z][0-9_a-z]{0,62}\\z)")
+                        .expect("synql compiled the pattern when generating this crate")
+                });
+                PATTERN.is_match(provider.as_str())
+            }) {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::account_events::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[crate::account_events::provider::NAME],
+                        "provider ~ '^[a-z][a-z0-9_]{0,62}$'",
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::ValidateColumn<account_events::issuer>
+    for <account_events::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(issuer: &String) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if !({
+                let text = issuer.as_str();
+                'like: {
+                    let mut rest = text.chars();
+                    if !(rest.next() == Some('h') && rest.next() == Some('t')
+                        && rest.next() == Some('t') && rest.next() == Some('p')
+                        && rest.next() == Some('s') && rest.next() == Some(':')
+                        && rest.next() == Some('/') && rest.next() == Some('/'))
+                    {
+                        break 'like false;
+                    }
+                    true
+                }
+            }) {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::account_events::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[crate::account_events::issuer::NAME],
+                        "issuer LIKE 'https://%'",
+                    ),
+                );
+            }
+            if issuer.chars().count() > 2048usize {
+                return Err(
+                    ::validation_errors::ValidationError::exceeds_max_length(
+                        <crate::account_events::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::account_events::issuer::NAME,
+                        2048usize,
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::ValidateRecord<account_events::table>
+    for <account_events::table as ::diesel_builders::TableExt>::NewValues {
+        #[inline]
+        fn validate_record(&self) -> Result<(), ::validation_errors::ValidationError> {
+            use diesel::Column;
+            if let (Some(app_namespace_id), Some(app_id)) = (
+                <Self as diesel_builders::MayGetColumn<
+                    account_events::app_namespace_id,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    account_events::app_id,
+                >>::may_get_column_ref(self),
+            ) && (*app_namespace_id).is_none() != (*app_id).is_none()
+            {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::account_events::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[
+                            crate::account_events::app_namespace_id::NAME,
+                            crate::account_events::app_id::NAME,
+                        ],
+                        "(app_namespace_id IS NULL) = (app_id IS NULL)",
+                    ),
+                );
+            }
+            if let (Some(installation_namespace_id), Some(installation_id)) = (
+                <Self as diesel_builders::MayGetColumn<
+                    account_events::installation_namespace_id,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    account_events::installation_id,
+                >>::may_get_column_ref(self),
+            ) && (*installation_namespace_id).is_none() != (*installation_id).is_none()
+            {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::account_events::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[
+                            crate::account_events::installation_namespace_id::NAME,
+                            crate::account_events::installation_id::NAME,
+                        ],
+                        "(installation_namespace_id IS NULL) = (installation_id IS NULL)",
+                    ),
+                );
+            }
+            if let (Some(user_id), Some(app_id)) = (
+                <Self as diesel_builders::MayGetColumn<
+                    account_events::user_id,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    account_events::app_id,
+                >>::may_get_column_ref(self),
+            ) && !((*user_id).is_none() || (*app_id).is_none())
+            {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::account_events::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[
+                            crate::account_events::user_id::NAME,
+                            crate::account_events::app_id::NAME,
+                        ],
+                        "user_id IS NULL OR app_id IS NULL",
+                    ),
+                );
+            }
+            if let (Some(user_id), Some(installation_id)) = (
+                <Self as diesel_builders::MayGetColumn<
+                    account_events::user_id,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    account_events::installation_id,
+                >>::may_get_column_ref(self),
+            ) && !((*user_id).is_none() || (*installation_id).is_none())
+            {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::account_events::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[
+                            crate::account_events::user_id::NAME,
+                            crate::account_events::installation_id::NAME,
+                        ],
+                        "user_id IS NULL OR installation_id IS NULL",
+                    ),
+                );
+            }
+            if let (Some(app_id), Some(installation_id)) = (
+                <Self as diesel_builders::MayGetColumn<
+                    account_events::app_id,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    account_events::installation_id,
+                >>::may_get_column_ref(self),
+            ) && !((*app_id).is_none() || (*installation_id).is_none())
+            {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::account_events::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[
+                            crate::account_events::app_id::NAME,
+                            crate::account_events::installation_id::NAME,
+                        ],
+                        "app_id IS NULL OR installation_id IS NULL",
+                    ),
+                );
+            }
+            if let (Some(row_namespace_id), Some(row_id)) = (
+                <Self as diesel_builders::MayGetColumn<
+                    account_events::row_namespace_id,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    account_events::row_id,
+                >>::may_get_column_ref(self),
+            ) && !((*row_namespace_id).is_none() || (*row_id).is_some())
+            {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::account_events::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[
+                            crate::account_events::row_namespace_id::NAME,
+                            crate::account_events::row_id::NAME,
+                        ],
+                        "row_namespace_id IS NULL OR row_id IS NOT NULL",
+                    ),
+                );
+            }
+            if let (Some(subject_namespace_id), Some(subject_id)) = (
+                <Self as diesel_builders::MayGetColumn<
+                    account_events::subject_namespace_id,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    account_events::subject_id,
+                >>::may_get_column_ref(self),
+            ) && (*subject_namespace_id).is_none() != (*subject_id).is_none()
+            {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::account_events::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[
+                            crate::account_events::subject_namespace_id::NAME,
+                            crate::account_events::subject_id::NAME,
+                        ],
+                        "(subject_namespace_id IS NULL) = (subject_id IS NULL)",
+                    ),
+                );
+            }
+            if let (Some(row_id), Some(table_name)) = (
+                <Self as diesel_builders::MayGetColumn<
+                    account_events::row_id,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    account_events::table_name,
+                >>::may_get_column_ref(self),
+            ) && !((*row_id).is_none() || table_name.as_deref().is_some())
+            {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::account_events::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[
+                            crate::account_events::row_id::NAME,
+                            crate::account_events::table_name::NAME,
+                        ],
+                        "row_id IS NULL OR table_name IS NOT NULL",
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+}
+#[cfg(feature = "models")]
+pub use account_events_model::*;
 #[cfg(feature = "models")]
 pub mod agent_consents_model {
     #[derive(Copy, Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
@@ -2933,6 +3575,506 @@ pub mod audit_events_model {
 #[cfg(feature = "models")]
 pub use audit_events_model::*;
 #[cfg(feature = "models")]
+pub mod device_certificate_numbers_model {
+    #[derive(Clone, Default, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    #[derive(
+        ::diesel::Queryable,
+        ::diesel::Selectable,
+        ::diesel::Identifiable,
+        ::diesel_builders::prelude::TableModel
+    )]
+    ///Per-issuer counters used to allocate device certificate numbers.
+    #[table_model(error = ::validation_errors::ValidationError)]
+    #[diesel(table_name = device_certificate_numbers)]
+    pub struct DeviceCertificateNumber {
+        ///32-byte identifier of the issuer whose counter is stored.
+        id: Vec<u8>,
+        ///Most recently allocated positive certificate number for the issuer.
+        last_number: i64,
+    }
+    impl ::diesel_builders::ValidateColumn<device_certificate_numbers::id>
+    for <device_certificate_numbers::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(id: &Vec<u8>) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if id.len() != 32usize {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::device_certificate_numbers::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[crate::device_certificate_numbers::id::NAME],
+                        "octet_length(id) = 32",
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::ValidateColumn<device_certificate_numbers::last_number>
+    for <device_certificate_numbers::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(last_number: &i64) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if last_number <= &0i64 {
+                return Err(
+                    ::validation_errors::ValidationError::strictly_greater_than_value(
+                        <crate::device_certificate_numbers::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::device_certificate_numbers::last_number::NAME,
+                        0f64,
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+}
+#[cfg(feature = "models")]
+pub use device_certificate_numbers_model::*;
+#[cfg(feature = "models")]
+pub mod device_certificates_model {
+    #[derive(Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    #[derive(
+        ::diesel::Queryable,
+        ::diesel::Selectable,
+        ::diesel::Identifiable,
+        ::diesel::Associations,
+        ::diesel_builders::prelude::TableModel
+    )]
+    ///Issued device certificates linked to their enrolled public keys.
+    #[table_model(error = ::validation_errors::ValidationError)]
+    #[diesel(belongs_to(connetto_schema::DeviceEnrolment, foreign_key = enrolment_id))]
+    #[table_model(
+        foreign_key((enrolment_id), (::connetto_schema::device_enrolments::id))
+    )]
+    #[diesel(table_name = device_certificates)]
+    pub struct DeviceCertificate {
+        ///Certificate serial encoded in 16 bytes.
+        id: Vec<u8>,
+        ///Device enrolment certified by this certificate.
+        #[infallible]
+        enrolment_id: Vec<u8>,
+        ///32-byte identifier of the certificate issuer.
+        issuer: Vec<u8>,
+        ///Time the issued certificate expires.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_utc::diesel_impls::TimestampUTC)]
+        expires_at: ::rosetta_utc::TimestampUTC,
+    }
+    impl ::diesel_builders::ValidateColumn<device_certificates::id>
+    for <device_certificates::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(id: &Vec<u8>) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if id.len() != 16usize {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::device_certificates::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[crate::device_certificates::id::NAME],
+                        "octet_length(id) = 16",
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::ValidateColumn<device_certificates::issuer>
+    for <device_certificates::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(issuer: &Vec<u8>) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if issuer.len() != 32usize {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::device_certificates::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[crate::device_certificates::issuer::NAME],
+                        "octet_length(issuer) = 32",
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    ::diesel::allow_tables_to_appear_in_same_query!(
+        device_certificates, ::connetto_schema::device_enrolments
+    );
+}
+#[cfg(feature = "models")]
+pub use device_certificates_model::*;
+#[cfg(feature = "models")]
+pub mod device_enrolment_scopes_model {
+    #[derive(Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    #[derive(
+        ::diesel::Queryable,
+        ::diesel::Selectable,
+        ::diesel::Identifiable,
+        ::diesel_builders::prelude::TableModel
+    )]
+    ///Explicit table and verb permissions for restricted device enrolments.
+    #[table_model(error = ::validation_errors::ValidationError)]
+    #[diesel(primary_key(enrolment_id, table_name, verb))]
+    #[table_model(
+        foreign_key(
+            (enrolment_id, enrolment_unrestricted),
+            (
+                ::connetto_schema::device_enrolments::id,
+                ::connetto_schema::device_enrolments::unrestricted
+            )
+        )
+    )]
+    #[diesel(table_name = device_enrolment_scopes)]
+    pub struct DeviceEnrolmentScope {
+        ///Restricted device enrolment receiving this permission.
+        #[infallible]
+        enrolment_id: Vec<u8>,
+        ///Table name covered by the device permission.
+        table_name: String,
+        ///Operation permitted on the named table.
+        #[infallible]
+        #[diesel(sql_type = ::connetto_schema::authz_list_verb::sql_types::ListVerb)]
+        verb: ::connetto_schema::authz_list_verb::ListVerb,
+        ///Constant `false` linking the permission only to a restricted enrolment.
+        #[table_model(generated)]
+        enrolment_unrestricted: bool,
+    }
+    impl ::diesel_builders::ValidateColumn<device_enrolment_scopes::table_name>
+    for <device_enrolment_scopes::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(table_name: &String) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if !({
+                static PATTERN: ::std::sync::LazyLock<::regex::Regex> = ::std::sync::LazyLock::new(||
+                {
+                    ::regex::Regex::new("(?:\\A[_a-z][0-9_a-z]*\\z)")
+                        .expect("synql compiled the pattern when generating this crate")
+                });
+                PATTERN.is_match(table_name.as_str())
+            }) {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::device_enrolment_scopes::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[crate::device_enrolment_scopes::table_name::NAME],
+                        "table_name ~ '^[a-z_][a-z0-9_]*$'",
+                    ),
+                );
+            }
+            if table_name.chars().count() > 63usize {
+                return Err(
+                    ::validation_errors::ValidationError::exceeds_max_length(
+                        <crate::device_enrolment_scopes::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::device_enrolment_scopes::table_name::NAME,
+                        63usize,
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl DeviceEnrolmentScope {
+        /// Returns the primary key of this row.
+        #[inline]
+        #[must_use]
+        pub fn key(&self) -> DeviceEnrolmentScopeKey {
+            DeviceEnrolmentScopeKey {
+                enrolment_id: self.enrolment_id.clone(),
+                table_name: self.table_name.clone(),
+                verb: self.verb,
+            }
+        }
+    }
+    ///The primary key of a row of `device_enrolment_scopes`.
+    #[derive(Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    pub struct DeviceEnrolmentScopeKey {
+        ///The `enrolment_id` column of the key.
+        pub enrolment_id: Vec<u8>,
+        ///The `table_name` column of the key.
+        pub table_name: String,
+        ///The `verb` column of the key.
+        pub verb: ::connetto_schema::authz_list_verb::ListVerb,
+    }
+    ///Sets the primary key of a `device_enrolment_scopes` row from one key on its builder.
+    pub trait SetDeviceEnrolmentScopeKey: Sized {
+        ///Sets every column of the primary key from `key`.
+        fn key_ref(&mut self, key: DeviceEnrolmentScopeKey) -> &mut Self;
+        ///Sets every column of the primary key from `key`.
+        #[inline]
+        #[must_use]
+        fn key(mut self, key: DeviceEnrolmentScopeKey) -> Self {
+            self.key_ref(key);
+            self
+        }
+    }
+    impl<T> SetDeviceEnrolmentScopeKey for T
+    where
+        T: ::diesel::associations::HasTable<Table = device_enrolment_scopes::table>
+            + ::diesel_builders::SetColumn<device_enrolment_scopes::enrolment_id>
+            + ::diesel_builders::SetColumn<device_enrolment_scopes::table_name>
+            + ::diesel_builders::SetColumn<device_enrolment_scopes::verb>,
+    {
+        #[inline]
+        fn key_ref(&mut self, key: DeviceEnrolmentScopeKey) -> &mut Self {
+            ::diesel_builders::SetColumn::<
+                device_enrolment_scopes::enrolment_id,
+            >::set_column(self, key.enrolment_id);
+            ::diesel_builders::SetColumn::<
+                device_enrolment_scopes::table_name,
+            >::set_column(self, key.table_name);
+            ::diesel_builders::SetColumn::<
+                device_enrolment_scopes::verb,
+            >::set_column(self, key.verb);
+            self
+        }
+    }
+    ///Checks and sets the primary key of a `device_enrolment_scopes` row from one key on its builder.
+    pub trait TrySetDeviceEnrolmentScopeKey: Sized {
+        ///Checks and sets every column of the primary key from `key`.
+        ///
+        ///# Errors
+        ///
+        ///Returns a validation error if a column or a propagated value is rejected.
+        fn try_key_ref(
+            &mut self,
+            key: DeviceEnrolmentScopeKey,
+        ) -> Result<&mut Self, ::validation_errors::ValidationError>;
+        ///Checks and sets every column of the primary key from `key`.
+        ///
+        ///# Errors
+        ///
+        ///Returns a validation error if a column or a propagated value is rejected.
+        #[inline]
+        fn try_key(
+            mut self,
+            key: DeviceEnrolmentScopeKey,
+        ) -> Result<Self, ::validation_errors::ValidationError> {
+            self.try_key_ref(key)?;
+            Ok(self)
+        }
+    }
+    impl<T> TrySetDeviceEnrolmentScopeKey for T
+    where
+        T: ::diesel::associations::HasTable<Table = device_enrolment_scopes::table>
+            + ::diesel_builders::TrySetColumn<device_enrolment_scopes::enrolment_id>
+            + ::diesel_builders::TrySetColumn<device_enrolment_scopes::table_name>
+            + ::diesel_builders::TrySetColumn<device_enrolment_scopes::verb>,
+        ::validation_errors::ValidationError: From<
+            <T as ::diesel_builders::ValidateColumn<
+                device_enrolment_scopes::enrolment_id,
+            >>::Error,
+        >,
+        ::validation_errors::ValidationError: From<
+            <T as ::diesel_builders::ValidateColumn<
+                device_enrolment_scopes::table_name,
+            >>::Error,
+        >,
+        ::validation_errors::ValidationError: From<
+            <T as ::diesel_builders::ValidateColumn<
+                device_enrolment_scopes::verb,
+            >>::Error,
+        >,
+    {
+        #[inline]
+        fn try_key_ref(
+            &mut self,
+            key: DeviceEnrolmentScopeKey,
+        ) -> Result<&mut Self, ::validation_errors::ValidationError> {
+            ::diesel_builders::TrySetColumn::<
+                device_enrolment_scopes::enrolment_id,
+            >::try_set_column(self, key.enrolment_id)?;
+            ::diesel_builders::TrySetColumn::<
+                device_enrolment_scopes::table_name,
+            >::try_set_column(self, key.table_name)?;
+            ::diesel_builders::TrySetColumn::<
+                device_enrolment_scopes::verb,
+            >::try_set_column(self, key.verb)?;
+            Ok(self)
+        }
+    }
+    impl ::diesel::expression_methods::EqAll<DeviceEnrolmentScopeKey>
+    for (
+        device_enrolment_scopes::enrolment_id,
+        device_enrolment_scopes::table_name,
+        device_enrolment_scopes::verb,
+    ) {
+        type Output = <(
+            device_enrolment_scopes::enrolment_id,
+            device_enrolment_scopes::table_name,
+            device_enrolment_scopes::verb,
+        ) as ::diesel::expression_methods::EqAll<
+            (Vec<u8>, String, ::connetto_schema::authz_list_verb::ListVerb),
+        >>::Output;
+        #[inline]
+        fn eq_all(self, key: DeviceEnrolmentScopeKey) -> Self::Output {
+            ::diesel::expression_methods::EqAll::eq_all(
+                self,
+                (key.enrolment_id, key.table_name, key.verb),
+            )
+        }
+    }
+    ::diesel::allow_tables_to_appear_in_same_query!(
+        device_enrolment_scopes, ::connetto_schema::device_enrolments
+    );
+}
+#[cfg(feature = "models")]
+pub use device_enrolment_scopes_model::*;
+#[cfg(feature = "models")]
+pub mod device_enrolments_model {
+    #[derive(Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    #[derive(
+        ::diesel::Queryable,
+        ::diesel::Selectable,
+        ::diesel::Identifiable,
+        ::diesel::Associations,
+        ::diesel_builders::prelude::TableModel
+    )]
+    ///Device public keys enrolled by users through active login sessions.
+    #[table_model(error = ::validation_errors::ValidationError)]
+    #[table_model(record_error = ::validation_errors::ValidationError)]
+    #[diesel(belongs_to(connetto_schema::User, foreign_key = user_id))]
+    #[table_model(foreign_key((user_id), (::connetto_schema::users::id)))]
+    #[diesel(table_name = device_enrolments)]
+    pub struct DeviceEnrolment {
+        ///SHA-256 digest of the enrolled public key.
+        id: Vec<u8>,
+        ///User who owns the enrolled device.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        user_id: ::rosetta_uuid::Uuid,
+        ///Login session used for enrolment or the latest renewal.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        session_id: ::rosetta_uuid::Uuid,
+        ///Time the device was enrolled, defaulting to the current transaction time.
+        #[table_model(database_default)]
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_utc::diesel_impls::TimestampUTC)]
+        enrolled_at: ::rosetta_utc::TimestampUTC,
+        ///Time of enrolment or the most recent device renewal.
+        #[table_model(database_default)]
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_utc::diesel_impls::TimestampUTC)]
+        last_seen: ::rosetta_utc::TimestampUTC,
+        ///Time the enrolment was revoked, or `NULL` while unrevoked.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_utc::diesel_impls::TimestampUTC)]
+        revoked_at: Option<::rosetta_utc::TimestampUTC>,
+        ///Enrolled public key bytes, between 1 and 4096 bytes long.
+        public_key: Vec<u8>,
+        ///Attestation level of `chip-proven`, `app-attested` or `unproven`.
+        #[infallible]
+        #[diesel(
+            sql_type = ::connetto_schema::authz_device_attestation::sql_types::DeviceAttestation
+        )]
+        attestation: ::connetto_schema::authz_device_attestation::DeviceAttestation,
+        ///Whether the device scope permits every table and verb.
+        #[table_model(database_default)]
+        #[infallible]
+        unrestricted: bool,
+    }
+    ::diesel_builders::prelude::unique_index!(
+        device_enrolments::id, device_enrolments::unrestricted
+    );
+    impl ::diesel_builders::ValidateColumn<device_enrolments::id>
+    for <device_enrolments::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(id: &Vec<u8>) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if id.len() != 32usize {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::device_enrolments::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[crate::device_enrolments::id::NAME],
+                        "octet_length(id) = 32",
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::ValidateColumn<device_enrolments::public_key>
+    for <device_enrolments::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(public_key: &Vec<u8>) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if public_key.is_empty() {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::device_enrolments::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[crate::device_enrolments::public_key::NAME],
+                        "octet_length(public_key) >= 1",
+                    ),
+                );
+            }
+            if public_key.len() > 4096usize {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::device_enrolments::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[crate::device_enrolments::public_key::NAME],
+                        "octet_length(public_key) <= 4096",
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::ValidateRecord<device_enrolments::table>
+    for <device_enrolments::table as ::diesel_builders::TableExt>::NewValues {
+        #[inline]
+        fn validate_record(&self) -> Result<(), ::validation_errors::ValidationError> {
+            use diesel::Column;
+            if let (Some(last_seen), Some(enrolled_at)) = (
+                <Self as diesel_builders::MayGetColumn<
+                    device_enrolments::last_seen,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    device_enrolments::enrolled_at,
+                >>::may_get_column_ref(self),
+            ) && last_seen < enrolled_at
+            {
+                return Err(
+                    ::validation_errors::ValidationError::greater_than(
+                        <crate::device_enrolments::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::device_enrolments::last_seen::NAME,
+                        crate::device_enrolments::enrolled_at::NAME,
+                    ),
+                );
+            }
+            if let (Some(revoked_at), Some(enrolled_at)) = (
+                <Self as diesel_builders::MayGetColumn<
+                    device_enrolments::revoked_at,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    device_enrolments::enrolled_at,
+                >>::may_get_column_ref(self),
+            ) && revoked_at.as_ref().is_some_and(|revoked_at| revoked_at < enrolled_at)
+            {
+                return Err(
+                    ::validation_errors::ValidationError::greater_than(
+                        <crate::device_enrolments::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::device_enrolments::revoked_at::NAME,
+                        crate::device_enrolments::enrolled_at::NAME,
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    ::diesel::allow_tables_to_appear_in_same_query!(
+        device_enrolments, ::connetto_schema::users
+    );
+}
+#[cfg(feature = "models")]
+pub use device_enrolments_model::*;
+#[cfg(feature = "models")]
 pub mod grantees_model {
     #[derive(Copy, Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
     #[derive(::serde::Serialize, ::serde::Deserialize)]
@@ -4402,6 +5544,363 @@ pub mod invitations_model {
 #[cfg(feature = "models")]
 pub use invitations_model::*;
 #[cfg(feature = "models")]
+pub mod login_provider_tokens_model {
+    #[derive(Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    #[derive(
+        ::diesel::Queryable,
+        ::diesel::Selectable,
+        ::diesel::Identifiable,
+        ::diesel::Associations,
+        ::diesel_builders::prelude::TableModel
+    )]
+    ///Provider tokens stored for individual login sessions.
+    #[table_model(ancestors(connetto_schema::login_sessions))]
+    #[table_model(error = ::validation_errors::ValidationError)]
+    #[diesel(belongs_to(connetto_schema::LoginSession, foreign_key = id))]
+    #[table_model(foreign_key((id), (::connetto_schema::login_sessions::id)))]
+    #[diesel(table_name = login_provider_tokens)]
+    pub struct LoginProviderToken {
+        ///Login session whose provider tokens are stored.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        id: ::rosetta_uuid::Uuid,
+        ///HTTPS address of the token issuer.
+        token_issuer: String,
+        ///Nonempty provider access token of at most 16384 bytes.
+        access_token: String,
+        ///Optional provider refresh token of at most 16384 bytes.
+        refresh_token: Option<String>,
+        ///Provider token expiration time supplied by the account service, if known.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_utc::diesel_impls::TimestampUTC)]
+        expires_at: Option<::rosetta_utc::TimestampUTC>,
+    }
+    impl ::diesel_builders::ValidateColumn<login_provider_tokens::token_issuer>
+    for <login_provider_tokens::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(token_issuer: &String) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if !({
+                let text = token_issuer.as_str();
+                'like: {
+                    let mut rest = text.chars();
+                    if !(rest.next() == Some('h') && rest.next() == Some('t')
+                        && rest.next() == Some('t') && rest.next() == Some('p')
+                        && rest.next() == Some('s') && rest.next() == Some(':')
+                        && rest.next() == Some('/') && rest.next() == Some('/'))
+                    {
+                        break 'like false;
+                    }
+                    true
+                }
+            }) {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::login_provider_tokens::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[crate::login_provider_tokens::token_issuer::NAME],
+                        "token_issuer LIKE 'https://%'",
+                    ),
+                );
+            }
+            if token_issuer.chars().count() > 2048usize {
+                return Err(
+                    ::validation_errors::ValidationError::exceeds_max_length(
+                        <crate::login_provider_tokens::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::login_provider_tokens::token_issuer::NAME,
+                        2048usize,
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::ValidateColumn<login_provider_tokens::access_token>
+    for <login_provider_tokens::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(access_token: &String) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if access_token.is_empty() {
+                return Err(
+                    ::validation_errors::ValidationError::empty(
+                        <crate::login_provider_tokens::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::login_provider_tokens::access_token::NAME,
+                    ),
+                );
+            }
+            if access_token.as_str().len() > 16384usize {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::login_provider_tokens::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[crate::login_provider_tokens::access_token::NAME],
+                        "octet_length(access_token) <= 16384",
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::ValidateColumn<login_provider_tokens::refresh_token>
+    for <login_provider_tokens::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(refresh_token: &String) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if refresh_token.is_empty() {
+                return Err(
+                    ::validation_errors::ValidationError::empty(
+                        <crate::login_provider_tokens::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::login_provider_tokens::refresh_token::NAME,
+                    ),
+                );
+            }
+            if refresh_token.as_str().len() > 16384usize {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::login_provider_tokens::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[crate::login_provider_tokens::refresh_token::NAME],
+                        "octet_length(refresh_token) <= 16384",
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::GetColumn<connetto_schema::login_sessions::id>
+    for LoginProviderToken {
+        fn get_column_ref(
+            &self,
+        ) -> &<login_provider_tokens::id as ::diesel_builders::ColumnTyped>::ColumnType {
+            &self.id
+        }
+    }
+    ::diesel::allow_tables_to_appear_in_same_query!(
+        login_provider_tokens, ::connetto_schema::login_sessions
+    );
+}
+#[cfg(feature = "models")]
+pub use login_provider_tokens_model::*;
+#[cfg(feature = "models")]
+pub mod login_sessions_model {
+    #[derive(Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    #[derive(
+        ::diesel::Queryable,
+        ::diesel::Selectable,
+        ::diesel::Identifiable,
+        ::diesel::Associations,
+        ::diesel_builders::prelude::TableModel
+    )]
+    ///User login sessions with refresh credentials and expiration deadlines.
+    #[table_model(error = ::validation_errors::ValidationError)]
+    #[table_model(record_error = ::validation_errors::ValidationError)]
+    #[diesel(belongs_to(connetto_schema::User, foreign_key = user_id))]
+    #[table_model(foreign_key((user_id), (::connetto_schema::users::id)))]
+    #[diesel(table_name = login_sessions)]
+    pub struct LoginSession {
+        ///Session identifier supplied by the account service.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        id: ::rosetta_uuid::Uuid,
+        ///User who owns the login session.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        user_id: ::rosetta_uuid::Uuid,
+        ///Current 32-byte refresh credential hash checked during rotation.
+        current_refresh_hash: Vec<u8>,
+        ///Idle expiration time extended by successful refreshes within the absolute deadline.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_utc::diesel_impls::TimestampUTC)]
+        idle_deadline: ::rosetta_utc::TimestampUTC,
+        ///Final expiration time that session refreshes cannot extend.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_utc::diesel_impls::TimestampUTC)]
+        absolute_deadline: ::rosetta_utc::TimestampUTC,
+        ///Time the session was revoked, or `NULL` while unrevoked.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_utc::diesel_impls::TimestampUTC)]
+        revoked_at: Option<::rosetta_utc::TimestampUTC>,
+        ///Session creation time, defaulting to the current transaction time.
+        #[table_model(database_default)]
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_utc::diesel_impls::TimestampUTC)]
+        created_at: ::rosetta_utc::TimestampUTC,
+        ///Time of the last successful refresh, or `NULL` before the first refresh.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_utc::diesel_impls::TimestampUTC)]
+        refreshed_at: Option<::rosetta_utc::TimestampUTC>,
+        ///Login provider name using lowercase letters, digits and underscores.
+        provider: String,
+        ///HTTPS issuer address recorded when the session is created.
+        issuer: String,
+    }
+    impl ::diesel_builders::ValidateColumn<login_sessions::current_refresh_hash>
+    for <login_sessions::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(current_refresh_hash: &Vec<u8>) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if current_refresh_hash.len() != 32usize {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::login_sessions::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[crate::login_sessions::current_refresh_hash::NAME],
+                        "octet_length(current_refresh_hash) = 32",
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::ValidateColumn<login_sessions::provider>
+    for <login_sessions::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(provider: &String) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if !({
+                static PATTERN: ::std::sync::LazyLock<::regex::Regex> = ::std::sync::LazyLock::new(||
+                {
+                    ::regex::Regex::new("(?:\\A[a-z][0-9_a-z]{0,62}\\z)")
+                        .expect("synql compiled the pattern when generating this crate")
+                });
+                PATTERN.is_match(provider.as_str())
+            }) {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::login_sessions::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[crate::login_sessions::provider::NAME],
+                        "provider ~ '^[a-z][a-z0-9_]{0,62}$'",
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::ValidateColumn<login_sessions::issuer>
+    for <login_sessions::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(issuer: &String) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if !({
+                let text = issuer.as_str();
+                'like: {
+                    let mut rest = text.chars();
+                    if !(rest.next() == Some('h') && rest.next() == Some('t')
+                        && rest.next() == Some('t') && rest.next() == Some('p')
+                        && rest.next() == Some('s') && rest.next() == Some(':')
+                        && rest.next() == Some('/') && rest.next() == Some('/'))
+                    {
+                        break 'like false;
+                    }
+                    true
+                }
+            }) {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::login_sessions::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[crate::login_sessions::issuer::NAME],
+                        "issuer LIKE 'https://%'",
+                    ),
+                );
+            }
+            if issuer.chars().count() > 2048usize {
+                return Err(
+                    ::validation_errors::ValidationError::exceeds_max_length(
+                        <crate::login_sessions::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::login_sessions::issuer::NAME,
+                        2048usize,
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::ValidateRecord<login_sessions::table>
+    for <login_sessions::table as ::diesel_builders::TableExt>::NewValues {
+        #[inline]
+        fn validate_record(&self) -> Result<(), ::validation_errors::ValidationError> {
+            use diesel::Column;
+            if let (Some(created_at), Some(idle_deadline), Some(absolute_deadline)) = (
+                <Self as diesel_builders::MayGetColumn<
+                    login_sessions::created_at,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    login_sessions::idle_deadline,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    login_sessions::absolute_deadline,
+                >>::may_get_column_ref(self),
+            ) {
+                if created_at > idle_deadline {
+                    return Err(
+                        ::validation_errors::ValidationError::smaller_than(
+                            <crate::login_sessions::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                            crate::login_sessions::created_at::NAME,
+                            crate::login_sessions::idle_deadline::NAME,
+                        ),
+                    );
+                }
+                if idle_deadline > absolute_deadline {
+                    return Err(
+                        ::validation_errors::ValidationError::smaller_than(
+                            <crate::login_sessions::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                            crate::login_sessions::idle_deadline::NAME,
+                            crate::login_sessions::absolute_deadline::NAME,
+                        ),
+                    );
+                }
+            }
+            if let (Some(refreshed_at), Some(created_at)) = (
+                <Self as diesel_builders::MayGetColumn<
+                    login_sessions::refreshed_at,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    login_sessions::created_at,
+                >>::may_get_column_ref(self),
+            )
+                && refreshed_at
+                    .as_ref()
+                    .is_some_and(|refreshed_at| refreshed_at < created_at)
+            {
+                return Err(
+                    ::validation_errors::ValidationError::greater_than(
+                        <crate::login_sessions::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::login_sessions::refreshed_at::NAME,
+                        crate::login_sessions::created_at::NAME,
+                    ),
+                );
+            }
+            if let (Some(revoked_at), Some(created_at)) = (
+                <Self as diesel_builders::MayGetColumn<
+                    login_sessions::revoked_at,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    login_sessions::created_at,
+                >>::may_get_column_ref(self),
+            ) && revoked_at.as_ref().is_some_and(|revoked_at| revoked_at < created_at)
+            {
+                return Err(
+                    ::validation_errors::ValidationError::greater_than(
+                        <crate::login_sessions::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::login_sessions::revoked_at::NAME,
+                        crate::login_sessions::created_at::NAME,
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    ::diesel::allow_tables_to_appear_in_same_query!(
+        login_sessions, ::connetto_schema::users
+    );
+}
+#[cfg(feature = "models")]
+pub use login_sessions_model::*;
+#[cfg(feature = "models")]
 pub mod memberships_model {
     #[derive(Copy, Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
     #[derive(::serde::Serialize, ::serde::Deserialize)]
@@ -4820,8 +6319,9 @@ pub mod organizations_model {
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         id: ::rosetta_uuid::Uuid,
-        ///Generated `organization` discriminator for the grantee reference.
-        #[table_model(generated)]
+        ///Constant `organization` discriminator for the grantee reference.
+        #[same_as(connetto_schema::grantees::kind)]
+        #[table_model(database_default)]
         #[diesel(
             sql_type = ::connetto_schema::authz_grantee_kind::sql_types::GranteeKind
         )]
@@ -4834,6 +6334,27 @@ pub mod organizations_model {
         #[infallible]
         #[diesel(sql_type = ::rosetta_utc::diesel_impls::TimestampUTC)]
         founded_at: Option<::rosetta_utc::TimestampUTC>,
+    }
+    impl ::diesel_builders::ValidateColumn<organizations::kind>
+    for <organizations::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(
+            kind: &::connetto_schema::authz_grantee_kind::GranteeKind,
+        ) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if *kind != ::connetto_schema::authz_grantee_kind::GranteeKind::Organization
+            {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::organizations::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[crate::organizations::kind::NAME],
+                        "kind = 'organization'::authz.grantee_kind",
+                    ),
+                );
+            }
+            Ok(())
+        }
     }
     impl ::diesel_builders::GetColumn<connetto_schema::grantees::namespace_id>
     for Organization {
@@ -5188,6 +6709,29 @@ pub mod platform_operators_model {
 }
 #[cfg(feature = "models")]
 pub use platform_operators_model::*;
+#[cfg(feature = "models")]
+pub mod platform_user_blocks_model {
+    #[derive(Copy, Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    #[derive(
+        ::diesel::Queryable,
+        ::diesel::Selectable,
+        ::diesel::Identifiable,
+        ::diesel_builders::prelude::TableModel
+    )]
+    ///Platform-wide user blocks imposed by operators or the abuse service.
+    #[diesel(table_name = platform_user_blocks)]
+    pub struct PlatformUserBlock {
+        ///Identifier of the blocked user.
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        id: ::rosetta_uuid::Uuid,
+        ///Time the block ends, or `NULL` for an indefinite block.
+        #[diesel(sql_type = ::rosetta_utc::diesel_impls::TimestampUTC)]
+        expires_at: Option<::rosetta_utc::TimestampUTC>,
+    }
+}
+#[cfg(feature = "models")]
+pub use platform_user_blocks_model::*;
 #[cfg(feature = "models")]
 pub mod resources_model {
     #[derive(Copy, Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
@@ -5747,6 +7291,188 @@ pub mod resources_model {
 }
 #[cfg(feature = "models")]
 pub use resources_model::*;
+#[cfg(feature = "models")]
+pub mod revoked_device_certificates_model {
+    #[derive(Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    #[derive(
+        ::diesel::Queryable,
+        ::diesel::Selectable,
+        ::diesel::Identifiable,
+        ::diesel_builders::prelude::TableModel
+    )]
+    ///Revoked device certificates retained through expiration and acceptance skew.
+    #[table_model(error = ::validation_errors::ValidationError)]
+    #[diesel(primary_key(issuer, serial))]
+    #[diesel(table_name = revoked_device_certificates)]
+    pub struct RevokedDeviceCertificate {
+        ///32-byte identifier of the revoked certificate's issuer.
+        issuer: Vec<u8>,
+        ///Revoked certificate serial encoded in 16 bytes.
+        serial: Vec<u8>,
+        ///Time certificate revocation was recorded.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_utc::diesel_impls::TimestampUTC)]
+        revoked_at: ::rosetta_utc::TimestampUTC,
+        ///Certificate expiration time used with acceptance skew to determine retention.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_utc::diesel_impls::TimestampUTC)]
+        expires_at: ::rosetta_utc::TimestampUTC,
+    }
+    impl ::diesel_builders::ValidateColumn<revoked_device_certificates::issuer>
+    for <revoked_device_certificates::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(issuer: &Vec<u8>) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if issuer.len() != 32usize {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::revoked_device_certificates::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[crate::revoked_device_certificates::issuer::NAME],
+                        "octet_length(issuer) = 32",
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::ValidateColumn<revoked_device_certificates::serial>
+    for <revoked_device_certificates::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(serial: &Vec<u8>) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if serial.len() != 16usize {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::revoked_device_certificates::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[crate::revoked_device_certificates::serial::NAME],
+                        "octet_length(serial) = 16",
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl RevokedDeviceCertificate {
+        /// Returns the primary key of this row.
+        #[inline]
+        #[must_use]
+        pub fn key(&self) -> RevokedDeviceCertificateKey {
+            RevokedDeviceCertificateKey {
+                issuer: self.issuer.clone(),
+                serial: self.serial.clone(),
+            }
+        }
+    }
+    ///The primary key of a row of `revoked_device_certificates`.
+    #[derive(Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    pub struct RevokedDeviceCertificateKey {
+        ///The `issuer` column of the key.
+        pub issuer: Vec<u8>,
+        ///The `serial` column of the key.
+        pub serial: Vec<u8>,
+    }
+    ///Sets the primary key of a `revoked_device_certificates` row from one key on its builder.
+    pub trait SetRevokedDeviceCertificateKey: Sized {
+        ///Sets every column of the primary key from `key`.
+        fn key_ref(&mut self, key: RevokedDeviceCertificateKey) -> &mut Self;
+        ///Sets every column of the primary key from `key`.
+        #[inline]
+        #[must_use]
+        fn key(mut self, key: RevokedDeviceCertificateKey) -> Self {
+            self.key_ref(key);
+            self
+        }
+    }
+    impl<T> SetRevokedDeviceCertificateKey for T
+    where
+        T: ::diesel::associations::HasTable<Table = revoked_device_certificates::table>
+            + ::diesel_builders::SetColumn<revoked_device_certificates::issuer>
+            + ::diesel_builders::SetColumn<revoked_device_certificates::serial>,
+    {
+        #[inline]
+        fn key_ref(&mut self, key: RevokedDeviceCertificateKey) -> &mut Self {
+            ::diesel_builders::SetColumn::<
+                revoked_device_certificates::issuer,
+            >::set_column(self, key.issuer);
+            ::diesel_builders::SetColumn::<
+                revoked_device_certificates::serial,
+            >::set_column(self, key.serial);
+            self
+        }
+    }
+    ///Checks and sets the primary key of a `revoked_device_certificates` row from one key on its builder.
+    pub trait TrySetRevokedDeviceCertificateKey: Sized {
+        ///Checks and sets every column of the primary key from `key`.
+        ///
+        ///# Errors
+        ///
+        ///Returns a validation error if a column or a propagated value is rejected.
+        fn try_key_ref(
+            &mut self,
+            key: RevokedDeviceCertificateKey,
+        ) -> Result<&mut Self, ::validation_errors::ValidationError>;
+        ///Checks and sets every column of the primary key from `key`.
+        ///
+        ///# Errors
+        ///
+        ///Returns a validation error if a column or a propagated value is rejected.
+        #[inline]
+        fn try_key(
+            mut self,
+            key: RevokedDeviceCertificateKey,
+        ) -> Result<Self, ::validation_errors::ValidationError> {
+            self.try_key_ref(key)?;
+            Ok(self)
+        }
+    }
+    impl<T> TrySetRevokedDeviceCertificateKey for T
+    where
+        T: ::diesel::associations::HasTable<Table = revoked_device_certificates::table>
+            + ::diesel_builders::TrySetColumn<revoked_device_certificates::issuer>
+            + ::diesel_builders::TrySetColumn<revoked_device_certificates::serial>,
+        ::validation_errors::ValidationError: From<
+            <T as ::diesel_builders::ValidateColumn<
+                revoked_device_certificates::issuer,
+            >>::Error,
+        >,
+        ::validation_errors::ValidationError: From<
+            <T as ::diesel_builders::ValidateColumn<
+                revoked_device_certificates::serial,
+            >>::Error,
+        >,
+    {
+        #[inline]
+        fn try_key_ref(
+            &mut self,
+            key: RevokedDeviceCertificateKey,
+        ) -> Result<&mut Self, ::validation_errors::ValidationError> {
+            ::diesel_builders::TrySetColumn::<
+                revoked_device_certificates::issuer,
+            >::try_set_column(self, key.issuer)?;
+            ::diesel_builders::TrySetColumn::<
+                revoked_device_certificates::serial,
+            >::try_set_column(self, key.serial)?;
+            Ok(self)
+        }
+    }
+    impl ::diesel::expression_methods::EqAll<RevokedDeviceCertificateKey>
+    for (revoked_device_certificates::issuer, revoked_device_certificates::serial) {
+        type Output = <(
+            revoked_device_certificates::issuer,
+            revoked_device_certificates::serial,
+        ) as ::diesel::expression_methods::EqAll<(Vec<u8>, Vec<u8>)>>::Output;
+        #[inline]
+        fn eq_all(self, key: RevokedDeviceCertificateKey) -> Self::Output {
+            ::diesel::expression_methods::EqAll::eq_all(self, (key.issuer, key.serial))
+        }
+    }
+}
+#[cfg(feature = "models")]
+pub use revoked_device_certificates_model::*;
 #[cfg(feature = "models")]
 pub mod share_links_model {
     #[derive(Copy, Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
@@ -6355,8 +8081,9 @@ pub mod teams_model {
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         id: ::rosetta_uuid::Uuid,
-        ///Generated `team` discriminator for the grantee reference.
-        #[table_model(generated)]
+        ///Constant `team` discriminator for the grantee reference.
+        #[same_as(connetto_schema::grantees::kind)]
+        #[table_model(database_default)]
         #[diesel(
             sql_type = ::connetto_schema::authz_grantee_kind::sql_types::GranteeKind
         )]
@@ -6382,6 +8109,26 @@ pub mod teams_model {
         teams::organization_namespace_id, teams::organization_id, teams::namespace_id,
         teams::id
     );
+    impl ::diesel_builders::ValidateColumn<teams::kind>
+    for <teams::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(
+            kind: &::connetto_schema::authz_grantee_kind::GranteeKind,
+        ) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if *kind != ::connetto_schema::authz_grantee_kind::GranteeKind::Team {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::teams::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[crate::teams::kind::NAME],
+                        "kind = 'team'::authz.grantee_kind",
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
     impl ::diesel_builders::ValidateRecord<teams::table>
     for <teams::table as ::diesel_builders::TableExt>::NewValues {
         #[inline]

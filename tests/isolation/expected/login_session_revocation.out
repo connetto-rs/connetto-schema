@@ -1,0 +1,71 @@
+Parsed test spec with 3 sessions
+
+starting permutation: revoke_begin refresh_begin revoke refresh revoke_commit refresh_commit observe
+create_login_session
+--------------------
+                    
+(1 row)
+
+step revoke_begin: BEGIN; SET ROLE account_service;
+step refresh_begin: BEGIN; SET ROLE account_service;
+step revoke: SELECT authz.revoke_login_session('30000000-0000-7000-8000-000000000001');
+revoke_login_session
+--------------------
+t                   
+(1 row)
+
+step refresh: SELECT authz.refresh_login_session('30000000-0000-7000-8000-000000000001',sha256('refresh'::bytea),sha256('next'::bytea),now()+interval '2 hours'); <waiting ...>
+step revoke_commit: COMMIT;
+step refresh: <... completed>
+refresh_login_session
+---------------------
+f                    
+(1 row)
+
+step refresh_commit: COMMIT;
+step observe: SELECT revoked_at IS NOT NULL AS revoked FROM login_sessions; SELECT count(*) AS tokens FROM login_provider_tokens;
+revoked
+-------
+t      
+(1 row)
+
+tokens
+------
+     0
+(1 row)
+
+
+starting permutation: revoke_begin refresh_begin refresh revoke refresh_commit revoke_commit observe
+create_login_session
+--------------------
+                    
+(1 row)
+
+step revoke_begin: BEGIN; SET ROLE account_service;
+step refresh_begin: BEGIN; SET ROLE account_service;
+step refresh: SELECT authz.refresh_login_session('30000000-0000-7000-8000-000000000001',sha256('refresh'::bytea),sha256('next'::bytea),now()+interval '2 hours');
+refresh_login_session
+---------------------
+t                    
+(1 row)
+
+step revoke: SELECT authz.revoke_login_session('30000000-0000-7000-8000-000000000001'); <waiting ...>
+step refresh_commit: COMMIT;
+step revoke: <... completed>
+revoke_login_session
+--------------------
+t                   
+(1 row)
+
+step revoke_commit: COMMIT;
+step observe: SELECT revoked_at IS NOT NULL AS revoked FROM login_sessions; SELECT count(*) AS tokens FROM login_provider_tokens;
+revoked
+-------
+t      
+(1 row)
+
+tokens
+------
+     0
+(1 row)
+

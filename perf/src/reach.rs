@@ -2,9 +2,14 @@
 //! rewritten to read them, which admit the same rows at the cost of one
 //! hashed probe.
 
-use std::{fmt::Write as _, io::Read as _};
+use std::{fmt::Write as _, io::Read as _, ops::ControlFlow};
 
 use postgres::Client;
+use sqlparser::{
+    ast::{TableFactor, Visit, Visitor},
+    dialect::PostgreSqlDialect,
+    parser::Parser,
+};
 
 use crate::{
     database::{literal, quote},
@@ -443,21 +448,19 @@ fn table(
     if !policies.is_empty() && key.is_empty() {
         return Err(Error::NoKey { relation });
     }
-    let reader = {
-        let own = mentions(&name);
-        policies
+    for policy in &policies {
+        if policy
+            .commands
             .iter()
-            .find(|policy| {
-                policy
-                    .commands
-                    .iter()
-                    .any(|command| matches!(command, Command::Update | Command::Delete))
-                    && policy.using.as_deref().is_some_and(&own)
-            })
-            .map(|policy| policy.name.clone())
-    };
-    if let Some(policy) = reader {
-        return Err(Error::SelfReference { policy, relation });
+            .any(|command| matches!(command, Command::Update | Command::Delete))
+            && let Some(using) = &policy.using
+            && mentions(&name, using)?
+        {
+            return Err(Error::SelfReference {
+                policy: policy.name.clone(),
+                relation,
+            });
+        }
     }
     Ok(Table {
         schema,
@@ -467,22 +470,33 @@ fn table(
     })
 }
 
-/// Whether `text` names `word` outside a longer identifier.
-fn mentions(word: &str) -> impl Fn(&str) -> bool + '_ {
-    move |text| {
-        text.match_indices(word).any(|(start, _)| {
-            let identifier = |character: char| character.is_alphanumeric() || character == '_';
-            let before = text[..start]
-                .chars()
-                .next_back()
-                .is_none_or(|character| !identifier(character));
-            let after = text[start + word.len()..]
-                .chars()
-                .next()
-                .is_none_or(|character| !identifier(character) && character != '(');
-            before && after
-        })
+/// Whether an expression reads a table with the given unqualified name.
+fn mentions(word: &str, text: &str) -> Result<bool, Error> {
+    struct OwnTable<'a>(&'a str);
+    impl Visitor for OwnTable<'_> {
+        type Break = ();
+
+        /// Stops at a read of the policy's table.
+        fn pre_visit_table_factor(&mut self, table: &TableFactor) -> ControlFlow<()> {
+            if let TableFactor::Table {
+                name, args: None, ..
+            } = table
+                && let Some(name) = name.0.last().and_then(|part| part.as_ident())
+                && if name.quote_style.is_some() {
+                    name.value == self.0
+                } else {
+                    name.value.eq_ignore_ascii_case(self.0)
+                }
+            {
+                return ControlFlow::Break(());
+            }
+            ControlFlow::Continue(())
+        }
     }
+    let expression = Parser::new(&PostgreSqlDialect {})
+        .try_with_sql(text)?
+        .parse_expr()?;
+    Ok(expression.visit(&mut OwnTable(word)).is_break())
 }
 
 fn primary_key(client: &mut Client, schema: &str, name: &str) -> Result<Vec<String>, Error> {
@@ -667,12 +681,25 @@ mod tests {
         assert_eq!(table.combined(Command::Select, "delegated"), None);
     }
 
+    /// A table name passed as a literal does not read the policy's table.
+    #[test]
+    fn policy_table_name_in_a_string_is_not_a_self_reference() {
+        let deletion = policy(
+            "app_installations_bot_delete",
+            true,
+            &[Command::Delete],
+            Some("authz.list_allows('app_installations', 'delete')"),
+        );
+        assert!(!mentions("app_installations", deletion.using.as_deref().unwrap()).unwrap());
+    }
+
     #[test]
     fn own_table_names_are_found_only_as_whole_relation_names() {
-        let own = mentions("grants");
-        assert!(own("EXISTS (SELECT 1 FROM grants g)"));
-        assert!(own("id IN (SELECT id FROM public.grants)"));
-        assert!(!own("x IN (SELECT * FROM authz.sharable_grants())"));
-        assert!(!own("authz.grants(id)"));
+        assert!(mentions("grants", "EXISTS (SELECT 1 FROM grants g)").unwrap());
+        assert!(mentions("grants", "id IN (SELECT id FROM public.grants)").unwrap());
+        assert!(mentions("grants", "EXISTS (SELECT 1 FROM \"grants\")").unwrap());
+        assert!(!mentions("grants", "x IN (SELECT * FROM authz.sharable_grants())").unwrap());
+        assert!(!mentions("grants", "authz.grants(id)").unwrap());
+        assert!(!mentions("grants", "EXISTS (SELECT 1 FROM authz.grants())").unwrap());
     }
 }

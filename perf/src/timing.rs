@@ -138,7 +138,7 @@ fn setup(persona: &Persona, timeout: Duration) -> String {
             literal(value)
         );
     }
-    setup.push_str("SET LOCAL ROLE app;");
+    setup.push_str(persona.set_role_statement());
     setup
 }
 

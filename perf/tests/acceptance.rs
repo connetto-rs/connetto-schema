@@ -1,7 +1,12 @@
 //! The acceptance cases of the check, each on its own databases of the
 //! server `PERF_DATABASE_URL` names, which `perf/run.sh test` starts.
 
-use std::{fs, path::PathBuf, time::Duration};
+use std::{
+    fs,
+    path::PathBuf,
+    sync::{Mutex, MutexGuard, PoisonError},
+    time::Duration,
+};
 
 use connetto_schema_perf::{
     assess::Assertion,
@@ -11,6 +16,13 @@ use connetto_schema_perf::{
     run::{Phase, Settings, run},
     smith::Smith,
 };
+
+/// Serializes loaders for the test's lifetime.
+fn loading() -> MutexGuard<'static, ()> {
+    // Concurrent loads in one cluster change heap placement and the `correlation` statistic.
+    static LOADS: Mutex<()> = Mutex::new(());
+    LOADS.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// Runs the known queries `queries` after `prepare` on smoke-sized data.
 fn check(prefix: &str, prepare: &str, queries: &[(&str, &str)]) -> Report {
@@ -66,6 +78,8 @@ fn broken(finding: Option<&Finding>, assertion: Assertion, mentioning: &str) -> 
 
 const POINT_READ: &str = "-- persona: broad_admin\n-- class: point read\nSELECT namespace_id, id, kind FROM resources WHERE namespace_id = {ownable_namespace} AND id = {ownable}\n";
 
+const SHARE: &str = "-- persona: broad_admin\n-- class: single-row write\nUPDATE resources SET writers_can_share = TRUE WHERE namespace_id = {ownable_namespace} AND id = {ownable}\n";
+
 #[test]
 fn measurement_databases_are_removed_after_errors() {
     let server = Server {
@@ -120,6 +134,7 @@ fn measurement_cleanup_reports_a_backend_exit_timeout() {
 
 #[test]
 fn loaded_tables_disable_background_maintenance() {
+    let _loading = loading();
     let report = check("perf_maintenance", "", &[]);
     assert_eq!(report.broken, [] as [String; 0]);
     let server = Server {
@@ -144,6 +159,7 @@ fn loaded_tables_disable_background_maintenance() {
 
 #[test]
 fn reports_when_analyze_samples_instead_of_reading_every_row() {
+    let _loading = loading();
     let prepare = |rows| {
         format!(
             "CREATE TABLE statistics_probe (value INTEGER);
@@ -165,6 +181,7 @@ fn reports_when_analyze_samples_instead_of_reading_every_row() {
 
 #[test]
 fn loaded_data_and_statistics_repeat_for_the_same_seed() {
+    let _loading = loading();
     let server = Server {
         url: std::env::var("PERF_DATABASE_URL").expect("PERF_DATABASE_URL names the server"),
         prefix: "perf_repeated_load".to_owned(),
@@ -212,6 +229,7 @@ fn loaded_data_and_statistics_repeat_for_the_same_seed() {
 
 #[test]
 fn finding_identities_do_not_depend_on_preceding_queries() {
+    let _loading = loading();
     let change = include_str!("../queries/broad_admin_change_grant.sql");
     let isolated = check("perf_isolated", "", &[("broad_admin_change_grant", change)]);
     let preceded = check(
@@ -248,6 +266,7 @@ fn finding_identities_do_not_depend_on_preceding_queries() {
 
 #[test]
 fn resources_select_before_pr_37_fails_naming_its_policy_and_helper() {
+    let _loading = loading();
     let report = check(
         "perf_pr37",
         "ALTER POLICY resources_select ON resources USING ((namespace_id, id) IN (SELECT * FROM authz.resources_with('reader')))",
@@ -278,9 +297,16 @@ fn resources_select_before_pr_37_fails_naming_its_policy_and_helper() {
 
 #[test]
 fn a_session_helper_unwrapped_in_a_row_filter_fails_and_passes_wrapped() {
-    const SHARE: &str = "-- persona: broad_admin\n-- class: single-row write\nUPDATE resources SET writers_can_share = TRUE WHERE namespace_id = {ownable_namespace} AND id = {ownable}\n";
-    let unwrap = "DO $unwrap$ BEGIN EXECUTE replace(pg_get_functiondef('authz.resources_with(authz.role)'::regprocedure),
-        '(SELECT authz.acting_installation_id()) IS NULL', 'authz.acting_installation_id() IS NULL'); END $unwrap$";
+    let _loading = loading();
+    let unwrap = "DO $unwrap$
+      DECLARE
+        definition TEXT := pg_get_functiondef('authz_private.resources_with(text, authz.role)'::regprocedure);
+        unwrapped TEXT := replace(definition,
+          '(SELECT authz.acting_installation_id()) IS NULL', 'authz.acting_installation_id() IS NULL');
+      BEGIN
+        ASSERT unwrapped <> definition, 'the fixture must unwrap a session helper';
+        EXECUTE unwrapped;
+      END $unwrap$";
     let mutated = check("perf_unwrapped", unwrap, &[("share", SHARE)]);
     assert!(
         broken(
@@ -304,8 +330,81 @@ fn a_session_helper_unwrapped_in_a_row_filter_fails_and_passes_wrapped() {
 }
 
 #[test]
+fn a_private_helper_called_in_a_row_filter_fails_and_passes_wrapped() {
+    let _loading = loading();
+    let per_row = "DO $per_row$
+      DECLARE
+        definition TEXT := pg_get_functiondef('authz_private.resources_with(text, authz.role)'::regprocedure);
+        called TEXT := replace(definition,
+          '(SELECT authz.acting_installation_id()) IS NULL',
+          '(SELECT authz.acting_installation_id()) IS NULL AND authz_private.list_allows(caller_kind, ''resources'', ''read''::authz.list_verb)');
+      BEGIN
+        ASSERT called <> definition, 'the fixture must call a private helper per row';
+        EXECUTE called;
+      END $per_row$";
+    let mutated = check("perf_private_per_row", per_row, &[("share", SHARE)]);
+    assert!(
+        broken(
+            finding(&mutated, "known query share (reachable)"),
+            Assertion::CallsFlat,
+            "authz_private.list_allows("
+        ),
+        "{:#?}",
+        mutated.findings
+    );
+    let head = check("perf_private_once", "", &[("share", SHARE)]);
+    assert!(
+        !broken(
+            finding(&head, "known query share (reachable)"),
+            Assertion::CallsFlat,
+            "authz_private.list_allows("
+        ),
+        "{:#?}",
+        head.findings
+    );
+}
+
+#[test]
+fn a_private_helper_built_twice_fails_and_passes_built_once() {
+    let _loading = loading();
+    let twice = "DO $twice$
+      DECLARE
+        definition TEXT := pg_get_functiondef(
+          'authz_private.organization_resources_with(text, authz.resource_kind, authz.role)'::regprocedure);
+        doubled TEXT := replace(definition,
+          'IN (SELECT * FROM authz_private.granted_resources(caller_kind, min_role, true))',
+          'IN (SELECT * FROM authz_private.granted_resources(caller_kind, min_role, true)
+            UNION ALL SELECT * FROM authz_private.granted_resources(caller_kind, min_role, true))');
+      BEGIN
+        ASSERT doubled <> definition, 'the fixture must build a private helper twice';
+        EXECUTE doubled;
+      END $twice$";
+    let mutated = check("perf_private_twice", twice, &[("point", POINT_READ)]);
+    assert!(
+        broken(
+            finding(&mutated, "known query point (reachable)"),
+            Assertion::NoRepeatedReachBuild,
+            "authz_private.granted_resources("
+        ),
+        "{:#?}",
+        mutated.findings
+    );
+    let head = check("perf_private_built_once", "", &[("point", POINT_READ)]);
+    assert!(
+        !broken(
+            finding(&head, "known query point (reachable)"),
+            Assertion::NoRepeatedReachBuild,
+            "authz_private.granted_resources("
+        ),
+        "{:#?}",
+        head.findings
+    );
+}
+
+#[test]
 fn resource_moves_fails_for_building_its_admin_set_twice_and_passes_built_once() {
     const MOVES: &str = "-- persona: broad_admin\n-- class: reach read\nSELECT namespace_id, id, parent_namespace_id, parent_id FROM resource_moves\n";
+    let _loading = loading();
     let twice = check("perf_moves_twice", "", &[("moves", MOVES)]);
     assert!(
         broken(
@@ -343,6 +442,7 @@ fn resource_moves_fails_for_building_its_admin_set_twice_and_passes_built_once()
 fn residual_reads_walking_an_array_fail_and_hashed_ones_pass() {
     const LIST: &str =
         "-- persona: member\n-- class: reach read\nSELECT namespace_id, id, kind FROM resources\n";
+    let _loading = loading();
     let walked = "ALTER POLICY resources_select ON resources
       USING ((kind = 'ownable'::authz.resource_kind
           AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.organization_resources_with('ownable', 'reader')))
@@ -378,6 +478,7 @@ fn residual_reads_walking_an_array_fail_and_hashed_ones_pass() {
 
 #[test]
 fn sharing_reads_bulk_writes_and_moves_hash_the_sets_they_test() {
+    let _loading = loading();
     let head = check(
         "perf_sets_hashed",
         "",

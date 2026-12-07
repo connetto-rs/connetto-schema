@@ -123,6 +123,7 @@ pub const SERVER_DERIVED_TABLES: &[&str] = &[
     "app_list_entries",
     "app_list_versions",
     "audit_events",
+    "connetto_file_manifests",
     "device_certificate_numbers",
     "device_certificates",
     "device_enrolment_scopes",

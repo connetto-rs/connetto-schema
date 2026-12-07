@@ -1,8 +1,8 @@
 -- The layer's roles reach no core object.
-REVOKE ALL ON ALL TABLES IN SCHEMA public FROM connetto_layer_owner, connetto_sync_service, connetto_log_service;
-REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM connetto_layer_owner, connetto_sync_service, connetto_log_service;
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM connetto_layer_owner, connetto_sync_service, connetto_log_service, connetto_file_service;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM connetto_layer_owner, connetto_sync_service, connetto_log_service, connetto_file_service;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA authz, authz_private, authz_write
-  FROM connetto_layer_owner, connetto_sync_service, connetto_log_service;
+  FROM connetto_layer_owner, connetto_sync_service, connetto_log_service, connetto_file_service;
 GRANT CREATE ON SCHEMA public TO connetto_layer_owner;
 ALTER DEFAULT PRIVILEGES FOR ROLE connetto_layer_owner REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
 
@@ -32,7 +32,7 @@ ALTER TABLE connetto_policy_changes FORCE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE connetto_epoch, connetto_policy_changes
   FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, authz_mover, identity_writer, app_registrar,
-  account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service;
+  account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service, connetto_file_service;
 GRANT SELECT, INSERT (system_identifier), UPDATE (system_identifier) ON connetto_epoch TO connetto_sync_service;
 GRANT SELECT ON connetto_policy_changes TO connetto_sync_service;
 CREATE POLICY connetto_epoch_sync_service ON connetto_epoch TO connetto_sync_service USING (true) WITH CHECK (true);
@@ -49,4 +49,4 @@ $$;
 ALTER FUNCTION public.connetto_mark_policy_changes() OWNER TO connetto_layer_owner;
 REVOKE ALL ON FUNCTION public.connetto_mark_policy_changes()
   FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, authz_mover, identity_writer, app_registrar,
-  account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service;
+  account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service, connetto_file_service;

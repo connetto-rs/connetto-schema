@@ -16,6 +16,7 @@ dropped CREATE ROLE: SQLite has no role or privilege model, so there is nothing 
 dropped CREATE ROLE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped CREATE ROLE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped CREATE ROLE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped CREATE ROLE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 the replica leaves the check of foreign key grantees_namespace_id_fkey on grantees to the server, since namespaces_select may hide rows of namespaces from the acting role
@@ -545,11 +546,26 @@ dropped CREATE FUNCTION: SQLite has no statement that defines a function. A trig
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+downgraded GENERATED AS IDENTITY at connetto_file_manifests.id from GENERATED AS IDENTITY to INTEGER PRIMARY KEY AUTOINCREMENT: SQLite counts from the table's high-water mark rather than from a sequence, so a deleted key is not reissued but two differences remain: a value supplied by an insert moves the counter, where a sequence ignores one, and a rolled back insert consumes no key, where a sequence has already advanced.
+the replica leaves the check of foreign key connetto_file_attachments_organization_namespace_id_organi_fkey on connetto_file_attachments to the server, since resources_select may hide rows of resources from the acting role
+dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped CREATE FUNCTION: SQLite has no statement that defines a function. A trigger function's body is inlined into the triggers that call it, and any other function must be registered by the host through SQLite's C API.
+dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped CREATE ROLE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 downgraded FOREIGN KEY at every connection that writes from always enforced to enforced under PRAGMA foreign_keys: SQLite enforces a foreign key only while the connection carries PRAGMA foreign_keys = ON, which is off by default and is connection state rather than database state. The script's setup part sets it, and every connection that writes to the replica has to run that part, or the delete PostgreSQL refuses will leave an orphan row with no error.
 [authenticated]
+dropped CREATE ROLE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped CREATE ROLE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped CREATE ROLE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped CREATE ROLE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
@@ -1113,6 +1129,20 @@ dropped CREATE FUNCTION: SQLite has no statement that defines a function. A trig
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+downgraded GENERATED AS IDENTITY at connetto_file_manifests.id from GENERATED AS IDENTITY to INTEGER PRIMARY KEY AUTOINCREMENT: SQLite counts from the table's high-water mark rather than from a sequence, so a deleted key is not reissued but two differences remain: a value supplied by an insert moves the counter, where a sequence ignores one, and a rolled back insert consumes no key, where a sequence has already advanced.
+the replica leaves the check of foreign key connetto_file_attachments_organization_namespace_id_organi_fkey on connetto_file_attachments to the server, since resources_select, resources_platform_user_block may hide rows of resources from the acting role
+dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped CREATE FUNCTION: SQLite has no statement that defines a function. A trigger function's body is inlined into the triggers that call it, and any other function must be registered by the host through SQLite's C API.
+dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped CREATE ROLE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
@@ -1299,6 +1329,7 @@ kept TRIGGER login_sessions_row_audit on login_sessions reads rows of login_sess
 kept TRIGGER login_sessions_update_audit on login_sessions reads rows of login_sessions through record_login_session_audit_event(), which TRIGGER platform_user_blocks_update_sessions on platform_user_blocks changes on the server alone, so the replica decides on them as they were before
 downgraded FOREIGN KEY at every connection that writes from always enforced to enforced under PRAGMA foreign_keys: SQLite enforces a foreign key only while the connection carries PRAGMA foreign_keys = ON, which is off by default and is connection state rather than database state. The script's setup part sets it, and every connection that writes to the replica has to run that part, or the delete PostgreSQL refuses will leave an orphan row with no error.
 [bot_installation]
+dropped CREATE ROLE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped CREATE ROLE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped CREATE ROLE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped CREATE ROLE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
@@ -1856,6 +1887,20 @@ dropped CREATE FUNCTION: SQLite has no statement that defines a function. A trig
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+downgraded GENERATED AS IDENTITY at connetto_file_manifests.id from GENERATED AS IDENTITY to INTEGER PRIMARY KEY AUTOINCREMENT: SQLite counts from the table's high-water mark rather than from a sequence, so a deleted key is not reissued but two differences remain: a value supplied by an insert moves the counter, where a sequence ignores one, and a rolled back insert consumes no key, where a sequence has already advanced.
+the replica leaves the check of foreign key connetto_file_attachments_organization_namespace_id_organi_fkey on connetto_file_attachments to the server, since resources_select, resources_bot_block, resources_bot_read may hide rows of resources from the acting role
+dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped CREATE FUNCTION: SQLite has no statement that defines a function. A trigger function's body is inlined into the triggers that call it, and any other function must be registered by the host through SQLite's C API.
+dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped CREATE ROLE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
@@ -1974,6 +2019,7 @@ kept TRIGGER app_installations_audit on app_installations reads rows of app_inst
 kept TRIGGER app_installations_update_audit on app_installations reads rows of app_installations through record_audit_event(), which TRIGGER app_installations_optional_acceptance on app_installations changes on the server alone, so the replica decides on them as they were before
 downgraded FOREIGN KEY at every connection that writes from always enforced to enforced under PRAGMA foreign_keys: SQLite enforces a foreign key only while the connection carries PRAGMA foreign_keys = ON, which is off by default and is connection state rather than database state. The script's setup part sets it, and every connection that writes to the replica has to run that part, or the delete PostgreSQL refuses will leave an orphan row with no error.
 [bot]
+dropped CREATE ROLE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped CREATE ROLE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped CREATE ROLE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped CREATE ROLE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
@@ -2482,6 +2528,18 @@ dropped CREATE FUNCTION: SQLite has no statement that defines a function. A trig
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped CREATE FUNCTION: SQLite has no statement that defines a function. A trigger function's body is inlined into the triggers that call it, and any other function must be registered by the host through SQLite's C API.
+dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped CREATE ROLE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
@@ -2531,6 +2589,7 @@ kept TRIGGER app_installations_grantee_rekeyed on app_installations reads id, na
 kept TRIGGER app_installations_audit on app_installations reads rows of app_installations through record_audit_event(), which TRIGGER app_installations_optional_acceptance on app_installations changes on the server alone, so the replica decides on them as they were before
 kept TRIGGER app_installations_update_audit on app_installations reads rows of app_installations through record_audit_event(), which TRIGGER app_installations_optional_acceptance on app_installations changes on the server alone, so the replica decides on them as they were before
 [delegated]
+dropped CREATE ROLE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped CREATE ROLE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped CREATE ROLE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped CREATE ROLE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
@@ -3085,6 +3144,20 @@ dropped GRANT: SQLite has no role or privilege model, so there is nothing for th
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped CREATE FUNCTION: SQLite has no statement that defines a function. A trigger function's body is inlined into the triggers that call it, and any other function must be registered by the host through SQLite's C API.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped CREATE FUNCTION: SQLite has no statement that defines a function. A trigger function's body is inlined into the triggers that call it, and any other function must be registered by the host through SQLite's C API.
+dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+downgraded GENERATED AS IDENTITY at connetto_file_manifests.id from GENERATED AS IDENTITY to INTEGER PRIMARY KEY AUTOINCREMENT: SQLite counts from the table's high-water mark rather than from a sequence, so a deleted key is not reissued but two differences remain: a value supplied by an insert moves the counter, where a sequence ignores one, and a rolled back insert consumes no key, where a sequence has already advanced.
+the replica leaves the check of foreign key connetto_file_attachments_organization_namespace_id_organi_fkey on connetto_file_attachments to the server, since resources_select, resources_bot_block, resources_bot_read, resources_delegated_consent, resources_platform_user_block may hide rows of resources from the acting role
+dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped CREATE FUNCTION: SQLite has no statement that defines a function. A trigger function's body is inlined into the triggers that call it, and any other function must be registered by the host through SQLite's C API.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.

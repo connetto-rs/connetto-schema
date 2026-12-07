@@ -7,8 +7,8 @@ use connetto_schema_lint::{
     sqlippy::prelude::{Constrainer, DefaultConstrainer, Deployment, Level, ParserDB, TargetName},
 };
 use connetto_schema_replica::{
-    Principal, Replica, SELECTION, SERVER_DERIVED_TABLES, Scenario, Translation, regex_functions,
-    setting_function,
+    Principal, Replica, SELECTION, SERVER_DERIVED_TABLES, Scenario, Selection, Translation,
+    regex_functions, setting_function,
 };
 use pg2sqlite::prelude::{Placement, TranslationWarning};
 use sql_traits::prelude::{ColumnLike, DatabaseLike, ForeignKeyLike, ParseOptions, TableLike};
@@ -40,22 +40,28 @@ fn translation_loads() {
     );
 }
 
-/// No caller kind's replica holds a table of the connetto layer.
+/// A caller kind's replica holds, of the connetto layer, only the file
+/// attachments and file manifests, and only on the core with the layer.
 #[test]
-fn replicas_hold_no_layer_table() {
+fn replicas_hold_only_file_tables_of_the_layer() {
     for kind in ACTING_ROLES {
         let principal = Principal::new(kind, []).expect("declared caller kind");
-        let layer_tables: Vec<&str> = principal
+        let mut layer_tables: Vec<&str> = principal
             .translation()
             .manifest
             .iter()
             .map(|entry| entry.logical.as_str())
             .filter(|table| table.starts_with("connetto_"))
             .collect();
-        assert!(
-            layer_tables.is_empty(),
-            "the {kind} replica holds {layer_tables:?}"
-        );
+        layer_tables.sort_unstable();
+        let expected: &[&str] = match (*SELECTION, kind) {
+            (
+                Selection::CoreWithLayer,
+                "anon" | "authenticated" | "bot_installation" | "delegated",
+            ) => &["connetto_file_attachments", "connetto_file_manifests"],
+            _ => &[],
+        };
+        assert_eq!(layer_tables, expected, "the {kind} replica's layer tables");
     }
 }
 
@@ -222,7 +228,7 @@ fn sqlippy_reports_nothing() {
             constrainer.set_rule_level(rule, Level::Allow);
         }
         // The replica holds only the rows the acting role reads, so pg2sqlite leaves the reference check of each foreign key to the server
-        for table in ["grants", "resources"]
+        for table in ["connetto_file_attachments", "grants", "resources"]
             .into_iter()
             .filter_map(|table| held(translation, table))
         {
@@ -233,6 +239,13 @@ fn sqlippy_reports_nothing() {
             constrainer.allow_table(
                 "nullable_unique_column",
                 TargetName::new("memberships_rls", false),
+            );
+        }
+        // An upload's key treats a missing uploader arm as equal, which the server enforces
+        if held(translation, "connetto_file_manifests").is_some() {
+            constrainer.allow_table(
+                "nullable_unique_column",
+                TargetName::new("connetto_file_manifests_rls", false),
             );
         }
         let findings: Vec<String> = constrainer

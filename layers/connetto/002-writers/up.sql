@@ -116,10 +116,10 @@ ALTER TABLE connetto_courier_notices FORCE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE connetto_writers, connetto_settlements, connetto_session_writers, connetto_courier_notices
   FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, authz_mover, identity_writer, app_registrar,
-  account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service;
+  account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service, connetto_file_service;
 REVOKE ALL ON SEQUENCE connetto_writers_id_seq, connetto_courier_notices_id_seq
   FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, authz_mover, identity_writer, app_registrar,
-  account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service;
+  account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service, connetto_file_service;
 GRANT SELECT, INSERT (user_id, session_id, device_key, retired_at, secret_hash), UPDATE (frontier, head, retired_at)
   ON connetto_writers TO connetto_sync_service;
 GRANT SELECT, INSERT (writer_id, seq, entry_hash, previous_hash, outcome, detail, path), UPDATE (outcome, detail), DELETE

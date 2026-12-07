@@ -24,6 +24,8 @@ SET ROLE layer_test_migration;
 SELECT public.connetto_mark_policy_changes();
 RESET ROLE;
 
+\i /schema/layers/connetto/007-file-caps/down.sql
+\i /schema/layers/connetto/006-files/down.sql
 \i /schema/layers/connetto/005-caps/down.sql
 \i /schema/layers/connetto/004-oplog/down.sql
 \i /schema/layers/connetto/003-sync-events/down.sql
@@ -40,7 +42,8 @@ SELECT is_empty($$SELECT polname FROM pg_policy WHERE polname LIKE 'connetto\_%'
 SELECT ok(NOT has_schema_privilege('connetto_layer_owner', 'public', 'CREATE'), 'the layer owner creates nothing once removed');
 SELECT is_empty($$SELECT FROM pg_shdepend dependency JOIN pg_database base ON base.oid = dependency.dbid
   WHERE base.datname = current_database()
-    AND dependency.refobjid IN ('connetto_layer_owner'::regrole, 'connetto_sync_service'::regrole, 'connetto_log_service'::regrole)$$,
+    AND dependency.refobjid IN ('connetto_layer_owner'::regrole, 'connetto_sync_service'::regrole, 'connetto_log_service'::regrole,
+      'connetto_file_service'::regrole)$$,
   'no object of this database depends on a layer role');
 
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000001');
@@ -57,6 +60,8 @@ RESET ROLE;
 \i /schema/layers/connetto/003-sync-events/up.sql
 \i /schema/layers/connetto/004-oplog/up.sql
 \i /schema/layers/connetto/005-caps/up.sql
+\i /schema/layers/connetto/006-files/up.sql
+\i /schema/layers/connetto/007-file-caps/up.sql
 
 SELECT results_eq('SELECT singleton, changed FROM connetto_policy_changes', $$VALUES (true, false)$$,
   'reapplying the layer seeds the policy marker');

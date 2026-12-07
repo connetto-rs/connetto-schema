@@ -365,7 +365,11 @@ pub fn deployment(cluster: &ParserDB) -> Deployment {
 }
 
 /// The roles the connetto layer's services run as.
-pub const LAYER_SERVICE_ROLES: [&str; 2] = ["connetto_sync_service", "connetto_log_service"];
+pub const LAYER_SERVICE_ROLES: [&str; 3] = [
+    "connetto_sync_service",
+    "connetto_log_service",
+    "connetto_file_service",
+];
 
 /// [`deployment()`] over a cluster bootstrap that also declares the connetto
 /// layer's roles, with the layer's services among the application roles.

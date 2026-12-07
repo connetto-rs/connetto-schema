@@ -18,6 +18,7 @@ CREATE ROLE abuse_service NOLOGIN;
 CREATE ROLE connetto_layer_owner NOLOGIN;
 CREATE ROLE connetto_sync_service NOLOGIN;
 CREATE ROLE connetto_log_service NOLOGIN;
+CREATE ROLE connetto_file_service NOLOGIN;
 
 CREATE SCHEMA authz;
 REVOKE ALL ON SCHEMA authz FROM PUBLIC;
@@ -5029,10 +5030,10 @@ GRANT EXECUTE ON FUNCTION authz.impose_platform_user_block(UUID,TIMESTAMPTZ),aut
 GRANT EXECUTE ON FUNCTION authz.platform_user_block(UUID) TO account_service;
 
 -- The layer's roles reach no core object.
-REVOKE ALL ON ALL TABLES IN SCHEMA public FROM connetto_layer_owner, connetto_sync_service, connetto_log_service;
-REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM connetto_layer_owner, connetto_sync_service, connetto_log_service;
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM connetto_layer_owner, connetto_sync_service, connetto_log_service, connetto_file_service;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM connetto_layer_owner, connetto_sync_service, connetto_log_service, connetto_file_service;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA authz, authz_private, authz_write
-  FROM connetto_layer_owner, connetto_sync_service, connetto_log_service;
+  FROM connetto_layer_owner, connetto_sync_service, connetto_log_service, connetto_file_service;
 GRANT CREATE ON SCHEMA public TO connetto_layer_owner;
 ALTER DEFAULT PRIVILEGES FOR ROLE connetto_layer_owner REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
 
@@ -5062,7 +5063,7 @@ ALTER TABLE connetto_policy_changes FORCE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE connetto_epoch, connetto_policy_changes
   FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, authz_mover, identity_writer, app_registrar,
-  account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service;
+  account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service, connetto_file_service;
 GRANT SELECT, INSERT (system_identifier), UPDATE (system_identifier) ON connetto_epoch TO connetto_sync_service;
 GRANT SELECT ON connetto_policy_changes TO connetto_sync_service;
 CREATE POLICY connetto_epoch_sync_service ON connetto_epoch TO connetto_sync_service USING (true) WITH CHECK (true);
@@ -5079,7 +5080,7 @@ $$;
 ALTER FUNCTION public.connetto_mark_policy_changes() OWNER TO connetto_layer_owner;
 REVOKE ALL ON FUNCTION public.connetto_mark_policy_changes()
   FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, authz_mover, identity_writer, app_registrar,
-  account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service;
+  account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service, connetto_file_service;
 
 -- Delivery paths that settle a write, `direct` from its author, `restore` from an archive and `courier` through another account.
 CREATE TYPE connetto_settle_path AS ENUM ('direct', 'restore', 'courier');
@@ -5199,10 +5200,10 @@ ALTER TABLE connetto_courier_notices FORCE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE connetto_writers, connetto_settlements, connetto_session_writers, connetto_courier_notices
   FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, authz_mover, identity_writer, app_registrar,
-  account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service;
+  account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service, connetto_file_service;
 REVOKE ALL ON SEQUENCE connetto_writers_id_seq, connetto_courier_notices_id_seq
   FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, authz_mover, identity_writer, app_registrar,
-  account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service;
+  account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service, connetto_file_service;
 GRANT SELECT, INSERT (user_id, session_id, device_key, retired_at, secret_hash), UPDATE (frontier, head, retired_at)
   ON connetto_writers TO connetto_sync_service;
 GRANT SELECT, INSERT (writer_id, seq, entry_hash, previous_hash, outcome, detail, path), UPDATE (outcome, detail), DELETE
@@ -5272,10 +5273,10 @@ ALTER TABLE connetto_sync_events FORCE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE connetto_sync_events
   FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, authz_mover, identity_writer, app_registrar,
-  account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service;
+  account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service, connetto_file_service;
 REVOKE ALL ON SEQUENCE connetto_sync_events_id_seq
   FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, authz_mover, identity_writer, app_registrar,
-  account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service;
+  account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service, connetto_file_service;
 GRANT SELECT, INSERT (operation, session_id, user_id, operator_id, writer_id, seq, path, other_path, courier_user_id, file_id,
   query_list_hash, archive_size) ON connetto_sync_events TO connetto_sync_service;
 CREATE POLICY connetto_sync_events_sync_service_select ON connetto_sync_events FOR SELECT TO connetto_sync_service USING (true);
@@ -5378,7 +5379,7 @@ ALTER TABLE connetto_oplog_rules FORCE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE connetto_oplog_entries, connetto_oplog_commits, connetto_oplog_xids, connetto_oplog_refusals, connetto_oplog_rules
   FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, authz_mover, identity_writer, app_registrar,
-  account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service;
+  account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service, connetto_file_service;
 GRANT SELECT, INSERT (major, commit_lsn, xid, ordinal, table_name, op, pk, is_tombstone, event, payload), DELETE
   ON connetto_oplog_entries TO connetto_log_service;
 GRANT SELECT, INSERT, UPDATE (commit_lsn, xid, end_lsn, xid_horizon) ON connetto_oplog_commits TO connetto_log_service;
@@ -5428,7 +5429,7 @@ $$;
 ALTER FUNCTION public.connetto_oplog_drop_major(BIGINT) OWNER TO connetto_layer_owner;
 REVOKE ALL ON FUNCTION public.connetto_oplog_add_major(BIGINT), public.connetto_oplog_drop_major(BIGINT)
   FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, authz_mover, identity_writer, app_registrar,
-  account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service;
+  account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service, connetto_file_service;
 GRANT EXECUTE ON FUNCTION public.connetto_oplog_add_major(BIGINT), public.connetto_oplog_drop_major(BIGINT) TO connetto_log_service;
 
 CREATE POLICY connetto_epoch_platform_user_block ON connetto_epoch AS RESTRICTIVE FOR ALL TO authenticated, delegated
@@ -5694,10 +5695,307 @@ CREATE POLICY connetto_oplog_rules_bot_block ON connetto_oplog_rules AS RESTRICT
 
 CREATE POLICY connetto_oplog_rules_delegated_consent ON connetto_oplog_rules AS RESTRICTIVE FOR ALL TO delegated
   USING ((SELECT authz.has_live_consent())) WITH CHECK ((SELECT authz.has_live_consent()));
+
+-- Lifecycle of a stored chunk, `pending` until written, `stored` once durable, `deleting` once the sweep reclaims it.
+CREATE TYPE connetto_chunk_state AS ENUM ('pending', 'stored', 'deleting');
+
+-- One upload of a file by one uploader, a user, a share link or an installation.
+CREATE TABLE connetto_file_manifests (
+  -- Database-generated manifest number.
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  -- 32-byte content identity of the file.
+  file_id BYTEA NOT NULL CHECK (octet_length(file_id) = 32),
+  -- Declared size of the file in bytes.
+  total_len BIGINT NOT NULL,
+  -- Bytes the server accepted for this upload so far.
+  accepted_len BIGINT NOT NULL DEFAULT 0 CHECK (accepted_len >= 0),
+  -- Whether the upload completed and its file is servable.
+  committed BOOLEAN NOT NULL DEFAULT false,
+  -- Whether the store lost chunks this upload names, until a new upload restores them.
+  lost BOOLEAN NOT NULL DEFAULT false,
+  -- Declaration time, stamped by the database.
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  -- User who uploaded the file, exclusive with the share link and the installation.
+  uploader_user_id UUID,
+  -- Namespace of the share link the file was uploaded under.
+  uploader_share_link_namespace_id UUID,
+  -- Share link the file was uploaded under, within its namespace.
+  uploader_share_link_id UUID,
+  -- Namespace of the installation that uploaded the file.
+  uploader_installation_namespace_id UUID,
+  -- Installation that uploaded the file, within its namespace.
+  uploader_installation_id UUID,
+  -- Another account whose device carried the upload for the uploader, `NULL` for the uploader's own upload.
+  carried_by_user_id UUID,
+  CHECK ((uploader_share_link_namespace_id IS NULL) = (uploader_share_link_id IS NULL)),
+  CHECK ((uploader_installation_namespace_id IS NULL) = (uploader_installation_id IS NULL)),
+  CHECK ((uploader_user_id IS NOT NULL AND uploader_share_link_id IS NULL AND uploader_installation_id IS NULL)
+    OR (uploader_user_id IS NULL AND uploader_share_link_id IS NOT NULL AND uploader_installation_id IS NULL)
+    OR (uploader_user_id IS NULL AND uploader_share_link_id IS NULL AND uploader_installation_id IS NOT NULL)),
+  CHECK (accepted_len <= total_len)
+);
+-- One upload of a file per uploader.
+CREATE UNIQUE INDEX connetto_file_manifests_uploader_key ON connetto_file_manifests (file_id, uploader_user_id,
+  uploader_share_link_namespace_id, uploader_share_link_id, uploader_installation_namespace_id, uploader_installation_id) NULLS NOT DISTINCT;
+-- Supports the sweep's scan of stale incomplete uploads.
+CREATE INDEX connetto_file_manifests_incomplete_created_at ON connetto_file_manifests (created_at) WHERE NOT committed;
+-- Supports a user's storage quota and reads of its own uploads.
+CREATE INDEX connetto_file_manifests_uploader_user ON connetto_file_manifests (uploader_user_id);
+-- Supports a share link's storage quota and reads of its own uploads.
+CREATE INDEX connetto_file_manifests_uploader_share_link ON connetto_file_manifests (uploader_share_link_namespace_id, uploader_share_link_id);
+-- Supports an installation's storage quota and reads of its own uploads.
+CREATE INDEX connetto_file_manifests_uploader_installation ON connetto_file_manifests (uploader_installation_namespace_id, uploader_installation_id);
+
+-- The ordered chunks of one upload.
+CREATE TABLE connetto_file_manifest_chunks (
+  -- Upload the chunk belongs to.
+  manifest_id BIGINT NOT NULL REFERENCES connetto_file_manifests(id) ON DELETE CASCADE,
+  -- Zero-based position of the chunk in the file.
+  position BIGINT NOT NULL CHECK (position >= 0),
+  -- 32-byte content hash of the chunk.
+  chunk_hash BYTEA NOT NULL CHECK (octet_length(chunk_hash) = 32),
+  -- Size of the chunk in bytes.
+  chunk_len BIGINT NOT NULL CHECK (chunk_len > 0),
+  -- Whether this upload's copy of the chunk reached the store.
+  stored BOOLEAN NOT NULL DEFAULT false,
+  PRIMARY KEY (manifest_id, position)
+);
+-- Supports the sweep's search for chunks no upload names.
+CREATE INDEX connetto_file_manifest_chunks_chunk_hash ON connetto_file_manifest_chunks (chunk_hash);
+
+-- Every chunk the store holds or is about to hold or reclaim, keyed by its content hash.
+CREATE TABLE connetto_file_chunks (
+  -- 32-byte content hash of the chunk.
+  id BYTEA PRIMARY KEY CHECK (octet_length(id) = 32),
+  -- Lifecycle of the chunk in the store.
+  state connetto_chunk_state NOT NULL
+);
+-- Supports resuming reclamations at startup.
+CREATE INDEX connetto_file_chunks_deleting ON connetto_file_chunks (id) WHERE state = 'deleting'::connetto_chunk_state;
+
+-- Bytes the deployment served and accepted on each UTC day.
+CREATE TABLE connetto_file_traffic_days (
+  -- UTC day the totals cover.
+  id DATE PRIMARY KEY,
+  -- Bytes served that day.
+  served_len BIGINT NOT NULL DEFAULT 0 CHECK (served_len >= 0),
+  -- Bytes accepted that day.
+  accepted_len BIGINT NOT NULL DEFAULT 0 CHECK (accepted_len >= 0)
+);
+
+-- A file attached to an ownable resource, readable by whoever reads the resource.
+CREATE TABLE connetto_file_attachments (
+  -- Namespace of the organization owning the resource.
+  organization_namespace_id UUID NOT NULL,
+  -- Organization owning the resource, within its namespace.
+  organization_id UUID NOT NULL,
+  -- Namespace of the resource the file is attached to.
+  resource_namespace_id UUID NOT NULL,
+  -- Resource the file is attached to, within its namespace.
+  resource_id UUID NOT NULL,
+  -- Constant `ownable`, holding attachments to ownable resources.
+  resource_kind authz.resource_kind NOT NULL GENERATED ALWAYS AS ('ownable'::authz.resource_kind) STORED,
+  -- 32-byte content identity of the attached file.
+  file_id BYTEA NOT NULL CHECK (octet_length(file_id) = 32),
+  -- User who attached the file, `NULL` when a share link or an installation attached it.
+  attached_by_user_id UUID,
+  PRIMARY KEY (resource_namespace_id, resource_id, file_id),
+  FOREIGN KEY (organization_namespace_id, organization_id, resource_namespace_id, resource_id, resource_kind)
+    REFERENCES resources (organization_namespace_id, organization_id, namespace_id, id, kind) ON DELETE CASCADE
+);
+-- Supports finding the resources a file is attached to.
+CREATE INDEX connetto_file_attachments_file_id ON connetto_file_attachments (file_id);
+
+ALTER TABLE connetto_file_manifests OWNER TO connetto_layer_owner;
+ALTER TABLE connetto_file_manifest_chunks OWNER TO connetto_layer_owner;
+ALTER TABLE connetto_file_chunks OWNER TO connetto_layer_owner;
+ALTER TABLE connetto_file_traffic_days OWNER TO connetto_layer_owner;
+ALTER TABLE connetto_file_attachments OWNER TO connetto_layer_owner;
+ALTER TABLE connetto_file_manifests ENABLE ROW LEVEL SECURITY;
+ALTER TABLE connetto_file_manifests FORCE ROW LEVEL SECURITY;
+ALTER TABLE connetto_file_manifest_chunks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE connetto_file_manifest_chunks FORCE ROW LEVEL SECURITY;
+ALTER TABLE connetto_file_chunks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE connetto_file_chunks FORCE ROW LEVEL SECURITY;
+ALTER TABLE connetto_file_traffic_days ENABLE ROW LEVEL SECURITY;
+ALTER TABLE connetto_file_traffic_days FORCE ROW LEVEL SECURITY;
+ALTER TABLE connetto_file_attachments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE connetto_file_attachments FORCE ROW LEVEL SECURITY;
+
+REVOKE ALL ON TABLE connetto_file_manifests, connetto_file_manifest_chunks, connetto_file_chunks, connetto_file_traffic_days,
+  connetto_file_attachments
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, authz_mover, identity_writer, app_registrar,
+  account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service, connetto_file_service;
+REVOKE ALL ON SEQUENCE connetto_file_manifests_id_seq
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, authz_mover, identity_writer, app_registrar,
+  account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service, connetto_file_service;
+
+-- The file service declares, commits, reconciles and reclaims uploads and meters traffic.
+GRANT SELECT, INSERT (file_id, total_len, accepted_len, uploader_user_id, uploader_share_link_namespace_id, uploader_share_link_id,
+    uploader_installation_namespace_id, uploader_installation_id),
+  UPDATE (accepted_len, committed, lost, carried_by_user_id), DELETE
+  ON connetto_file_manifests TO connetto_file_service;
+GRANT SELECT, INSERT (manifest_id, position, chunk_hash, chunk_len), UPDATE (stored), DELETE
+  ON connetto_file_manifest_chunks TO connetto_file_service;
+GRANT SELECT, INSERT (id, state), UPDATE (state), DELETE ON connetto_file_chunks TO connetto_file_service;
+GRANT SELECT, INSERT (id, served_len, accepted_len), UPDATE (served_len, accepted_len) ON connetto_file_traffic_days TO connetto_file_service;
+CREATE POLICY connetto_file_manifests_file_service ON connetto_file_manifests TO connetto_file_service USING (true) WITH CHECK (true);
+CREATE POLICY connetto_file_manifest_chunks_file_service ON connetto_file_manifest_chunks TO connetto_file_service
+  USING (true) WITH CHECK (true);
+CREATE POLICY connetto_file_chunks_file_service ON connetto_file_chunks TO connetto_file_service USING (true) WITH CHECK (true);
+CREATE POLICY connetto_file_traffic_days_file_service ON connetto_file_traffic_days TO connetto_file_service USING (true) WITH CHECK (true);
+
+-- Callers attach files to ownable resources they write and read the attachments of resources they read.
+GRANT SELECT, INSERT (organization_namespace_id, organization_id, resource_namespace_id, resource_id, file_id, attached_by_user_id), DELETE
+  ON connetto_file_attachments TO anon, authenticated, bot_installation, delegated;
+CREATE POLICY connetto_file_attachments_select ON connetto_file_attachments FOR SELECT TO anon, authenticated, bot_installation, delegated
+  USING ((resource_namespace_id, resource_id) IN (SELECT resource.namespace_id, resource.id FROM resources resource));
+CREATE POLICY connetto_file_attachments_insert ON connetto_file_attachments FOR INSERT TO anon, authenticated, bot_installation, delegated
+  WITH CHECK ((resource_namespace_id, resource_id) IN (SELECT * FROM authz.resources_with('writer'::authz.role))
+    AND attached_by_user_id IS NOT DISTINCT FROM (SELECT authz.user_id()));
+CREATE POLICY connetto_file_attachments_delete ON connetto_file_attachments FOR DELETE TO anon, authenticated, bot_installation, delegated
+  USING ((resource_namespace_id, resource_id) IN (SELECT * FROM authz.resources_with('writer'::authz.role)));
+
+-- Callers read the state of the files attached to resources they read and of their own uploads.
+GRANT SELECT (id, file_id, total_len, committed, lost, created_at) ON connetto_file_manifests
+  TO anon, authenticated, bot_installation, delegated;
+CREATE POLICY connetto_file_manifests_select ON connetto_file_manifests FOR SELECT TO anon, authenticated
+  USING (file_id IN (SELECT attachment.file_id FROM connetto_file_attachments attachment)
+    OR uploader_user_id = (SELECT authz.user_id())
+    OR (uploader_share_link_namespace_id, uploader_share_link_id) IN (SELECT * FROM authz.link_ids()));
+CREATE POLICY connetto_file_manifests_select_acting ON connetto_file_manifests FOR SELECT TO bot_installation, delegated
+  USING (file_id IN (SELECT attachment.file_id FROM connetto_file_attachments attachment)
+    OR uploader_user_id = (SELECT authz.user_id())
+    OR (uploader_installation_namespace_id, uploader_installation_id)
+      IN (SELECT authz.acting_installation_namespace_id(), authz.acting_installation_id()));
+
+-- Answers the one user who attached `target` to the resources the caller reads, `NULL` when none or several did.
+CREATE FUNCTION public.connetto_file_owner(target BYTEA) RETURNS UUID
+LANGUAGE sql STABLE SECURITY INVOKER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT DISTINCT attachment.attached_by_user_id
+  FROM public.connetto_file_attachments attachment
+  WHERE attachment.file_id = target AND attachment.attached_by_user_id IS NOT NULL
+    AND (SELECT count(DISTINCT other.attached_by_user_id) FROM public.connetto_file_attachments other WHERE other.file_id = target) = 1
+$$;
+ALTER FUNCTION public.connetto_file_owner(BYTEA) OWNER TO connetto_layer_owner;
+REVOKE ALL ON FUNCTION public.connetto_file_owner(BYTEA)
+  FROM PUBLIC, bot, authz_owner, authz_writer, authz_mover, identity_writer, app_registrar,
+  account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service, connetto_file_service;
+GRANT EXECUTE ON FUNCTION public.connetto_file_owner(BYTEA) TO authenticated, delegated;
+
+CREATE POLICY connetto_file_manifests_platform_user_block ON connetto_file_manifests AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked())) WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY connetto_file_manifests_bot_read ON connetto_file_manifests AS RESTRICTIVE FOR SELECT TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_file_manifests', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_file_manifests_bot_insert ON connetto_file_manifests AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
+  WITH CHECK ((SELECT authz.list_allows('connetto_file_manifests', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_file_manifests', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_file_manifests_bot_update ON connetto_file_manifests AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_file_manifests', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_file_manifests', 'read'::authz.list_verb)))
+  WITH CHECK ((SELECT authz.list_allows('connetto_file_manifests', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_file_manifests', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_file_manifests_bot_delete ON connetto_file_manifests AS RESTRICTIVE FOR DELETE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_file_manifests', 'delete'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_file_manifests', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_file_manifests_bot_block ON connetto_file_manifests AS RESTRICTIVE FOR ALL TO bot, bot_installation, delegated
+  USING ((SELECT authz.app_unblocked())) WITH CHECK ((SELECT authz.app_unblocked()));
+
+CREATE POLICY connetto_file_manifests_delegated_consent ON connetto_file_manifests AS RESTRICTIVE FOR ALL TO delegated
+  USING ((SELECT authz.has_live_consent())) WITH CHECK ((SELECT authz.has_live_consent()));
+
+CREATE POLICY connetto_file_manifest_chunks_platform_user_block ON connetto_file_manifest_chunks AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked())) WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY connetto_file_manifest_chunks_bot_read ON connetto_file_manifest_chunks AS RESTRICTIVE FOR SELECT TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_file_manifest_chunks', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_file_manifest_chunks_bot_insert ON connetto_file_manifest_chunks AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
+  WITH CHECK ((SELECT authz.list_allows('connetto_file_manifest_chunks', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_file_manifest_chunks', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_file_manifest_chunks_bot_update ON connetto_file_manifest_chunks AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_file_manifest_chunks', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_file_manifest_chunks', 'read'::authz.list_verb)))
+  WITH CHECK ((SELECT authz.list_allows('connetto_file_manifest_chunks', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_file_manifest_chunks', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_file_manifest_chunks_bot_delete ON connetto_file_manifest_chunks AS RESTRICTIVE FOR DELETE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_file_manifest_chunks', 'delete'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_file_manifest_chunks', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_file_manifest_chunks_bot_block ON connetto_file_manifest_chunks AS RESTRICTIVE FOR ALL TO bot, bot_installation, delegated
+  USING ((SELECT authz.app_unblocked())) WITH CHECK ((SELECT authz.app_unblocked()));
+
+CREATE POLICY connetto_file_manifest_chunks_delegated_consent ON connetto_file_manifest_chunks AS RESTRICTIVE FOR ALL TO delegated
+  USING ((SELECT authz.has_live_consent())) WITH CHECK ((SELECT authz.has_live_consent()));
+
+CREATE POLICY connetto_file_chunks_platform_user_block ON connetto_file_chunks AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked())) WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY connetto_file_chunks_bot_read ON connetto_file_chunks AS RESTRICTIVE FOR SELECT TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_file_chunks', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_file_chunks_bot_insert ON connetto_file_chunks AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
+  WITH CHECK ((SELECT authz.list_allows('connetto_file_chunks', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_file_chunks', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_file_chunks_bot_update ON connetto_file_chunks AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_file_chunks', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_file_chunks', 'read'::authz.list_verb)))
+  WITH CHECK ((SELECT authz.list_allows('connetto_file_chunks', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_file_chunks', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_file_chunks_bot_delete ON connetto_file_chunks AS RESTRICTIVE FOR DELETE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_file_chunks', 'delete'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_file_chunks', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_file_chunks_bot_block ON connetto_file_chunks AS RESTRICTIVE FOR ALL TO bot, bot_installation, delegated
+  USING ((SELECT authz.app_unblocked())) WITH CHECK ((SELECT authz.app_unblocked()));
+
+CREATE POLICY connetto_file_chunks_delegated_consent ON connetto_file_chunks AS RESTRICTIVE FOR ALL TO delegated
+  USING ((SELECT authz.has_live_consent())) WITH CHECK ((SELECT authz.has_live_consent()));
+
+CREATE POLICY connetto_file_traffic_days_platform_user_block ON connetto_file_traffic_days AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked())) WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY connetto_file_traffic_days_bot_read ON connetto_file_traffic_days AS RESTRICTIVE FOR SELECT TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_file_traffic_days', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_file_traffic_days_bot_insert ON connetto_file_traffic_days AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
+  WITH CHECK ((SELECT authz.list_allows('connetto_file_traffic_days', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_file_traffic_days', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_file_traffic_days_bot_update ON connetto_file_traffic_days AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_file_traffic_days', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_file_traffic_days', 'read'::authz.list_verb)))
+  WITH CHECK ((SELECT authz.list_allows('connetto_file_traffic_days', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_file_traffic_days', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_file_traffic_days_bot_delete ON connetto_file_traffic_days AS RESTRICTIVE FOR DELETE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_file_traffic_days', 'delete'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_file_traffic_days', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_file_traffic_days_bot_block ON connetto_file_traffic_days AS RESTRICTIVE FOR ALL TO bot, bot_installation, delegated
+  USING ((SELECT authz.app_unblocked())) WITH CHECK ((SELECT authz.app_unblocked()));
+
+CREATE POLICY connetto_file_traffic_days_delegated_consent ON connetto_file_traffic_days AS RESTRICTIVE FOR ALL TO delegated
+  USING ((SELECT authz.has_live_consent())) WITH CHECK ((SELECT authz.has_live_consent()));
+
+CREATE POLICY connetto_file_attachments_platform_user_block ON connetto_file_attachments AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked())) WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY connetto_file_attachments_bot_read ON connetto_file_attachments AS RESTRICTIVE FOR SELECT TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_file_attachments', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_file_attachments_bot_insert ON connetto_file_attachments AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
+  WITH CHECK ((SELECT authz.list_allows('connetto_file_attachments', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_file_attachments', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_file_attachments_bot_update ON connetto_file_attachments AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_file_attachments', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_file_attachments', 'read'::authz.list_verb)))
+  WITH CHECK ((SELECT authz.list_allows('connetto_file_attachments', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_file_attachments', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_file_attachments_bot_delete ON connetto_file_attachments AS RESTRICTIVE FOR DELETE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_file_attachments', 'delete'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_file_attachments', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_file_attachments_bot_block ON connetto_file_attachments AS RESTRICTIVE FOR ALL TO bot, bot_installation, delegated
+  USING ((SELECT authz.app_unblocked())) WITH CHECK ((SELECT authz.app_unblocked()));
+
+CREATE POLICY connetto_file_attachments_delegated_consent ON connetto_file_attachments AS RESTRICTIVE FOR ALL TO delegated
+  USING ((SELECT authz.has_live_consent())) WITH CHECK ((SELECT authz.has_live_consent()));
 """
 single_crate = true
 
 [[crates]]
 name = "connetto-schema"
-tables = ["account_events", "agent_consents", "app_blocks", "app_installations", "app_list_entries", "app_list_versions", "app_registration_codes", "app_wake_endpoints", "apps", "audit_events", "connetto_courier_notices", "connetto_epoch", "connetto_oplog_commits", "connetto_oplog_entries", "connetto_oplog_refusals", "connetto_oplog_rules", "connetto_oplog_xids", "connetto_policy_changes", "connetto_session_writers", "connetto_settlements", "connetto_sync_events", "connetto_writers", "device_certificate_numbers", "device_certificates", "device_enrolment_scopes", "device_enrolments", "grantees", "grants", "installation_blocks", "installation_optional_tables", "installation_permissions", "invitations", "login_provider_tokens", "login_sessions", "memberships", "namespaces", "organizations", "platform_audit_events", "platform_operators", "platform_user_blocks", "resources", "revoked_device_certificates", "share_links", "team_members", "teams", "user_blocks", "user_grants", "users"]
-types = ["public.connetto_change_op", "public.connetto_settle_outcome", "public.connetto_settle_path", "public.connetto_sync_operation", "authz.account_operation", "authz.audit_operation", "authz.device_attestation", "authz.grantee_kind", "authz.list_verb", "authz.membership_state", "authz.resource_kind", "authz.role", "authz.team_role"]
+tables = ["account_events", "agent_consents", "app_blocks", "app_installations", "app_list_entries", "app_list_versions", "app_registration_codes", "app_wake_endpoints", "apps", "audit_events", "connetto_courier_notices", "connetto_epoch", "connetto_file_attachments", "connetto_file_chunks", "connetto_file_manifest_chunks", "connetto_file_manifests", "connetto_file_traffic_days", "connetto_oplog_commits", "connetto_oplog_entries", "connetto_oplog_refusals", "connetto_oplog_rules", "connetto_oplog_xids", "connetto_policy_changes", "connetto_session_writers", "connetto_settlements", "connetto_sync_events", "connetto_writers", "device_certificate_numbers", "device_certificates", "device_enrolment_scopes", "device_enrolments", "grantees", "grants", "installation_blocks", "installation_optional_tables", "installation_permissions", "invitations", "login_provider_tokens", "login_sessions", "memberships", "namespaces", "organizations", "platform_audit_events", "platform_operators", "platform_user_blocks", "resources", "revoked_device_certificates", "share_links", "team_members", "teams", "user_blocks", "user_grants", "users"]
+types = ["public.connetto_change_op", "public.connetto_chunk_state", "public.connetto_settle_outcome", "public.connetto_settle_path", "public.connetto_sync_operation", "authz.account_operation", "authz.audit_operation", "authz.device_attestation", "authz.grantee_kind", "authz.list_verb", "authz.membership_state", "authz.resource_kind", "authz.role", "authz.team_role"]

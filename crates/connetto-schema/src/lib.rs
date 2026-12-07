@@ -133,6 +133,117 @@ pub mod public_connetto_change_op {
     }
 }
 #[cfg(feature = "models")]
+pub mod public_connetto_chunk_state {
+    pub mod sql_types {
+        #[derive(
+            Debug,
+            Clone,
+            Copy,
+            ::diesel::query_builder::QueryId,
+            ::diesel::sql_types::SqlType
+        )]
+        #[diesel(postgres_type(name = "connetto_chunk_state"))]
+        #[cfg_attr(feature = "sqlite", diesel(sqlite_type(name = "Text")))]
+        pub struct ConnettoChunkState;
+    }
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    #[derive(::diesel::AsExpression, ::diesel::FromSqlRow)]
+    #[diesel(sql_type = self::sql_types::ConnettoChunkState)]
+    pub enum ConnettoChunkState {
+        #[serde(rename = "pending")]
+        Pending,
+        #[serde(rename = "stored")]
+        Stored,
+        #[serde(rename = "deleting")]
+        Deleting,
+    }
+    impl ::diesel::serialize::ToSql<
+        self::sql_types::ConnettoChunkState,
+        ::diesel::pg::Pg,
+    > for ConnettoChunkState {
+        fn to_sql<'b>(
+            &'b self,
+            out: &mut ::diesel::serialize::Output<'b, '_, ::diesel::pg::Pg>,
+        ) -> ::diesel::serialize::Result {
+            let label: &[u8] = match *self {
+                Self::Pending => b"pending",
+                Self::Stored => b"stored",
+                Self::Deleting => b"deleting",
+            };
+            ::std::io::Write::write_all(out, label)?;
+            Ok(::diesel::serialize::IsNull::No)
+        }
+    }
+    impl ::diesel::deserialize::FromSql<
+        self::sql_types::ConnettoChunkState,
+        ::diesel::pg::Pg,
+    > for ConnettoChunkState {
+        fn from_sql(
+            value: ::diesel::pg::PgValue<'_>,
+        ) -> ::diesel::deserialize::Result<Self> {
+            match value.as_bytes() {
+                b"pending" => Ok(Self::Pending),
+                b"stored" => Ok(Self::Stored),
+                b"deleting" => Ok(Self::Deleting),
+                unknown => {
+                    Err(
+                        format!(
+                            "Unrecognized label of the `{}` enum type: {}",
+                            "public.connetto_chunk_state",
+                            String::from_utf8_lossy(unknown)
+                        )
+                            .into(),
+                    )
+                }
+            }
+        }
+    }
+    #[cfg(feature = "sqlite")]
+    impl ::diesel::serialize::ToSql<
+        self::sql_types::ConnettoChunkState,
+        ::diesel::sqlite::Sqlite,
+    > for ConnettoChunkState {
+        fn to_sql<'b>(
+            &'b self,
+            out: &mut ::diesel::serialize::Output<'b, '_, ::diesel::sqlite::Sqlite>,
+        ) -> ::diesel::serialize::Result {
+            out.set_value(
+                match *self {
+                    Self::Pending => "pending",
+                    Self::Stored => "stored",
+                    Self::Deleting => "deleting",
+                },
+            );
+            Ok(::diesel::serialize::IsNull::No)
+        }
+    }
+    #[cfg(feature = "sqlite")]
+    impl ::diesel::deserialize::FromSql<
+        self::sql_types::ConnettoChunkState,
+        ::diesel::sqlite::Sqlite,
+    > for ConnettoChunkState {
+        fn from_sql(
+            mut value: ::diesel::sqlite::SqliteValue<'_, '_, '_>,
+        ) -> ::diesel::deserialize::Result<Self> {
+            match value.read_text() {
+                "pending" => Ok(Self::Pending),
+                "stored" => Ok(Self::Stored),
+                "deleting" => Ok(Self::Deleting),
+                unknown => {
+                    Err(
+                        format!(
+                            "Unrecognized label of the `{}` enum type: {unknown}",
+                            "public.connetto_chunk_state"
+                        )
+                            .into(),
+                    )
+                }
+            }
+        }
+    }
+}
+#[cfg(feature = "models")]
 pub mod public_connetto_settle_outcome {
     pub mod sql_types {
         #[derive(
@@ -4254,6 +4365,775 @@ pub mod connetto_epoch_model {
 }
 #[cfg(feature = "models")]
 pub use connetto_epoch_model::*;
+#[cfg(feature = "models")]
+pub mod connetto_file_attachments_model {
+    #[derive(Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    #[derive(
+        ::diesel::Queryable,
+        ::diesel::Selectable,
+        ::diesel::Identifiable,
+        ::diesel_builders::prelude::TableModel
+    )]
+    ///A file attached to an ownable resource, readable by whoever reads the resource.
+    #[table_model(error = ::validation_errors::ValidationError)]
+    #[diesel(primary_key(resource_namespace_id, resource_id, file_id))]
+    #[table_model(
+        foreign_key(
+            (
+                organization_namespace_id,
+                organization_id,
+                resource_namespace_id,
+                resource_id,
+                resource_kind
+            ),
+            (
+                ::connetto_schema::resources::organization_namespace_id,
+                ::connetto_schema::resources::organization_id,
+                ::connetto_schema::resources::namespace_id,
+                ::connetto_schema::resources::id,
+                ::connetto_schema::resources::kind
+            )
+        )
+    )]
+    #[diesel(table_name = connetto_file_attachments)]
+    pub struct ConnettoFileAttachment {
+        ///Namespace of the organization owning the resource.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        organization_namespace_id: ::rosetta_uuid::Uuid,
+        ///Organization owning the resource, within its namespace.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        organization_id: ::rosetta_uuid::Uuid,
+        ///Namespace of the resource the file is attached to.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        resource_namespace_id: ::rosetta_uuid::Uuid,
+        ///Resource the file is attached to, within its namespace.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        resource_id: ::rosetta_uuid::Uuid,
+        ///Constant `ownable`, holding attachments to ownable resources.
+        #[table_model(generated)]
+        #[diesel(
+            sql_type = ::connetto_schema::authz_resource_kind::sql_types::ResourceKind
+        )]
+        resource_kind: ::connetto_schema::authz_resource_kind::ResourceKind,
+        ///32-byte content identity of the attached file.
+        file_id: Vec<u8>,
+        ///User who attached the file, `NULL` when a share link or an installation attached it.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        attached_by_user_id: Option<::rosetta_uuid::Uuid>,
+    }
+    impl ::diesel_builders::ValidateColumn<connetto_file_attachments::file_id>
+    for <connetto_file_attachments::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(file_id: &Vec<u8>) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if file_id.len() != 32usize {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::connetto_file_attachments::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[crate::connetto_file_attachments::file_id::NAME],
+                        "octet_length(file_id) = 32",
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ConnettoFileAttachment {
+        /// Returns the primary key of this row.
+        #[inline]
+        #[must_use]
+        pub fn key(&self) -> ConnettoFileAttachmentKey {
+            ConnettoFileAttachmentKey {
+                resource_namespace_id: self.resource_namespace_id,
+                resource_id: self.resource_id,
+                file_id: self.file_id.clone(),
+            }
+        }
+    }
+    ///The primary key of a row of `connetto_file_attachments`.
+    #[derive(Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    pub struct ConnettoFileAttachmentKey {
+        ///The `resource_namespace_id` column of the key.
+        pub resource_namespace_id: ::rosetta_uuid::Uuid,
+        ///The `resource_id` column of the key.
+        pub resource_id: ::rosetta_uuid::Uuid,
+        ///The `file_id` column of the key.
+        pub file_id: Vec<u8>,
+    }
+    ///Sets the primary key of a `connetto_file_attachments` row from one key on its builder.
+    pub trait SetConnettoFileAttachmentKey: Sized {
+        ///Sets every column of the primary key from `key`.
+        fn key_ref(&mut self, key: ConnettoFileAttachmentKey) -> &mut Self;
+        ///Sets every column of the primary key from `key`.
+        #[inline]
+        #[must_use]
+        fn key(mut self, key: ConnettoFileAttachmentKey) -> Self {
+            self.key_ref(key);
+            self
+        }
+    }
+    impl<T> SetConnettoFileAttachmentKey for T
+    where
+        T: ::diesel::associations::HasTable<Table = connetto_file_attachments::table>
+            + ::diesel_builders::SetColumn<
+                connetto_file_attachments::resource_namespace_id,
+            > + ::diesel_builders::SetColumn<connetto_file_attachments::resource_id>
+            + ::diesel_builders::SetColumn<connetto_file_attachments::file_id>,
+    {
+        #[inline]
+        fn key_ref(&mut self, key: ConnettoFileAttachmentKey) -> &mut Self {
+            ::diesel_builders::SetColumn::<
+                connetto_file_attachments::resource_namespace_id,
+            >::set_column(self, key.resource_namespace_id);
+            ::diesel_builders::SetColumn::<
+                connetto_file_attachments::resource_id,
+            >::set_column(self, key.resource_id);
+            ::diesel_builders::SetColumn::<
+                connetto_file_attachments::file_id,
+            >::set_column(self, key.file_id);
+            self
+        }
+    }
+    ///Checks and sets the primary key of a `connetto_file_attachments` row from one key on its builder.
+    pub trait TrySetConnettoFileAttachmentKey: Sized {
+        ///Checks and sets every column of the primary key from `key`.
+        ///
+        ///# Errors
+        ///
+        ///Returns a validation error if a column or a propagated value is rejected.
+        fn try_key_ref(
+            &mut self,
+            key: ConnettoFileAttachmentKey,
+        ) -> Result<&mut Self, ::validation_errors::ValidationError>;
+        ///Checks and sets every column of the primary key from `key`.
+        ///
+        ///# Errors
+        ///
+        ///Returns a validation error if a column or a propagated value is rejected.
+        #[inline]
+        fn try_key(
+            mut self,
+            key: ConnettoFileAttachmentKey,
+        ) -> Result<Self, ::validation_errors::ValidationError> {
+            self.try_key_ref(key)?;
+            Ok(self)
+        }
+    }
+    impl<T> TrySetConnettoFileAttachmentKey for T
+    where
+        T: ::diesel::associations::HasTable<Table = connetto_file_attachments::table>
+            + ::diesel_builders::TrySetColumn<
+                connetto_file_attachments::resource_namespace_id,
+            > + ::diesel_builders::TrySetColumn<connetto_file_attachments::resource_id>
+            + ::diesel_builders::TrySetColumn<connetto_file_attachments::file_id>,
+        ::validation_errors::ValidationError: From<
+            <T as ::diesel_builders::ValidateColumn<
+                connetto_file_attachments::resource_namespace_id,
+            >>::Error,
+        >,
+        ::validation_errors::ValidationError: From<
+            <T as ::diesel_builders::ValidateColumn<
+                connetto_file_attachments::resource_id,
+            >>::Error,
+        >,
+        ::validation_errors::ValidationError: From<
+            <T as ::diesel_builders::ValidateColumn<
+                connetto_file_attachments::file_id,
+            >>::Error,
+        >,
+    {
+        #[inline]
+        fn try_key_ref(
+            &mut self,
+            key: ConnettoFileAttachmentKey,
+        ) -> Result<&mut Self, ::validation_errors::ValidationError> {
+            ::diesel_builders::TrySetColumn::<
+                connetto_file_attachments::resource_namespace_id,
+            >::try_set_column(self, key.resource_namespace_id)?;
+            ::diesel_builders::TrySetColumn::<
+                connetto_file_attachments::resource_id,
+            >::try_set_column(self, key.resource_id)?;
+            ::diesel_builders::TrySetColumn::<
+                connetto_file_attachments::file_id,
+            >::try_set_column(self, key.file_id)?;
+            Ok(self)
+        }
+    }
+    impl ::diesel::expression_methods::EqAll<ConnettoFileAttachmentKey>
+    for (
+        connetto_file_attachments::resource_namespace_id,
+        connetto_file_attachments::resource_id,
+        connetto_file_attachments::file_id,
+    ) {
+        type Output = <(
+            connetto_file_attachments::resource_namespace_id,
+            connetto_file_attachments::resource_id,
+            connetto_file_attachments::file_id,
+        ) as ::diesel::expression_methods::EqAll<
+            (::rosetta_uuid::Uuid, ::rosetta_uuid::Uuid, Vec<u8>),
+        >>::Output;
+        #[inline]
+        fn eq_all(self, key: ConnettoFileAttachmentKey) -> Self::Output {
+            ::diesel::expression_methods::EqAll::eq_all(
+                self,
+                (key.resource_namespace_id, key.resource_id, key.file_id),
+            )
+        }
+    }
+    ::diesel::allow_tables_to_appear_in_same_query!(
+        connetto_file_attachments, ::connetto_schema::resources
+    );
+}
+#[cfg(feature = "models")]
+pub use connetto_file_attachments_model::*;
+#[cfg(feature = "models")]
+pub mod connetto_file_chunks_model {
+    #[derive(Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    #[derive(
+        ::diesel::Queryable,
+        ::diesel::Selectable,
+        ::diesel::Identifiable,
+        ::diesel_builders::prelude::TableModel
+    )]
+    ///Every chunk the store holds or is about to hold or reclaim, keyed by its content hash.
+    #[table_model(error = ::validation_errors::ValidationError)]
+    #[diesel(table_name = connetto_file_chunks)]
+    pub struct ConnettoFileChunk {
+        ///32-byte content hash of the chunk.
+        id: Vec<u8>,
+        ///Lifecycle of the chunk in the store.
+        #[infallible]
+        #[diesel(
+            sql_type = ::connetto_schema::public_connetto_chunk_state::sql_types::ConnettoChunkState
+        )]
+        state: ::connetto_schema::public_connetto_chunk_state::ConnettoChunkState,
+    }
+    impl ::diesel_builders::ValidateColumn<connetto_file_chunks::id>
+    for <connetto_file_chunks::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(id: &Vec<u8>) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if id.len() != 32usize {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::connetto_file_chunks::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[crate::connetto_file_chunks::id::NAME],
+                        "octet_length(id) = 32",
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+}
+#[cfg(feature = "models")]
+pub use connetto_file_chunks_model::*;
+#[cfg(feature = "models")]
+pub mod connetto_file_manifest_chunks_model {
+    #[derive(Clone, Default, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    #[derive(
+        ::diesel::Queryable,
+        ::diesel::Selectable,
+        ::diesel::Identifiable,
+        ::diesel::Associations,
+        ::diesel_builders::prelude::TableModel
+    )]
+    ///The ordered chunks of one upload.
+    #[table_model(error = ::validation_errors::ValidationError)]
+    #[diesel(
+        belongs_to(connetto_schema::ConnettoFileManifest, foreign_key = manifest_id)
+    )]
+    #[diesel(primary_key(manifest_id, position))]
+    #[table_model(
+        foreign_key((manifest_id), (::connetto_schema::connetto_file_manifests::id))
+    )]
+    #[diesel(table_name = connetto_file_manifest_chunks)]
+    pub struct ConnettoFileManifestChunk {
+        ///Upload the chunk belongs to.
+        #[infallible]
+        manifest_id: i64,
+        ///Zero-based position of the chunk in the file.
+        position: i64,
+        ///32-byte content hash of the chunk.
+        chunk_hash: Vec<u8>,
+        ///Size of the chunk in bytes.
+        chunk_len: i64,
+        ///Whether this upload's copy of the chunk reached the store.
+        #[table_model(database_default)]
+        #[infallible]
+        stored: bool,
+    }
+    impl ::diesel_builders::ValidateColumn<connetto_file_manifest_chunks::position>
+    for <connetto_file_manifest_chunks::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(position: &i64) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if position < &0i64 {
+                return Err(
+                    ::validation_errors::ValidationError::greater_than_value(
+                        <crate::connetto_file_manifest_chunks::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::connetto_file_manifest_chunks::position::NAME,
+                        0f64,
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::ValidateColumn<connetto_file_manifest_chunks::chunk_hash>
+    for <connetto_file_manifest_chunks::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(chunk_hash: &Vec<u8>) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if chunk_hash.len() != 32usize {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::connetto_file_manifest_chunks::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[crate::connetto_file_manifest_chunks::chunk_hash::NAME],
+                        "octet_length(chunk_hash) = 32",
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::ValidateColumn<connetto_file_manifest_chunks::chunk_len>
+    for <connetto_file_manifest_chunks::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(chunk_len: &i64) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if chunk_len <= &0i64 {
+                return Err(
+                    ::validation_errors::ValidationError::strictly_greater_than_value(
+                        <crate::connetto_file_manifest_chunks::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::connetto_file_manifest_chunks::chunk_len::NAME,
+                        0f64,
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ConnettoFileManifestChunk {
+        /// Returns the primary key of this row.
+        #[inline]
+        #[must_use]
+        pub fn key(&self) -> ConnettoFileManifestChunkKey {
+            ConnettoFileManifestChunkKey {
+                manifest_id: self.manifest_id,
+                position: self.position,
+            }
+        }
+    }
+    ///The primary key of a row of `connetto_file_manifest_chunks`.
+    #[derive(Copy, Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    pub struct ConnettoFileManifestChunkKey {
+        ///The `manifest_id` column of the key.
+        pub manifest_id: i64,
+        ///The `position` column of the key.
+        pub position: i64,
+    }
+    ///Sets the primary key of a `connetto_file_manifest_chunks` row from one key on its builder.
+    pub trait SetConnettoFileManifestChunkKey: Sized {
+        ///Sets every column of the primary key from `key`.
+        fn key_ref(&mut self, key: ConnettoFileManifestChunkKey) -> &mut Self;
+        ///Sets every column of the primary key from `key`.
+        #[inline]
+        #[must_use]
+        fn key(mut self, key: ConnettoFileManifestChunkKey) -> Self {
+            self.key_ref(key);
+            self
+        }
+    }
+    impl<T> SetConnettoFileManifestChunkKey for T
+    where
+        T: ::diesel::associations::HasTable<Table = connetto_file_manifest_chunks::table>
+            + ::diesel_builders::SetColumn<connetto_file_manifest_chunks::manifest_id>
+            + ::diesel_builders::SetColumn<connetto_file_manifest_chunks::position>,
+    {
+        #[inline]
+        fn key_ref(&mut self, key: ConnettoFileManifestChunkKey) -> &mut Self {
+            ::diesel_builders::SetColumn::<
+                connetto_file_manifest_chunks::manifest_id,
+            >::set_column(self, key.manifest_id);
+            ::diesel_builders::SetColumn::<
+                connetto_file_manifest_chunks::position,
+            >::set_column(self, key.position);
+            self
+        }
+    }
+    ///Checks and sets the primary key of a `connetto_file_manifest_chunks` row from one key on its builder.
+    pub trait TrySetConnettoFileManifestChunkKey: Sized {
+        ///Checks and sets every column of the primary key from `key`.
+        ///
+        ///# Errors
+        ///
+        ///Returns a validation error if a column or a propagated value is rejected.
+        fn try_key_ref(
+            &mut self,
+            key: ConnettoFileManifestChunkKey,
+        ) -> Result<&mut Self, ::validation_errors::ValidationError>;
+        ///Checks and sets every column of the primary key from `key`.
+        ///
+        ///# Errors
+        ///
+        ///Returns a validation error if a column or a propagated value is rejected.
+        #[inline]
+        fn try_key(
+            mut self,
+            key: ConnettoFileManifestChunkKey,
+        ) -> Result<Self, ::validation_errors::ValidationError> {
+            self.try_key_ref(key)?;
+            Ok(self)
+        }
+    }
+    impl<T> TrySetConnettoFileManifestChunkKey for T
+    where
+        T: ::diesel::associations::HasTable<Table = connetto_file_manifest_chunks::table>
+            + ::diesel_builders::TrySetColumn<connetto_file_manifest_chunks::manifest_id>
+            + ::diesel_builders::TrySetColumn<connetto_file_manifest_chunks::position>,
+        ::validation_errors::ValidationError: From<
+            <T as ::diesel_builders::ValidateColumn<
+                connetto_file_manifest_chunks::manifest_id,
+            >>::Error,
+        >,
+        ::validation_errors::ValidationError: From<
+            <T as ::diesel_builders::ValidateColumn<
+                connetto_file_manifest_chunks::position,
+            >>::Error,
+        >,
+    {
+        #[inline]
+        fn try_key_ref(
+            &mut self,
+            key: ConnettoFileManifestChunkKey,
+        ) -> Result<&mut Self, ::validation_errors::ValidationError> {
+            ::diesel_builders::TrySetColumn::<
+                connetto_file_manifest_chunks::manifest_id,
+            >::try_set_column(self, key.manifest_id)?;
+            ::diesel_builders::TrySetColumn::<
+                connetto_file_manifest_chunks::position,
+            >::try_set_column(self, key.position)?;
+            Ok(self)
+        }
+    }
+    impl ::diesel::expression_methods::EqAll<ConnettoFileManifestChunkKey>
+    for (
+        connetto_file_manifest_chunks::manifest_id,
+        connetto_file_manifest_chunks::position,
+    ) {
+        type Output = <(
+            connetto_file_manifest_chunks::manifest_id,
+            connetto_file_manifest_chunks::position,
+        ) as ::diesel::expression_methods::EqAll<(i64, i64)>>::Output;
+        #[inline]
+        fn eq_all(self, key: ConnettoFileManifestChunkKey) -> Self::Output {
+            ::diesel::expression_methods::EqAll::eq_all(
+                self,
+                (key.manifest_id, key.position),
+            )
+        }
+    }
+    ::diesel::allow_tables_to_appear_in_same_query!(
+        connetto_file_manifest_chunks, ::connetto_schema::connetto_file_manifests
+    );
+}
+#[cfg(feature = "models")]
+pub use connetto_file_manifest_chunks_model::*;
+#[cfg(feature = "models")]
+pub mod connetto_file_manifests_model {
+    #[derive(Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    #[derive(
+        ::diesel::Queryable,
+        ::diesel::Selectable,
+        ::diesel::Identifiable,
+        ::diesel_builders::prelude::TableModel
+    )]
+    ///One upload of a file by one uploader, a user, a share link or an installation.
+    #[table_model(error = ::validation_errors::ValidationError)]
+    #[table_model(record_error = ::validation_errors::ValidationError)]
+    #[table_model(surrogate_key)]
+    #[diesel(table_name = connetto_file_manifests)]
+    pub struct ConnettoFileManifest {
+        ///Database-generated manifest number.
+        id: i64,
+        ///32-byte content identity of the file.
+        file_id: Vec<u8>,
+        ///Declared size of the file in bytes.
+        #[infallible]
+        total_len: i64,
+        ///Bytes the server accepted for this upload so far.
+        #[table_model(database_default)]
+        accepted_len: i64,
+        ///Whether the upload completed and its file is servable.
+        #[table_model(database_default)]
+        #[infallible]
+        committed: bool,
+        ///Whether the store lost chunks this upload names, until a new upload restores them.
+        #[table_model(database_default)]
+        #[infallible]
+        lost: bool,
+        ///Declaration time, stamped by the database.
+        #[table_model(database_default)]
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_utc::diesel_impls::TimestampUTC)]
+        created_at: ::rosetta_utc::TimestampUTC,
+        ///User who uploaded the file, exclusive with the share link and the installation.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        uploader_user_id: Option<::rosetta_uuid::Uuid>,
+        ///Namespace of the share link the file was uploaded under.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        uploader_share_link_namespace_id: Option<::rosetta_uuid::Uuid>,
+        ///Share link the file was uploaded under, within its namespace.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        uploader_share_link_id: Option<::rosetta_uuid::Uuid>,
+        ///Namespace of the installation that uploaded the file.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        uploader_installation_namespace_id: Option<::rosetta_uuid::Uuid>,
+        ///Installation that uploaded the file, within its namespace.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        uploader_installation_id: Option<::rosetta_uuid::Uuid>,
+        ///Another account whose device carried the upload for the uploader, `NULL` for the uploader's own upload.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        carried_by_user_id: Option<::rosetta_uuid::Uuid>,
+    }
+    impl ::diesel_builders::ValidateColumn<connetto_file_manifests::file_id>
+    for <connetto_file_manifests::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(file_id: &Vec<u8>) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if file_id.len() != 32usize {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::connetto_file_manifests::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[crate::connetto_file_manifests::file_id::NAME],
+                        "octet_length(file_id) = 32",
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::ValidateColumn<connetto_file_manifests::accepted_len>
+    for <connetto_file_manifests::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(accepted_len: &i64) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if accepted_len < &0i64 {
+                return Err(
+                    ::validation_errors::ValidationError::greater_than_value(
+                        <crate::connetto_file_manifests::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::connetto_file_manifests::accepted_len::NAME,
+                        0f64,
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::ValidateRecord<connetto_file_manifests::table>
+    for <connetto_file_manifests::table as ::diesel_builders::TableExt>::NewValues {
+        #[inline]
+        fn validate_record(&self) -> Result<(), ::validation_errors::ValidationError> {
+            use diesel::Column;
+            if let (
+                Some(uploader_share_link_namespace_id),
+                Some(uploader_share_link_id),
+            ) = (
+                <Self as diesel_builders::MayGetColumn<
+                    connetto_file_manifests::uploader_share_link_namespace_id,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    connetto_file_manifests::uploader_share_link_id,
+                >>::may_get_column_ref(self),
+            )
+                && (*uploader_share_link_namespace_id).is_none()
+                    != (*uploader_share_link_id).is_none()
+            {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::connetto_file_manifests::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[
+                            crate::connetto_file_manifests::uploader_share_link_namespace_id::NAME,
+                            crate::connetto_file_manifests::uploader_share_link_id::NAME,
+                        ],
+                        "(uploader_share_link_namespace_id IS NULL) = (uploader_share_link_id IS NULL)",
+                    ),
+                );
+            }
+            if let (
+                Some(uploader_installation_namespace_id),
+                Some(uploader_installation_id),
+            ) = (
+                <Self as diesel_builders::MayGetColumn<
+                    connetto_file_manifests::uploader_installation_namespace_id,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    connetto_file_manifests::uploader_installation_id,
+                >>::may_get_column_ref(self),
+            )
+                && (*uploader_installation_namespace_id).is_none()
+                    != (*uploader_installation_id).is_none()
+            {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::connetto_file_manifests::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[
+                            crate::connetto_file_manifests::uploader_installation_namespace_id::NAME,
+                            crate::connetto_file_manifests::uploader_installation_id::NAME,
+                        ],
+                        "(uploader_installation_namespace_id IS NULL) = (uploader_installation_id IS NULL)",
+                    ),
+                );
+            }
+            if let (
+                Some(uploader_user_id),
+                Some(uploader_share_link_id),
+                Some(uploader_installation_id),
+            ) = (
+                <Self as diesel_builders::MayGetColumn<
+                    connetto_file_manifests::uploader_user_id,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    connetto_file_manifests::uploader_share_link_id,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    connetto_file_manifests::uploader_installation_id,
+                >>::may_get_column_ref(self),
+            )
+                && !(((((*uploader_user_id).is_some()
+                    && (*uploader_share_link_id).is_none())
+                    && (*uploader_installation_id).is_none())
+                    || (((*uploader_user_id).is_none()
+                        && (*uploader_share_link_id).is_some())
+                        && (*uploader_installation_id).is_none()))
+                    || (((*uploader_user_id).is_none()
+                        && (*uploader_share_link_id).is_none())
+                        && (*uploader_installation_id).is_some()))
+            {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::connetto_file_manifests::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[
+                            crate::connetto_file_manifests::uploader_user_id::NAME,
+                            crate::connetto_file_manifests::uploader_share_link_id::NAME,
+                            crate::connetto_file_manifests::uploader_installation_id::NAME,
+                        ],
+                        "(uploader_user_id IS NOT NULL AND uploader_share_link_id IS NULL AND uploader_installation_id IS NULL) OR (uploader_user_id IS NULL AND uploader_share_link_id IS NOT NULL AND uploader_installation_id IS NULL) OR (uploader_user_id IS NULL AND uploader_share_link_id IS NULL AND uploader_installation_id IS NOT NULL)",
+                    ),
+                );
+            }
+            if let (Some(accepted_len), Some(total_len)) = (
+                <Self as diesel_builders::MayGetColumn<
+                    connetto_file_manifests::accepted_len,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    connetto_file_manifests::total_len,
+                >>::may_get_column_ref(self),
+            ) && accepted_len > total_len
+            {
+                return Err(
+                    ::validation_errors::ValidationError::smaller_than(
+                        <crate::connetto_file_manifests::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::connetto_file_manifests::accepted_len::NAME,
+                        crate::connetto_file_manifests::total_len::NAME,
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+}
+#[cfg(feature = "models")]
+pub use connetto_file_manifests_model::*;
+#[cfg(feature = "models")]
+pub mod connetto_file_traffic_days_model {
+    #[derive(Copy, Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    #[derive(
+        ::diesel::Queryable,
+        ::diesel::Selectable,
+        ::diesel::Identifiable,
+        ::diesel_builders::prelude::TableModel
+    )]
+    ///Bytes the deployment served and accepted on each UTC day.
+    #[table_model(error = ::validation_errors::ValidationError)]
+    #[diesel(table_name = connetto_file_traffic_days)]
+    pub struct ConnettoFileTrafficDay {
+        ///UTC day the totals cover.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_time::diesel_impls::Date)]
+        id: ::rosetta_time::Date,
+        ///Bytes served that day.
+        #[table_model(database_default)]
+        served_len: i64,
+        ///Bytes accepted that day.
+        #[table_model(database_default)]
+        accepted_len: i64,
+    }
+    impl ::diesel_builders::ValidateColumn<connetto_file_traffic_days::served_len>
+    for <connetto_file_traffic_days::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(served_len: &i64) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if served_len < &0i64 {
+                return Err(
+                    ::validation_errors::ValidationError::greater_than_value(
+                        <crate::connetto_file_traffic_days::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::connetto_file_traffic_days::served_len::NAME,
+                        0f64,
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::ValidateColumn<connetto_file_traffic_days::accepted_len>
+    for <connetto_file_traffic_days::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(accepted_len: &i64) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if accepted_len < &0i64 {
+                return Err(
+                    ::validation_errors::ValidationError::greater_than_value(
+                        <crate::connetto_file_traffic_days::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::connetto_file_traffic_days::accepted_len::NAME,
+                        0f64,
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+}
+#[cfg(feature = "models")]
+pub use connetto_file_traffic_days_model::*;
 #[cfg(feature = "models")]
 pub mod connetto_oplog_commits_model {
     #[derive(Copy, Clone, Default, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]

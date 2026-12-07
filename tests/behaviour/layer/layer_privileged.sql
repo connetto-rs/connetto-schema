@@ -55,6 +55,8 @@ SELECT is((SELECT relreplident FROM pg_class WHERE oid = 'connetto_policy_change
 \set publication connetto_pub_17
 \set major 17
 \i /schema/layers/connetto/privileged/install.sql
+\i /schema/layers/connetto/007-file-caps/down.sql
+\i /schema/layers/connetto/006-files/down.sql
 \i /schema/layers/connetto/005-caps/down.sql
 \i /schema/layers/connetto/004-oplog/down.sql
 \i /schema/layers/connetto/003-sync-events/down.sql

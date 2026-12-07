@@ -1,4 +1,6 @@
-use crate::sqlippy::prelude::{Constrainer, DefaultConstrainer, ParserDB, TargetName};
+use crate::sqlippy::prelude::{
+    Constrainer, DefaultConstrainer, ParserDB, ReferentialEvent, TargetName,
+};
 
 /// Applies the connetto layer expectations recorded under U1 to U10.
 pub(super) fn allow(constrainer: &mut DefaultConstrainer<ParserDB>) {
@@ -34,6 +36,19 @@ pub(super) fn allow(constrainer: &mut DefaultConstrainer<ParserDB>) {
             "connetto_oplog_refusals_log_service",
         ),
         ("connetto_oplog_rules", "connetto_oplog_rules_log_service"),
+        (
+            "connetto_file_manifests",
+            "connetto_file_manifests_file_service",
+        ),
+        (
+            "connetto_file_manifest_chunks",
+            "connetto_file_manifest_chunks_file_service",
+        ),
+        ("connetto_file_chunks", "connetto_file_chunks_file_service"),
+        (
+            "connetto_file_traffic_days",
+            "connetto_file_traffic_days_file_service",
+        ),
     ] {
         constrainer.allow_policy(
             "unconditional_client_write_policy",
@@ -45,6 +60,35 @@ pub(super) fn allow(constrainer: &mut DefaultConstrainer<ParserDB>) {
     for function in ["connetto_oplog_add_major", "connetto_oplog_drop_major"] {
         constrainer.allow_function("exposed_definer_over_protected_table", table(function));
     }
+    // Deleting a resource deletes its attachments, and deleting an upload deletes its chunk list
+    for (child, key) in [
+        (
+            "connetto_file_attachments",
+            "connetto_file_attachments_organization_namespace_id_organi_fkey",
+        ),
+        (
+            "connetto_file_manifest_chunks",
+            "connetto_file_manifest_chunks_manifest_id_fkey",
+        ),
+    ] {
+        constrainer.allow_referential_action(
+            "cascade_into_row_level_security_table",
+            table(child),
+            key,
+            ReferentialEvent::Delete,
+        );
+    }
+    // A caller attaches only to a resource it writes, and so reads, as with grants
+    constrainer.allow_index(
+        "unique_key_existence_oracle",
+        table("connetto_file_attachments"),
+        "connetto_file_attachments_pkey",
+    );
+    // Only the file service writes uploads, and an uploader arm opens only the upload's own state
+    constrainer.allow_table(
+        "unaudited_authority_table",
+        table("connetto_file_manifests"),
+    );
     // A number writer has no device key, so many rows hold NULL there
     constrainer.allow_table("nullable_unique_column", table("connetto_writers"));
     // The epoch is one row

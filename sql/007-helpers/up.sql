@@ -153,6 +153,13 @@ LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_te
       IN (SELECT * FROM authz_private.blocking_organizations(caller_kind)))
 $$;
 
+-- Finds the organizations where the caller's membership is deactivated, for excluding their user grants.
+CREATE FUNCTION authz_private.deactivated_organizations(caller_kind TEXT) RETURNS TABLE (namespace_id UUID, id UUID)
+LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
+  SELECT membership.organization_namespace_id, membership.organization_id FROM public.memberships membership
+  WHERE membership.user_id = (SELECT authz_private.user_id(caller_kind)) AND membership.state = 'deactivated'::authz.membership_state
+$$;
+
 -- Collects eligible audiences, links, memberships and ancestor teams for grant evaluation.
 CREATE FUNCTION authz_private.caller_grantees(caller_kind TEXT) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
@@ -214,13 +221,8 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog
     AND ((SELECT authz.acting_installation_id()) IS NULL
       OR (permission.organization_namespace_id, permission.organization_id, 'organization'::authz.resource_kind)
         IN (SELECT * FROM authz_private.capped_kinds(caller_kind, 'reader')))
-    AND NOT EXISTS (
-      SELECT 1 FROM public.memberships membership
-      WHERE membership.organization_namespace_id = permission.organization_namespace_id
-        AND membership.organization_id = permission.organization_id
-        AND membership.user_id = permission.user_id
-        AND membership.state = 'deactivated'::authz.membership_state
-    )
+    AND NOT ((permission.organization_namespace_id, permission.organization_id)
+      IN (SELECT * FROM authz_private.deactivated_organizations(caller_kind)))
 $$;
 
 -- Traverses granted containers and their folder or project descendants for residual access checks.
@@ -450,6 +452,7 @@ ALTER FUNCTION authz_private.writer_sharable_resources(TEXT) OWNER TO authz_owne
 ALTER FUNCTION authz_private.sharable_grants(TEXT) OWNER TO authz_owner;
 ALTER FUNCTION authz_private.sharable_resources(TEXT) OWNER TO authz_owner;
 ALTER FUNCTION authz_private.member_organizations(TEXT) OWNER TO authz_owner;
+ALTER FUNCTION authz_private.deactivated_organizations(TEXT) OWNER TO authz_owner;
 ALTER FUNCTION authz_private.co_member_users(TEXT) OWNER TO authz_owner;
 ALTER FUNCTION authz_private.administered_teams(TEXT) OWNER TO authz_owner;
 ALTER FUNCTION authz_private.team_admin_organizations(TEXT) OWNER TO authz_owner;

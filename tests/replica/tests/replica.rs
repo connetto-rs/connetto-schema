@@ -7,21 +7,19 @@ use connetto_schema_lint::{
     sqlippy::prelude::{Constrainer, DefaultConstrainer, Deployment, Level, ParserDB, TargetName},
 };
 use connetto_schema_replica::{
-    Principal, Replica, SERVER_DERIVED_TABLES, Scenario, Translation, regex_functions,
+    Principal, Replica, SELECTION, SERVER_DERIVED_TABLES, Scenario, Translation, regex_functions,
     setting_function,
 };
 use pg2sqlite::prelude::{Placement, TranslationWarning};
 use sql_traits::prelude::{ColumnLike, DatabaseLike, ForeignKeyLike, ParseOptions, TableLike};
 use sqlparser::dialect::SQLiteDialect;
 
-/// The warning list the translation is held to.
-const WARNINGS: &str = "warnings.txt";
-
 /// The translation loads into SQLite, passes both PRAGMA checks and reports
 /// exactly the committed warnings. `UPDATE_EXPECT=1` rewrites the list.
 #[test]
 fn translation_loads() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(WARNINGS);
+    let warnings = SELECTION.warnings();
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(warnings);
     let mut actual = String::new();
     for kind in ACTING_ROLES {
         let principal = Principal::new(kind, []).expect("declared caller kind");
@@ -38,8 +36,27 @@ fn translation_loads() {
     let expected = std::fs::read_to_string(&path).unwrap_or_default();
     assert!(
         expected == actual,
-        "the translation's warnings differ from {WARNINGS}, rerun with UPDATE_EXPECT=1 and review the diff\n{actual}"
+        "the translation's warnings differ from {warnings}, rerun with UPDATE_EXPECT=1 and review the diff\n{actual}"
     );
+}
+
+/// No caller kind's replica holds a table of the connetto layer.
+#[test]
+fn replicas_hold_no_layer_table() {
+    for kind in ACTING_ROLES {
+        let principal = Principal::new(kind, []).expect("declared caller kind");
+        let layer_tables: Vec<&str> = principal
+            .translation()
+            .manifest
+            .iter()
+            .map(|entry| entry.logical.as_str())
+            .filter(|table| table.starts_with("connetto_"))
+            .collect();
+        assert!(
+            layer_tables.is_empty(),
+            "the {kind} replica holds {layer_tables:?}"
+        );
+    }
 }
 
 /// Every scenario agrees on both engines.

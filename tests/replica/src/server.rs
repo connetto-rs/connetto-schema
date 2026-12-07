@@ -16,7 +16,7 @@ use diesel::{
 };
 
 use crate::{
-    ColumnKind, HarnessError, Principal, TRANSLATIONS, TableShape, Verdict, ViewRows,
+    ColumnKind, HarnessError, Principal, SELECTION, TRANSLATIONS, TableShape, Verdict, ViewRows,
     error::Context,
     model::{Line, cells, quote},
 };
@@ -40,9 +40,6 @@ diesel::table! {
 diesel::define_sql_function! {
     fn has_column_privilege(role: Text, table: Text, column: Text, privilege: Text) -> Bool;
 }
-
-/// The database every scenario database is cloned from.
-const TEMPLATE: &str = "schema_template";
 
 /// The connected server's major version, shared by translation and scenarios.
 pub(crate) static POSTGRES_MAJOR: LazyLock<u16> = LazyLock::new(|| {
@@ -91,8 +88,9 @@ fn prepare_database(name: &str) -> Result<PgConnection, HarnessError> {
         .context(|| format!("dropping {name}"))?;
     admin
         .batch_execute(&format!(
-            "CREATE DATABASE {} TEMPLATE {TEMPLATE}",
-            quote(name)
+            "CREATE DATABASE {} TEMPLATE {}",
+            quote(name),
+            SELECTION.template()
         ))
         .context(|| format!("creating {name}"))?;
     let mut connection = connect(&format!("{base}/{name}"))?;

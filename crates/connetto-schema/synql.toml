@@ -15,6 +15,9 @@ CREATE ROLE account_service NOLOGIN;
 CREATE ROLE enrolment_service NOLOGIN;
 CREATE ROLE account_auditor NOLOGIN;
 CREATE ROLE abuse_service NOLOGIN;
+CREATE ROLE connetto_layer_owner NOLOGIN;
+CREATE ROLE connetto_sync_service NOLOGIN;
+CREATE ROLE connetto_log_service NOLOGIN;
 
 CREATE SCHEMA authz;
 REVOKE ALL ON SCHEMA authz FROM PUBLIC;
@@ -5024,10 +5027,677 @@ REVOKE ALL ON FUNCTION authz.impose_platform_user_block(UUID,TIMESTAMPTZ), authz
 GRANT EXECUTE ON FUNCTION authz.impose_platform_user_block(UUID,TIMESTAMPTZ),authz.lift_platform_user_block(UUID),
   authz.platform_user_block(UUID) TO abuse_service;
 GRANT EXECUTE ON FUNCTION authz.platform_user_block(UUID) TO account_service;
+
+-- The layer's roles reach no core object.
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM connetto_layer_owner, connetto_sync_service, connetto_log_service;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM connetto_layer_owner, connetto_sync_service, connetto_log_service;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA authz, authz_private, authz_write
+  FROM connetto_layer_owner, connetto_sync_service, connetto_log_service;
+GRANT CREATE ON SCHEMA public TO connetto_layer_owner;
+ALTER DEFAULT PRIVILEGES FOR ROLE connetto_layer_owner REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
+
+-- The PostgreSQL cluster a connetto server last confirmed after the restore actions it requires.
+CREATE TABLE connetto_epoch (
+  -- Constant `true` holding the table to one row.
+  singleton BOOLEAN PRIMARY KEY DEFAULT true CHECK (singleton),
+  -- Decimal `system_identifier` of the confirmed cluster.
+  system_identifier TEXT NOT NULL CHECK (system_identifier ~ '^[0-9]{1,20}$')
+);
+ALTER TABLE connetto_epoch OWNER TO connetto_layer_owner;
+ALTER TABLE connetto_epoch ENABLE ROW LEVEL SECURITY;
+ALTER TABLE connetto_epoch FORCE ROW LEVEL SECURITY;
+
+-- The marker a migration flips after changing policies, which every major's publication carries to its server.
+CREATE TABLE connetto_policy_changes (
+  -- Constant `true` holding the table to one row.
+  singleton BOOLEAN PRIMARY KEY DEFAULT true CHECK (singleton),
+  -- Flipped by every policy change, so each one publishes an update.
+  changed BOOLEAN NOT NULL DEFAULT false
+);
+INSERT INTO connetto_policy_changes (singleton) VALUES (true);
+ALTER TABLE connetto_policy_changes REPLICA IDENTITY FULL;
+ALTER TABLE connetto_policy_changes OWNER TO connetto_layer_owner;
+ALTER TABLE connetto_policy_changes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE connetto_policy_changes FORCE ROW LEVEL SECURITY;
+
+REVOKE ALL ON TABLE connetto_epoch, connetto_policy_changes
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, authz_mover, identity_writer, app_registrar,
+  account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service;
+GRANT SELECT, INSERT (system_identifier), UPDATE (system_identifier) ON connetto_epoch TO connetto_sync_service;
+GRANT SELECT ON connetto_policy_changes TO connetto_sync_service;
+CREATE POLICY connetto_epoch_sync_service ON connetto_epoch TO connetto_sync_service USING (true) WITH CHECK (true);
+CREATE POLICY connetto_policy_changes_sync_service ON connetto_policy_changes FOR SELECT TO connetto_sync_service USING (true);
+CREATE POLICY connetto_policy_changes_owner_select ON connetto_policy_changes FOR SELECT TO connetto_layer_owner USING (true);
+CREATE POLICY connetto_policy_changes_owner_update ON connetto_policy_changes FOR UPDATE TO connetto_layer_owner
+  USING (true) WITH CHECK (true);
+
+-- Flips the policy marker for a deployment migration granted `EXECUTE` and for the privileged event trigger.
+CREATE FUNCTION public.connetto_mark_policy_changes() RETURNS VOID
+LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  UPDATE public.connetto_policy_changes SET changed = NOT changed WHERE singleton
+$$;
+ALTER FUNCTION public.connetto_mark_policy_changes() OWNER TO connetto_layer_owner;
+REVOKE ALL ON FUNCTION public.connetto_mark_policy_changes()
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, authz_mover, identity_writer, app_registrar,
+  account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service;
+
+-- Delivery paths that settle a write, `direct` from its author, `restore` from an archive and `courier` through another account.
+CREATE TYPE connetto_settle_path AS ENUM ('direct', 'restore', 'courier');
+-- Answers the server gave a settled write.
+CREATE TYPE connetto_settle_outcome AS ENUM ('applied', 'rejected', 'conflict');
+
+-- Server-issued writers, each a device key or a number issued under a secret, with the frontier of its settled writes.
+CREATE TABLE connetto_writers (
+  -- Database-generated writer number.
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  -- Account the writer belongs to, kept after the account is erased, or `NULL` for an anonymous caller.
+  user_id UUID,
+  -- Login session holding a number writer issued to a caller with no identity.
+  session_id UUID,
+  -- 32-byte identifier of the device key of a device writer.
+  device_key BYTEA UNIQUE CHECK (octet_length(device_key) = 32),
+  -- Highest settled sequence, `0` before the first settlement.
+  frontier BIGINT NOT NULL DEFAULT 0 CHECK (frontier >= 0),
+  -- 32-byte chain hash of the frontier entry, `NULL` before the first settlement.
+  head BYTEA CHECK (octet_length(head) = 32),
+  -- Time the writer retired, stamped by the database, or `NULL` while it writes.
+  retired_at TIMESTAMPTZ,
+  -- 32-byte hash of the secret a number writer is issued under.
+  secret_hash BYTEA CHECK (octet_length(secret_hash) = 32),
+  CHECK ((frontier = 0) = (head IS NULL)),
+  CHECK (device_key IS NULL OR secret_hash IS NULL),
+  CHECK (session_id IS NULL OR (device_key IS NULL AND user_id IS NULL))
+);
+ALTER TABLE connetto_writers REPLICA IDENTITY FULL;
+ALTER TABLE connetto_writers OWNER TO connetto_layer_owner;
+ALTER TABLE connetto_writers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE connetto_writers FORCE ROW LEVEL SECURITY;
+
+-- Stamps a writer's retirement with the database clock.
+CREATE FUNCTION public.connetto_writers_stamp_retirement() RETURNS TRIGGER
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  IF NEW.retired_at IS NOT NULL THEN
+    NEW.retired_at := now();
+  END IF;
+  RETURN NEW;
+END
+$$;
+ALTER FUNCTION public.connetto_writers_stamp_retirement() OWNER TO connetto_layer_owner;
+REVOKE ALL ON FUNCTION public.connetto_writers_stamp_retirement() FROM PUBLIC;
+-- Setting a writer's retirement stores the database's time instead of the writer's.
+CREATE TRIGGER connetto_writers_stamp_retirement BEFORE INSERT OR UPDATE OF retired_at ON connetto_writers
+  FOR EACH ROW EXECUTE FUNCTION public.connetto_writers_stamp_retirement();
+
+-- Settled writes, each answering a redelivery of the same writer and sequence with its stored outcome.
+CREATE TABLE connetto_settlements (
+  -- Writer whose write settled.
+  writer_id BIGINT NOT NULL REFERENCES connetto_writers(id) ON DELETE CASCADE,
+  -- Positive sequence of the write within its writer.
+  seq BIGINT NOT NULL CHECK (seq > 0),
+  -- 32-byte chain hash of the settled entry.
+  entry_hash BYTEA NOT NULL CHECK (octet_length(entry_hash) = 32),
+  -- 32-byte chain hash the entry was hashed under.
+  previous_hash BYTEA NOT NULL CHECK (octet_length(previous_hash) = 32),
+  -- Answer the server gave the write.
+  outcome connetto_settle_outcome NOT NULL,
+  -- JSON object detailing a rejection or a conflict, `NULL` for an applied write.
+  detail JSONB CHECK (jsonb_typeof(detail) = 'object'),
+  -- Delivery path that settled the write.
+  path connetto_settle_path NOT NULL,
+  -- Settlement time, defaulting to the current transaction time.
+  settled_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (writer_id, seq),
+  CHECK ((outcome = 'applied'::connetto_settle_outcome) = (detail IS NULL))
+);
+ALTER TABLE connetto_settlements REPLICA IDENTITY FULL;
+ALTER TABLE connetto_settlements OWNER TO connetto_layer_owner;
+ALTER TABLE connetto_settlements ENABLE ROW LEVEL SECURITY;
+ALTER TABLE connetto_settlements FORCE ROW LEVEL SECURITY;
+
+-- Login sessions that bound a writer, kept independently of the session's lifetime.
+CREATE TABLE connetto_session_writers (
+  -- Login session that bound the writer.
+  session_id UUID NOT NULL,
+  -- Writer the session bound.
+  writer_id BIGINT NOT NULL REFERENCES connetto_writers(id) ON DELETE CASCADE,
+  -- Writer frontier plus one at the session's first bind.
+  first_seq BIGINT NOT NULL CHECK (first_seq > 0),
+  -- Time of the session's first bind, defaulting to the current transaction time.
+  bound_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (session_id, writer_id)
+);
+-- Supports cascading writer deletion.
+CREATE INDEX ON connetto_session_writers(writer_id);
+ALTER TABLE connetto_session_writers OWNER TO connetto_layer_owner;
+ALTER TABLE connetto_session_writers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE connetto_session_writers FORCE ROW LEVEL SECURITY;
+
+-- Outcomes of couriered writes awaiting acknowledgement by their author.
+CREATE TABLE connetto_courier_notices (
+  -- Database-generated notice identifier.
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  -- Author of the couriered write.
+  user_id UUID NOT NULL,
+  -- Account that couriered the write.
+  courier_user_id UUID NOT NULL,
+  -- 32-byte identifier of the author's device key.
+  device_key BYTEA NOT NULL CHECK (octet_length(device_key) = 32),
+  -- Positive sequence of the couriered write.
+  seq BIGINT NOT NULL CHECK (seq > 0),
+  -- Answer the server gave the couriered write.
+  outcome connetto_settle_outcome NOT NULL,
+  -- JSON object detailing a rejection or a conflict, `NULL` for an applied write.
+  detail JSONB CHECK (jsonb_typeof(detail) = 'object'),
+  CHECK ((outcome = 'applied'::connetto_settle_outcome) = (detail IS NULL))
+);
+-- Supports reading an author's pending notices.
+CREATE INDEX ON connetto_courier_notices(user_id);
+ALTER TABLE connetto_courier_notices OWNER TO connetto_layer_owner;
+ALTER TABLE connetto_courier_notices ENABLE ROW LEVEL SECURITY;
+ALTER TABLE connetto_courier_notices FORCE ROW LEVEL SECURITY;
+
+REVOKE ALL ON TABLE connetto_writers, connetto_settlements, connetto_session_writers, connetto_courier_notices
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, authz_mover, identity_writer, app_registrar,
+  account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service;
+REVOKE ALL ON SEQUENCE connetto_writers_id_seq, connetto_courier_notices_id_seq
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, authz_mover, identity_writer, app_registrar,
+  account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service;
+GRANT SELECT, INSERT (user_id, session_id, device_key, retired_at, secret_hash), UPDATE (frontier, head, retired_at)
+  ON connetto_writers TO connetto_sync_service;
+GRANT SELECT, INSERT (writer_id, seq, entry_hash, previous_hash, outcome, detail, path), UPDATE (outcome, detail), DELETE
+  ON connetto_settlements TO connetto_sync_service;
+GRANT SELECT, INSERT (session_id, writer_id, first_seq) ON connetto_session_writers TO connetto_sync_service;
+GRANT SELECT, INSERT (user_id, courier_user_id, device_key, seq, outcome, detail), DELETE
+  ON connetto_courier_notices TO connetto_sync_service;
+CREATE POLICY connetto_writers_sync_service ON connetto_writers TO connetto_sync_service USING (true) WITH CHECK (true);
+CREATE POLICY connetto_settlements_sync_service ON connetto_settlements TO connetto_sync_service USING (true) WITH CHECK (true);
+CREATE POLICY connetto_session_writers_sync_service ON connetto_session_writers TO connetto_sync_service USING (true) WITH CHECK (true);
+CREATE POLICY connetto_courier_notices_sync_service ON connetto_courier_notices TO connetto_sync_service USING (true) WITH CHECK (true);
+
+-- Synchronization operations recorded in sync events.
+CREATE TYPE connetto_sync_operation AS ENUM (
+  'write_forked', 'write_redelivered', 'write_couriered', 'data_downloaded', 'data_erased', 'content_carried'
+);
+
+-- Synchronization events recorded for auditing, kept after the accounts and writers they name are gone.
+CREATE TABLE connetto_sync_events (
+  -- Database-generated sync event identifier.
+  id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  -- Event time, defaulting to the current transaction time.
+  at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  -- Synchronization operation the event records.
+  operation connetto_sync_operation NOT NULL,
+  -- Login session that caused the event, if any.
+  session_id UUID,
+  -- Account the event concerns, the author of a write or the owner of data or content.
+  user_id UUID,
+  -- Operator who acted on a data request made without a session.
+  operator_id UUID,
+  -- Writer of the write the event concerns.
+  writer_id BIGINT,
+  -- Positive sequence of the write the event concerns.
+  seq BIGINT CHECK (seq > 0),
+  -- Delivery path of the stored settlement.
+  path connetto_settle_path,
+  -- Delivery path of the arriving copy.
+  other_path connetto_settle_path,
+  -- Account that couriered a write or carried content.
+  courier_user_id UUID,
+  -- 32-byte identifier of carried content.
+  file_id BYTEA CHECK (octet_length(file_id) = 32),
+  -- 32-byte hash of the query list a download ran.
+  query_list_hash BYTEA CHECK (octet_length(query_list_hash) = 32),
+  -- Size in bytes of the archive a download produced.
+  archive_size BIGINT CHECK (archive_size >= 0),
+  CHECK ((operation IN ('write_forked'::connetto_sync_operation, 'write_redelivered'::connetto_sync_operation, 'write_couriered'::connetto_sync_operation)) = (writer_id IS NOT NULL)),
+  CHECK ((writer_id IS NULL) = (seq IS NULL) AND (seq IS NULL) = (path IS NULL) AND (path IS NULL) = (other_path IS NULL)),
+  CHECK (operation <> 'write_couriered'::connetto_sync_operation OR (session_id IS NOT NULL AND courier_user_id IS NOT NULL
+    AND path = 'courier'::connetto_settle_path AND other_path = 'courier'::connetto_settle_path)),
+  CHECK (courier_user_id IS NULL OR operation IN ('write_couriered'::connetto_sync_operation, 'content_carried'::connetto_sync_operation)),
+  CHECK (operator_id IS NULL OR operation IN ('data_downloaded'::connetto_sync_operation, 'data_erased'::connetto_sync_operation)),
+  CHECK (operation NOT IN ('data_downloaded'::connetto_sync_operation, 'data_erased'::connetto_sync_operation)
+    OR (user_id IS NOT NULL AND (session_id IS NULL) <> (operator_id IS NULL))),
+  CHECK ((operation = 'data_downloaded'::connetto_sync_operation) = (query_list_hash IS NOT NULL)),
+  CHECK ((query_list_hash IS NULL) = (archive_size IS NULL)),
+  CHECK ((operation = 'content_carried'::connetto_sync_operation) = (file_id IS NOT NULL)),
+  CHECK (operation <> 'content_carried'::connetto_sync_operation OR session_id IS NOT NULL)
+);
+-- Supports courier receipt lookups by writer and sequence.
+CREATE INDEX ON connetto_sync_events(writer_id, seq);
+ALTER TABLE connetto_sync_events REPLICA IDENTITY FULL;
+ALTER TABLE connetto_sync_events OWNER TO connetto_layer_owner;
+ALTER TABLE connetto_sync_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE connetto_sync_events FORCE ROW LEVEL SECURITY;
+
+REVOKE ALL ON TABLE connetto_sync_events
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, authz_mover, identity_writer, app_registrar,
+  account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service;
+REVOKE ALL ON SEQUENCE connetto_sync_events_id_seq
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, authz_mover, identity_writer, app_registrar,
+  account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service;
+GRANT SELECT, INSERT (operation, session_id, user_id, operator_id, writer_id, seq, path, other_path, courier_user_id, file_id,
+  query_list_hash, archive_size) ON connetto_sync_events TO connetto_sync_service;
+CREATE POLICY connetto_sync_events_sync_service_select ON connetto_sync_events FOR SELECT TO connetto_sync_service USING (true);
+CREATE POLICY connetto_sync_events_sync_service_insert ON connetto_sync_events FOR INSERT TO connetto_sync_service WITH CHECK (true);
+
+-- Change kinds recorded in the reconnect log.
+CREATE TYPE connetto_change_op AS ENUM ('insert', 'update', 'delete', 'truncate', 'refused', 'rules');
+
+-- Reconnect log of each schema major, partitioned by major.
+CREATE TABLE connetto_oplog_entries (
+  -- Schema major whose server appended the entry.
+  major BIGINT NOT NULL CHECK (major > 0),
+  -- Commit position of the entry's transaction.
+  commit_lsn BIGINT NOT NULL,
+  -- Transaction identifier of the entry.
+  xid BIGINT NOT NULL,
+  -- Position of the entry within its transaction.
+  ordinal BIGINT NOT NULL,
+  -- Table the entry changed.
+  table_name TEXT NOT NULL CHECK (table_name <> '' AND length(table_name) <= 127),
+  -- Change kind of the entry.
+  op connetto_change_op NOT NULL,
+  -- Encoded primary key of the changed row.
+  pk BYTEA NOT NULL,
+  -- Whether the entry deletes its row.
+  is_tombstone BOOLEAN NOT NULL,
+  -- Encoded change event.
+  event BYTEA NOT NULL,
+  -- Encoded row payload.
+  payload BYTEA NOT NULL,
+  -- Append time, defaulting to the current transaction time.
+  appended_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (major, commit_lsn, xid, ordinal)
+) PARTITION BY LIST (major);
+-- Supports reading a major's entries by transaction.
+CREATE INDEX ON connetto_oplog_entries(major, xid);
+
+-- Last commit each major's server recorded, one row per major.
+CREATE TABLE connetto_oplog_commits (
+  -- Schema major whose commit is recorded.
+  major BIGINT PRIMARY KEY CHECK (major > 0),
+  -- Commit position of the last recorded transaction.
+  commit_lsn BIGINT NOT NULL,
+  -- Transaction identifier of the last recorded transaction.
+  xid BIGINT NOT NULL,
+  -- End position of the last recorded transaction.
+  end_lsn BIGINT NOT NULL,
+  -- Transaction identifier below which the transaction index is truncated.
+  xid_horizon BIGINT
+) PARTITION BY LIST (major);
+
+-- Commit positions of recorded transactions, by major.
+CREATE TABLE connetto_oplog_xids (
+  -- Schema major whose transaction is indexed.
+  major BIGINT NOT NULL CHECK (major > 0),
+  -- Transaction identifier.
+  xid BIGINT NOT NULL,
+  -- Commit position of the transaction.
+  commit_lsn BIGINT NOT NULL,
+  PRIMARY KEY (major, xid)
+) PARTITION BY LIST (major);
+-- Supports truncating a major's transaction index by commit position.
+CREATE INDEX ON connetto_oplog_xids(major, commit_lsn);
+
+-- Tables each major's server refused to follow.
+CREATE TABLE connetto_oplog_refusals (
+  -- Schema major whose server refused the table.
+  major BIGINT NOT NULL CHECK (major > 0),
+  -- Refused table.
+  table_name TEXT NOT NULL CHECK (table_name <> '' AND length(table_name) <= 127),
+  PRIMARY KEY (major, table_name)
+) PARTITION BY LIST (major);
+
+-- Rule fingerprints each major's server followed, by table.
+CREATE TABLE connetto_oplog_rules (
+  -- Schema major whose server followed the rules.
+  major BIGINT NOT NULL CHECK (major > 0),
+  -- Table the rules govern.
+  table_name TEXT NOT NULL CHECK (table_name <> '' AND length(table_name) <= 127),
+  -- Fingerprint of the followed rules.
+  fingerprint TEXT NOT NULL CHECK (fingerprint <> '' AND length(fingerprint) <= 256),
+  PRIMARY KEY (major, table_name)
+) PARTITION BY LIST (major);
+
+ALTER TABLE connetto_oplog_entries OWNER TO connetto_layer_owner;
+ALTER TABLE connetto_oplog_commits OWNER TO connetto_layer_owner;
+ALTER TABLE connetto_oplog_xids OWNER TO connetto_layer_owner;
+ALTER TABLE connetto_oplog_refusals OWNER TO connetto_layer_owner;
+ALTER TABLE connetto_oplog_rules OWNER TO connetto_layer_owner;
+ALTER TABLE connetto_oplog_entries ENABLE ROW LEVEL SECURITY;
+ALTER TABLE connetto_oplog_entries FORCE ROW LEVEL SECURITY;
+ALTER TABLE connetto_oplog_commits ENABLE ROW LEVEL SECURITY;
+ALTER TABLE connetto_oplog_commits FORCE ROW LEVEL SECURITY;
+ALTER TABLE connetto_oplog_xids ENABLE ROW LEVEL SECURITY;
+ALTER TABLE connetto_oplog_xids FORCE ROW LEVEL SECURITY;
+ALTER TABLE connetto_oplog_refusals ENABLE ROW LEVEL SECURITY;
+ALTER TABLE connetto_oplog_refusals FORCE ROW LEVEL SECURITY;
+ALTER TABLE connetto_oplog_rules ENABLE ROW LEVEL SECURITY;
+ALTER TABLE connetto_oplog_rules FORCE ROW LEVEL SECURITY;
+
+REVOKE ALL ON TABLE connetto_oplog_entries, connetto_oplog_commits, connetto_oplog_xids, connetto_oplog_refusals, connetto_oplog_rules
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, authz_mover, identity_writer, app_registrar,
+  account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service;
+GRANT SELECT, INSERT (major, commit_lsn, xid, ordinal, table_name, op, pk, is_tombstone, event, payload), DELETE
+  ON connetto_oplog_entries TO connetto_log_service;
+GRANT SELECT, INSERT, UPDATE (commit_lsn, xid, end_lsn, xid_horizon) ON connetto_oplog_commits TO connetto_log_service;
+GRANT SELECT, INSERT, UPDATE (commit_lsn), DELETE ON connetto_oplog_xids TO connetto_log_service;
+GRANT SELECT, INSERT, DELETE ON connetto_oplog_refusals TO connetto_log_service;
+GRANT SELECT, INSERT, UPDATE (fingerprint) ON connetto_oplog_rules TO connetto_log_service;
+CREATE POLICY connetto_oplog_entries_log_service ON connetto_oplog_entries TO connetto_log_service USING (true) WITH CHECK (true);
+CREATE POLICY connetto_oplog_commits_log_service ON connetto_oplog_commits TO connetto_log_service USING (true) WITH CHECK (true);
+CREATE POLICY connetto_oplog_xids_log_service ON connetto_oplog_xids TO connetto_log_service USING (true) WITH CHECK (true);
+CREATE POLICY connetto_oplog_refusals_log_service ON connetto_oplog_refusals TO connetto_log_service USING (true) WITH CHECK (true);
+CREATE POLICY connetto_oplog_rules_log_service ON connetto_oplog_rules TO connetto_log_service USING (true) WITH CHECK (true);
+
+-- Creates the reconnect-log partitions of one schema major for `connetto_log_service`, doing nothing for an existing major.
+CREATE FUNCTION public.connetto_oplog_add_major(target_major BIGINT) RETURNS VOID
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  parent TEXT;
+BEGIN
+  IF target_major IS NULL OR target_major <= 0 THEN
+    RAISE EXCEPTION 'schema major must be positive' USING ERRCODE = 'check_violation';
+  END IF;
+  FOREACH parent IN ARRAY ARRAY['connetto_oplog_entries', 'connetto_oplog_commits', 'connetto_oplog_xids', 'connetto_oplog_refusals', 'connetto_oplog_rules'] LOOP
+    EXECUTE format('CREATE TABLE IF NOT EXISTS public.%I PARTITION OF public.%I FOR VALUES IN (%s)',
+      parent || '_' || target_major, parent, target_major);
+    EXECUTE format('REVOKE ALL ON TABLE public.%I FROM PUBLIC', parent || '_' || target_major);
+    EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', parent || '_' || target_major);
+    EXECUTE format('ALTER TABLE public.%I FORCE ROW LEVEL SECURITY', parent || '_' || target_major);
+  END LOOP;
+END
+$$;
+ALTER FUNCTION public.connetto_oplog_add_major(BIGINT) OWNER TO connetto_layer_owner;
+
+-- Drops the reconnect-log partitions of one schema major for `connetto_log_service`, leaving every other major untouched.
+CREATE FUNCTION public.connetto_oplog_drop_major(target_major BIGINT) RETURNS VOID
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  parent TEXT;
+BEGIN
+  IF target_major IS NULL OR target_major <= 0 THEN
+    RAISE EXCEPTION 'schema major must be positive' USING ERRCODE = 'check_violation';
+  END IF;
+  FOREACH parent IN ARRAY ARRAY['connetto_oplog_entries', 'connetto_oplog_commits', 'connetto_oplog_xids', 'connetto_oplog_refusals', 'connetto_oplog_rules'] LOOP
+    EXECUTE format('DROP TABLE IF EXISTS public.%I', parent || '_' || target_major);
+  END LOOP;
+END
+$$;
+ALTER FUNCTION public.connetto_oplog_drop_major(BIGINT) OWNER TO connetto_layer_owner;
+REVOKE ALL ON FUNCTION public.connetto_oplog_add_major(BIGINT), public.connetto_oplog_drop_major(BIGINT)
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, authz_mover, identity_writer, app_registrar,
+  account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service;
+GRANT EXECUTE ON FUNCTION public.connetto_oplog_add_major(BIGINT), public.connetto_oplog_drop_major(BIGINT) TO connetto_log_service;
+
+CREATE POLICY connetto_epoch_platform_user_block ON connetto_epoch AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked())) WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY connetto_epoch_bot_read ON connetto_epoch AS RESTRICTIVE FOR SELECT TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_epoch', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_epoch_bot_insert ON connetto_epoch AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
+  WITH CHECK ((SELECT authz.list_allows('connetto_epoch', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_epoch', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_epoch_bot_update ON connetto_epoch AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_epoch', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_epoch', 'read'::authz.list_verb)))
+  WITH CHECK ((SELECT authz.list_allows('connetto_epoch', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_epoch', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_epoch_bot_delete ON connetto_epoch AS RESTRICTIVE FOR DELETE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_epoch', 'delete'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_epoch', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_epoch_bot_block ON connetto_epoch AS RESTRICTIVE FOR ALL TO bot, bot_installation, delegated
+  USING ((SELECT authz.app_unblocked())) WITH CHECK ((SELECT authz.app_unblocked()));
+
+CREATE POLICY connetto_epoch_delegated_consent ON connetto_epoch AS RESTRICTIVE FOR ALL TO delegated
+  USING ((SELECT authz.has_live_consent())) WITH CHECK ((SELECT authz.has_live_consent()));
+
+CREATE POLICY connetto_policy_changes_platform_user_block ON connetto_policy_changes AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked())) WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY connetto_policy_changes_bot_read ON connetto_policy_changes AS RESTRICTIVE FOR SELECT TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_policy_changes', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_policy_changes_bot_insert ON connetto_policy_changes AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
+  WITH CHECK ((SELECT authz.list_allows('connetto_policy_changes', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_policy_changes', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_policy_changes_bot_update ON connetto_policy_changes AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_policy_changes', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_policy_changes', 'read'::authz.list_verb)))
+  WITH CHECK ((SELECT authz.list_allows('connetto_policy_changes', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_policy_changes', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_policy_changes_bot_delete ON connetto_policy_changes AS RESTRICTIVE FOR DELETE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_policy_changes', 'delete'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_policy_changes', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_policy_changes_bot_block ON connetto_policy_changes AS RESTRICTIVE FOR ALL TO bot, bot_installation, delegated
+  USING ((SELECT authz.app_unblocked())) WITH CHECK ((SELECT authz.app_unblocked()));
+
+CREATE POLICY connetto_policy_changes_delegated_consent ON connetto_policy_changes AS RESTRICTIVE FOR ALL TO delegated
+  USING ((SELECT authz.has_live_consent())) WITH CHECK ((SELECT authz.has_live_consent()));
+
+CREATE POLICY connetto_writers_platform_user_block ON connetto_writers AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked())) WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY connetto_writers_bot_read ON connetto_writers AS RESTRICTIVE FOR SELECT TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_writers', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_writers_bot_insert ON connetto_writers AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
+  WITH CHECK ((SELECT authz.list_allows('connetto_writers', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_writers', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_writers_bot_update ON connetto_writers AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_writers', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_writers', 'read'::authz.list_verb)))
+  WITH CHECK ((SELECT authz.list_allows('connetto_writers', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_writers', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_writers_bot_delete ON connetto_writers AS RESTRICTIVE FOR DELETE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_writers', 'delete'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_writers', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_writers_bot_block ON connetto_writers AS RESTRICTIVE FOR ALL TO bot, bot_installation, delegated
+  USING ((SELECT authz.app_unblocked())) WITH CHECK ((SELECT authz.app_unblocked()));
+
+CREATE POLICY connetto_writers_delegated_consent ON connetto_writers AS RESTRICTIVE FOR ALL TO delegated
+  USING ((SELECT authz.has_live_consent())) WITH CHECK ((SELECT authz.has_live_consent()));
+
+CREATE POLICY connetto_settlements_platform_user_block ON connetto_settlements AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked())) WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY connetto_settlements_bot_read ON connetto_settlements AS RESTRICTIVE FOR SELECT TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_settlements', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_settlements_bot_insert ON connetto_settlements AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
+  WITH CHECK ((SELECT authz.list_allows('connetto_settlements', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_settlements', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_settlements_bot_update ON connetto_settlements AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_settlements', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_settlements', 'read'::authz.list_verb)))
+  WITH CHECK ((SELECT authz.list_allows('connetto_settlements', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_settlements', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_settlements_bot_delete ON connetto_settlements AS RESTRICTIVE FOR DELETE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_settlements', 'delete'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_settlements', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_settlements_bot_block ON connetto_settlements AS RESTRICTIVE FOR ALL TO bot, bot_installation, delegated
+  USING ((SELECT authz.app_unblocked())) WITH CHECK ((SELECT authz.app_unblocked()));
+
+CREATE POLICY connetto_settlements_delegated_consent ON connetto_settlements AS RESTRICTIVE FOR ALL TO delegated
+  USING ((SELECT authz.has_live_consent())) WITH CHECK ((SELECT authz.has_live_consent()));
+
+CREATE POLICY connetto_session_writers_platform_user_block ON connetto_session_writers AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked())) WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY connetto_session_writers_bot_read ON connetto_session_writers AS RESTRICTIVE FOR SELECT TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_session_writers', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_session_writers_bot_insert ON connetto_session_writers AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
+  WITH CHECK ((SELECT authz.list_allows('connetto_session_writers', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_session_writers', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_session_writers_bot_update ON connetto_session_writers AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_session_writers', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_session_writers', 'read'::authz.list_verb)))
+  WITH CHECK ((SELECT authz.list_allows('connetto_session_writers', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_session_writers', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_session_writers_bot_delete ON connetto_session_writers AS RESTRICTIVE FOR DELETE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_session_writers', 'delete'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_session_writers', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_session_writers_bot_block ON connetto_session_writers AS RESTRICTIVE FOR ALL TO bot, bot_installation, delegated
+  USING ((SELECT authz.app_unblocked())) WITH CHECK ((SELECT authz.app_unblocked()));
+
+CREATE POLICY connetto_session_writers_delegated_consent ON connetto_session_writers AS RESTRICTIVE FOR ALL TO delegated
+  USING ((SELECT authz.has_live_consent())) WITH CHECK ((SELECT authz.has_live_consent()));
+
+CREATE POLICY connetto_courier_notices_platform_user_block ON connetto_courier_notices AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked())) WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY connetto_courier_notices_bot_read ON connetto_courier_notices AS RESTRICTIVE FOR SELECT TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_courier_notices', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_courier_notices_bot_insert ON connetto_courier_notices AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
+  WITH CHECK ((SELECT authz.list_allows('connetto_courier_notices', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_courier_notices', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_courier_notices_bot_update ON connetto_courier_notices AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_courier_notices', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_courier_notices', 'read'::authz.list_verb)))
+  WITH CHECK ((SELECT authz.list_allows('connetto_courier_notices', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_courier_notices', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_courier_notices_bot_delete ON connetto_courier_notices AS RESTRICTIVE FOR DELETE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_courier_notices', 'delete'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_courier_notices', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_courier_notices_bot_block ON connetto_courier_notices AS RESTRICTIVE FOR ALL TO bot, bot_installation, delegated
+  USING ((SELECT authz.app_unblocked())) WITH CHECK ((SELECT authz.app_unblocked()));
+
+CREATE POLICY connetto_courier_notices_delegated_consent ON connetto_courier_notices AS RESTRICTIVE FOR ALL TO delegated
+  USING ((SELECT authz.has_live_consent())) WITH CHECK ((SELECT authz.has_live_consent()));
+
+CREATE POLICY connetto_sync_events_platform_user_block ON connetto_sync_events AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked())) WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY connetto_sync_events_bot_read ON connetto_sync_events AS RESTRICTIVE FOR SELECT TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_sync_events', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_sync_events_bot_insert ON connetto_sync_events AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
+  WITH CHECK ((SELECT authz.list_allows('connetto_sync_events', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_sync_events', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_sync_events_bot_update ON connetto_sync_events AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_sync_events', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_sync_events', 'read'::authz.list_verb)))
+  WITH CHECK ((SELECT authz.list_allows('connetto_sync_events', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_sync_events', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_sync_events_bot_delete ON connetto_sync_events AS RESTRICTIVE FOR DELETE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_sync_events', 'delete'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_sync_events', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_sync_events_bot_block ON connetto_sync_events AS RESTRICTIVE FOR ALL TO bot, bot_installation, delegated
+  USING ((SELECT authz.app_unblocked())) WITH CHECK ((SELECT authz.app_unblocked()));
+
+CREATE POLICY connetto_sync_events_delegated_consent ON connetto_sync_events AS RESTRICTIVE FOR ALL TO delegated
+  USING ((SELECT authz.has_live_consent())) WITH CHECK ((SELECT authz.has_live_consent()));
+
+CREATE POLICY connetto_oplog_entries_platform_user_block ON connetto_oplog_entries AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked())) WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY connetto_oplog_entries_bot_read ON connetto_oplog_entries AS RESTRICTIVE FOR SELECT TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_oplog_entries', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_oplog_entries_bot_insert ON connetto_oplog_entries AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
+  WITH CHECK ((SELECT authz.list_allows('connetto_oplog_entries', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_oplog_entries', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_oplog_entries_bot_update ON connetto_oplog_entries AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_oplog_entries', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_oplog_entries', 'read'::authz.list_verb)))
+  WITH CHECK ((SELECT authz.list_allows('connetto_oplog_entries', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_oplog_entries', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_oplog_entries_bot_delete ON connetto_oplog_entries AS RESTRICTIVE FOR DELETE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_oplog_entries', 'delete'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_oplog_entries', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_oplog_entries_bot_block ON connetto_oplog_entries AS RESTRICTIVE FOR ALL TO bot, bot_installation, delegated
+  USING ((SELECT authz.app_unblocked())) WITH CHECK ((SELECT authz.app_unblocked()));
+
+CREATE POLICY connetto_oplog_entries_delegated_consent ON connetto_oplog_entries AS RESTRICTIVE FOR ALL TO delegated
+  USING ((SELECT authz.has_live_consent())) WITH CHECK ((SELECT authz.has_live_consent()));
+
+CREATE POLICY connetto_oplog_commits_platform_user_block ON connetto_oplog_commits AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked())) WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY connetto_oplog_commits_bot_read ON connetto_oplog_commits AS RESTRICTIVE FOR SELECT TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_oplog_commits', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_oplog_commits_bot_insert ON connetto_oplog_commits AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
+  WITH CHECK ((SELECT authz.list_allows('connetto_oplog_commits', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_oplog_commits', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_oplog_commits_bot_update ON connetto_oplog_commits AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_oplog_commits', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_oplog_commits', 'read'::authz.list_verb)))
+  WITH CHECK ((SELECT authz.list_allows('connetto_oplog_commits', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_oplog_commits', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_oplog_commits_bot_delete ON connetto_oplog_commits AS RESTRICTIVE FOR DELETE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_oplog_commits', 'delete'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_oplog_commits', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_oplog_commits_bot_block ON connetto_oplog_commits AS RESTRICTIVE FOR ALL TO bot, bot_installation, delegated
+  USING ((SELECT authz.app_unblocked())) WITH CHECK ((SELECT authz.app_unblocked()));
+
+CREATE POLICY connetto_oplog_commits_delegated_consent ON connetto_oplog_commits AS RESTRICTIVE FOR ALL TO delegated
+  USING ((SELECT authz.has_live_consent())) WITH CHECK ((SELECT authz.has_live_consent()));
+
+CREATE POLICY connetto_oplog_xids_platform_user_block ON connetto_oplog_xids AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked())) WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY connetto_oplog_xids_bot_read ON connetto_oplog_xids AS RESTRICTIVE FOR SELECT TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_oplog_xids', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_oplog_xids_bot_insert ON connetto_oplog_xids AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
+  WITH CHECK ((SELECT authz.list_allows('connetto_oplog_xids', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_oplog_xids', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_oplog_xids_bot_update ON connetto_oplog_xids AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_oplog_xids', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_oplog_xids', 'read'::authz.list_verb)))
+  WITH CHECK ((SELECT authz.list_allows('connetto_oplog_xids', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_oplog_xids', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_oplog_xids_bot_delete ON connetto_oplog_xids AS RESTRICTIVE FOR DELETE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_oplog_xids', 'delete'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_oplog_xids', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_oplog_xids_bot_block ON connetto_oplog_xids AS RESTRICTIVE FOR ALL TO bot, bot_installation, delegated
+  USING ((SELECT authz.app_unblocked())) WITH CHECK ((SELECT authz.app_unblocked()));
+
+CREATE POLICY connetto_oplog_xids_delegated_consent ON connetto_oplog_xids AS RESTRICTIVE FOR ALL TO delegated
+  USING ((SELECT authz.has_live_consent())) WITH CHECK ((SELECT authz.has_live_consent()));
+
+CREATE POLICY connetto_oplog_refusals_platform_user_block ON connetto_oplog_refusals AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked())) WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY connetto_oplog_refusals_bot_read ON connetto_oplog_refusals AS RESTRICTIVE FOR SELECT TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_oplog_refusals', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_oplog_refusals_bot_insert ON connetto_oplog_refusals AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
+  WITH CHECK ((SELECT authz.list_allows('connetto_oplog_refusals', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_oplog_refusals', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_oplog_refusals_bot_update ON connetto_oplog_refusals AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_oplog_refusals', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_oplog_refusals', 'read'::authz.list_verb)))
+  WITH CHECK ((SELECT authz.list_allows('connetto_oplog_refusals', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_oplog_refusals', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_oplog_refusals_bot_delete ON connetto_oplog_refusals AS RESTRICTIVE FOR DELETE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_oplog_refusals', 'delete'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_oplog_refusals', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_oplog_refusals_bot_block ON connetto_oplog_refusals AS RESTRICTIVE FOR ALL TO bot, bot_installation, delegated
+  USING ((SELECT authz.app_unblocked())) WITH CHECK ((SELECT authz.app_unblocked()));
+
+CREATE POLICY connetto_oplog_refusals_delegated_consent ON connetto_oplog_refusals AS RESTRICTIVE FOR ALL TO delegated
+  USING ((SELECT authz.has_live_consent())) WITH CHECK ((SELECT authz.has_live_consent()));
+
+CREATE POLICY connetto_oplog_rules_platform_user_block ON connetto_oplog_rules AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked())) WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY connetto_oplog_rules_bot_read ON connetto_oplog_rules AS RESTRICTIVE FOR SELECT TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_oplog_rules', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_oplog_rules_bot_insert ON connetto_oplog_rules AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
+  WITH CHECK ((SELECT authz.list_allows('connetto_oplog_rules', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_oplog_rules', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_oplog_rules_bot_update ON connetto_oplog_rules AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_oplog_rules', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_oplog_rules', 'read'::authz.list_verb)))
+  WITH CHECK ((SELECT authz.list_allows('connetto_oplog_rules', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_oplog_rules', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_oplog_rules_bot_delete ON connetto_oplog_rules AS RESTRICTIVE FOR DELETE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_oplog_rules', 'delete'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_oplog_rules', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_oplog_rules_bot_block ON connetto_oplog_rules AS RESTRICTIVE FOR ALL TO bot, bot_installation, delegated
+  USING ((SELECT authz.app_unblocked())) WITH CHECK ((SELECT authz.app_unblocked()));
+
+CREATE POLICY connetto_oplog_rules_delegated_consent ON connetto_oplog_rules AS RESTRICTIVE FOR ALL TO delegated
+  USING ((SELECT authz.has_live_consent())) WITH CHECK ((SELECT authz.has_live_consent()));
 """
 single_crate = true
 
 [[crates]]
 name = "connetto-schema"
-tables = ["account_events", "agent_consents", "app_blocks", "app_installations", "app_list_entries", "app_list_versions", "app_registration_codes", "app_wake_endpoints", "apps", "audit_events", "device_certificate_numbers", "device_certificates", "device_enrolment_scopes", "device_enrolments", "grantees", "grants", "installation_blocks", "installation_optional_tables", "installation_permissions", "invitations", "login_provider_tokens", "login_sessions", "memberships", "namespaces", "organizations", "platform_audit_events", "platform_operators", "platform_user_blocks", "resources", "revoked_device_certificates", "share_links", "team_members", "teams", "user_blocks", "user_grants", "users"]
-types = ["authz.account_operation", "authz.audit_operation", "authz.device_attestation", "authz.grantee_kind", "authz.list_verb", "authz.membership_state", "authz.resource_kind", "authz.role", "authz.team_role"]
+tables = ["account_events", "agent_consents", "app_blocks", "app_installations", "app_list_entries", "app_list_versions", "app_registration_codes", "app_wake_endpoints", "apps", "audit_events", "connetto_courier_notices", "connetto_epoch", "connetto_oplog_commits", "connetto_oplog_entries", "connetto_oplog_refusals", "connetto_oplog_rules", "connetto_oplog_xids", "connetto_policy_changes", "connetto_session_writers", "connetto_settlements", "connetto_sync_events", "connetto_writers", "device_certificate_numbers", "device_certificates", "device_enrolment_scopes", "device_enrolments", "grantees", "grants", "installation_blocks", "installation_optional_tables", "installation_permissions", "invitations", "login_provider_tokens", "login_sessions", "memberships", "namespaces", "organizations", "platform_audit_events", "platform_operators", "platform_user_blocks", "resources", "revoked_device_certificates", "share_links", "team_members", "teams", "user_blocks", "user_grants", "users"]
+types = ["public.connetto_change_op", "public.connetto_settle_outcome", "public.connetto_settle_path", "public.connetto_sync_operation", "authz.account_operation", "authz.audit_operation", "authz.device_attestation", "authz.grantee_kind", "authz.list_verb", "authz.membership_state", "authz.resource_kind", "authz.role", "authz.team_role"]

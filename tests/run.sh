@@ -82,10 +82,26 @@ for major in "$@"; do
     fi
   done
 
+  # The connetto layer applies on a copy of the core, so the core above runs without it.
+  psql -d postgres -f /schema/layers/connetto/roles.sql
+  psql -d postgres -c 'CREATE DATABASE schema_layer_template TEMPLATE schema_template'
+  layer=("$root"/layers/connetto/*/up.sql)
+  for slice in "${layer[@]}"; do
+    psql -d schema_layer_template -f "/schema/${slice#"$root"/}"
+  done
+  echo "PostgreSQL $major applied ${#layer[@]} connetto layer slices"
+  psql -d postgres -c 'CREATE DATABASE schema_layer_tests TEMPLATE schema_layer_template'
+  for file in "$root"/tests/behaviour/layer/*.sql; do
+    behaviour+=("/schema/${file#"$root"/}")
+  done
+  in_container pg_prove -d schema_layer_tests --failures "${behaviour[@]}"
+
   # Cargo reads the stack size in tests/replica/.cargo/config.toml only from inside the crate.
-  (cd "$root/tests/replica" &&
-    REPLICA_DATABASE_URL="postgres://postgres@$(docker port "$container" 5432/tcp | head -n 1)" \
-      cargo test --locked)
+  for selection in core layer; do
+    (cd "$root/tests/replica" &&
+      REPLICA_DATABASE_URL="postgres://postgres@$(docker port "$container" 5432/tcp | head -n 1)" \
+        REPLICA_SCHEMA="$selection" cargo test --locked)
+  done
 
   cleanup
   container=

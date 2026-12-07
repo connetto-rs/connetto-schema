@@ -17,6 +17,7 @@ use sqlparser::ast::DataType;
 
 mod expected_contract;
 mod expected_core;
+mod expected_layer;
 
 pub const ACTING_ROLES: [&str; 5] = [
     "anon",
@@ -363,6 +364,24 @@ pub fn deployment(cluster: &ParserDB) -> Deployment {
         .expect("principal accessor parses")
 }
 
+/// The roles the connetto layer's services run as.
+pub const LAYER_SERVICE_ROLES: [&str; 2] = ["connetto_sync_service", "connetto_log_service"];
+
+/// [`deployment()`] over a cluster bootstrap that also declares the connetto
+/// layer's roles, with the layer's services among the application roles.
+///
+/// # Panics
+///
+/// Panics if the reader bootstrap or a credential expression cannot be parsed.
+#[must_use]
+pub fn layer_deployment(cluster: &ParserDB) -> Deployment {
+    let mut deployment = deployment(cluster);
+    for role in LAYER_SERVICE_ROLES {
+        deployment = deployment.with_app_role(role);
+    }
+    deployment
+}
+
 /// A constrainer reading `deployment` at the levels connetto-schema runs,
 /// with the findings it keeps on purpose excused.
 #[must_use]
@@ -373,6 +392,15 @@ pub fn constrainer(deployment: Deployment) -> DefaultConstrainer<ParserDB> {
         constrainer.set_group_level(group, Level::Warn);
     }
     allow(&mut constrainer);
+    constrainer
+}
+
+/// [`constrainer()`] with the findings the connetto layer keeps on purpose
+/// also excused, for a schema that applies the layer.
+#[must_use]
+pub fn layer_constrainer(deployment: Deployment) -> DefaultConstrainer<ParserDB> {
+    let mut constrainer = constrainer(deployment);
+    expected_layer::allow(&mut constrainer);
     constrainer
 }
 

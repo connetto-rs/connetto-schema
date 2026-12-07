@@ -1,0 +1,60 @@
+use crate::sqlippy::prelude::{Constrainer, DefaultConstrainer, ParserDB, TargetName};
+
+/// Applies the connetto layer expectations recorded under U1 to U10.
+pub(super) fn allow(constrainer: &mut DefaultConstrainer<ParserDB>) {
+    let table = |name| TargetName::new(name, false);
+    // Each layer table belongs whole to one service role, which reads and writes every row (U2)
+    for (policy_table, policy) in [
+        ("connetto_epoch", "connetto_epoch_sync_service"),
+        ("connetto_writers", "connetto_writers_sync_service"),
+        ("connetto_settlements", "connetto_settlements_sync_service"),
+        (
+            "connetto_session_writers",
+            "connetto_session_writers_sync_service",
+        ),
+        (
+            "connetto_courier_notices",
+            "connetto_courier_notices_sync_service",
+        ),
+        (
+            "connetto_sync_events",
+            "connetto_sync_events_sync_service_insert",
+        ),
+        (
+            "connetto_oplog_entries",
+            "connetto_oplog_entries_log_service",
+        ),
+        (
+            "connetto_oplog_commits",
+            "connetto_oplog_commits_log_service",
+        ),
+        ("connetto_oplog_xids", "connetto_oplog_xids_log_service"),
+        (
+            "connetto_oplog_refusals",
+            "connetto_oplog_refusals_log_service",
+        ),
+        ("connetto_oplog_rules", "connetto_oplog_rules_log_service"),
+    ] {
+        constrainer.allow_policy(
+            "unconditional_client_write_policy",
+            table(policy_table),
+            policy,
+        );
+    }
+    // The log service creates and drops one major's partitions, which needs the parents' owner (U5, U8)
+    for function in ["connetto_oplog_add_major", "connetto_oplog_drop_major"] {
+        constrainer.allow_function("exposed_definer_over_protected_table", table(function));
+    }
+    // A number writer has no device key, so many rows hold NULL there
+    constrainer.allow_table("nullable_unique_column", table("connetto_writers"));
+    // The epoch is one row
+    constrainer.allow_table("singular_table_name", table("connetto_epoch"));
+    // One-row tables key on a true singleton, and the commit log keeps one row per major as its sibling log tables do
+    for (key_table, column) in [
+        ("connetto_epoch", "singleton"),
+        ("connetto_policy_changes", "singleton"),
+        ("connetto_oplog_commits", "major"),
+    ] {
+        constrainer.allow_column("primary_key_not_named_id", table(key_table), column);
+    }
+}

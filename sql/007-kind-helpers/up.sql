@@ -142,6 +142,14 @@ $$;
 ALTER FUNCTION authz.pending_invitations() OWNER TO authz_owner;
 GRANT EXECUTE ON FUNCTION authz.pending_invitations() TO authenticated;
 
+-- Supplies the organizations of the authenticated caller's pending email invitations to the organization read policy.
+CREATE FUNCTION authz.invited_organizations() RETURNS TABLE (namespace_id UUID, id UUID)
+LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
+  SELECT * FROM authz_private.invited_organizations(authz.caller_kind())
+$$;
+ALTER FUNCTION authz.invited_organizations() OWNER TO authz_owner;
+GRANT EXECUTE ON FUNCTION authz.invited_organizations() TO authenticated;
+
 -- Checks the authenticated caller's platform authority for operator policies.
 CREATE FUNCTION authz.is_platform_operator() RETURNS BOOLEAN
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$

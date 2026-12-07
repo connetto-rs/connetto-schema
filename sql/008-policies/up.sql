@@ -35,8 +35,7 @@ CREATE POLICY organizations_select ON organizations FOR SELECT TO authenticated
     OR (namespace_id, id) IN (SELECT * FROM authz.member_organizations())
     OR ((namespace_id, id) IN (SELECT * FROM authz.founded_organizations())
       AND (SELECT authz.acting_installation_id()) IS NULL)
-    OR (namespace_id, id) IN (SELECT invitation.organization_namespace_id, invitation.organization_id
-      FROM invitations invitation WHERE invitation.accepted_by_id IS NULL AND invitation.expires_at > now()));
+    OR (namespace_id, id) IN (SELECT * FROM authz.invited_organizations()));
 CREATE POLICY organizations_delete ON organizations FOR DELETE TO authenticated, bot_installation, delegated
   USING ((namespace_id, id) IN (SELECT * FROM authz.organizations_with('admin')));
 CREATE POLICY organizations_insert ON organizations FOR INSERT TO authenticated

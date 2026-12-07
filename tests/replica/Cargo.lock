@@ -974,7 +974,7 @@ dependencies = [
 [[package]]
 name = "sqlippy"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/SQLippy?branch=main#4f5820ca383bc03ded9a66016250a7ceb4f15d1f"
+source = "git+https://github.com/connetto-rs/SQLippy?branch=main#b2b402446cee129871865268ef6fe46fa689c1c2"
 dependencies = [
  "heck",
  "inflection-rs",
@@ -1022,7 +1022,7 @@ dependencies = [
 [[package]]
 name = "sqlparser-expr-eval"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/sqlparser-expr-eval?branch=main#cc24d815ad5b881f447453369175210e512f23ca"
+source = "git+https://github.com/connetto-rs/sqlparser-expr-eval?branch=main#3d95aba79ebe5a93adfad4bd310d6d0e3f1b8b42"
 dependencies = [
  "quine-mc_cluskey",
  "recursive",

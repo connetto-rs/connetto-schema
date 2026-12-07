@@ -1175,6 +1175,12 @@ LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_te
       IN (SELECT * FROM authz_private.blocking_organizations(caller_kind)))
 $$;
 
+-- Finds the organizations of the caller's pending email invitations, for the organization read policy.
+CREATE FUNCTION authz_private.invited_organizations(caller_kind TEXT) RETURNS TABLE (namespace_id UUID, id UUID)
+LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
+  SELECT invitation.organization_namespace_id, invitation.organization_id FROM authz_private.pending_invitations(caller_kind) invitation
+$$;
+
 -- An installation never acts with its user's platform authority.
 CREATE FUNCTION authz_private.is_platform_operator(caller_kind TEXT) RETURNS BOOLEAN
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -1219,6 +1225,7 @@ ALTER FUNCTION authz_private.organizations_reaching(TEXT, authz.role) OWNER TO a
 ALTER FUNCTION authz_private.organizations_with(TEXT, authz.role) OWNER TO authz_owner;
 ALTER FUNCTION authz_private.founded_organizations(TEXT) OWNER TO authz_owner;
 ALTER FUNCTION authz_private.pending_invitations(TEXT) OWNER TO authz_owner;
+ALTER FUNCTION authz_private.invited_organizations(TEXT) OWNER TO authz_owner;
 ALTER FUNCTION authz_private.blocking_organizations(TEXT) OWNER TO authz_owner;
 ALTER FUNCTION authz_private.is_platform_operator(TEXT) OWNER TO authz_owner;
 ALTER FUNCTION authz.refuse_repeatable_read() OWNER TO authz_owner;
@@ -1377,6 +1384,14 @@ LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_te
 $$;
 ALTER FUNCTION authz.pending_invitations() OWNER TO authz_owner;
 GRANT EXECUTE ON FUNCTION authz.pending_invitations() TO authenticated;
+
+-- Supplies the organizations of the authenticated caller's pending email invitations to the organization read policy.
+CREATE FUNCTION authz.invited_organizations() RETURNS TABLE (namespace_id UUID, id UUID)
+LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
+  SELECT * FROM authz_private.invited_organizations(authz.caller_kind())
+$$;
+ALTER FUNCTION authz.invited_organizations() OWNER TO authz_owner;
+GRANT EXECUTE ON FUNCTION authz.invited_organizations() TO authenticated;
 
 -- Checks the authenticated caller's platform authority for operator policies.
 CREATE FUNCTION authz.is_platform_operator() RETURNS BOOLEAN
@@ -1633,8 +1648,7 @@ CREATE POLICY organizations_select ON organizations FOR SELECT TO authenticated
     OR (namespace_id, id) IN (SELECT * FROM authz.member_organizations())
     OR ((namespace_id, id) IN (SELECT * FROM authz.founded_organizations())
       AND (SELECT authz.acting_installation_id()) IS NULL)
-    OR (namespace_id, id) IN (SELECT invitation.organization_namespace_id, invitation.organization_id
-      FROM invitations invitation WHERE invitation.accepted_by_id IS NULL AND invitation.expires_at > now()));
+    OR (namespace_id, id) IN (SELECT * FROM authz.invited_organizations()));
 CREATE POLICY organizations_delete ON organizations FOR DELETE TO authenticated, bot_installation, delegated
   USING ((namespace_id, id) IN (SELECT * FROM authz.organizations_with('admin')));
 CREATE POLICY organizations_insert ON organizations FOR INSERT TO authenticated

@@ -20,7 +20,7 @@ SET ROLE authenticated;
 SELECT pg_temp.found_organization(pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001');
 SELECT pg_temp.add_member(pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', '10000000-0000-7000-8000-000000000002');
 SELECT pg_temp.add_member(pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', '10000000-0000-7000-8000-000000000003');
-INSERT INTO user_grants (resource_id, organization_namespace_id, organization_id, role, user_id, resource_namespace_id) VALUES ('20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', 'admin', '10000000-0000-7000-8000-000000000002', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'));
+INSERT INTO user_grants (resource_id, resource_kind, organization_namespace_id, organization_id, role, user_id, resource_namespace_id) VALUES ('20000000-0000-7000-8000-000000000001', 'organization', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', 'admin', '10000000-0000-7000-8000-000000000002', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'));
 SELECT pg_temp.create_child_resource('40000000-0000-7000-8000-000000000001', 'folder', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001');
 INSERT INTO teams (namespace_id, id, organization_namespace_id, organization_id) VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '30000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001');
 SET CONSTRAINTS ALL IMMEDIATE;
@@ -54,7 +54,7 @@ SELECT throws_ok($statement$INSERT INTO teams (namespace_id, id, organization_na
 -- Grants, team walks and visibility compare both components.
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000001');
 SET ROLE authenticated;
-INSERT INTO grants (resource_id, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id, grantee_kind, role, resource_namespace_id) VALUES ('40000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000002'), '30000000-0000-7000-8000-000000000001', 'team', 'reader', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'));
+INSERT INTO grants (resource_id, resource_kind, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id, grantee_kind, role, resource_namespace_id) VALUES ('40000000-0000-7000-8000-000000000001', 'folder', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000002'), '30000000-0000-7000-8000-000000000001', 'team', 'reader', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'));
 RESET ROLE;
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000003');
 SET ROLE authenticated;
@@ -64,7 +64,7 @@ SELECT is((SELECT count(*) FROM grantees WHERE id = '30000000-0000-7000-8000-000
 RESET ROLE;
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000001');
 SET ROLE authenticated;
-INSERT INTO grants (resource_id, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id, grantee_kind, role, resource_namespace_id) VALUES ('40000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '30000000-0000-7000-8000-000000000001', 'team', 'reader', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'));
+INSERT INTO grants (resource_id, resource_kind, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id, grantee_kind, role, resource_namespace_id) VALUES ('40000000-0000-7000-8000-000000000001', 'folder', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '30000000-0000-7000-8000-000000000001', 'team', 'reader', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'));
 RESET ROLE;
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000003');
 SET ROLE authenticated;
@@ -150,7 +150,7 @@ INSERT INTO share_links (namespace_id, id, organization_namespace_id, organizati
 RESET ROLE;
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000001');
 SET ROLE authenticated;
-INSERT INTO grants (resource_id, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id, grantee_kind, role, resource_namespace_id) VALUES ('40000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000003'), 'a0000000-0000-7000-8000-000000000001', 'link', 'reader', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'));
+INSERT INTO grants (resource_id, resource_kind, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id, grantee_kind, role, resource_namespace_id) VALUES ('40000000-0000-7000-8000-000000000001', 'folder', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000003'), 'a0000000-0000-7000-8000-000000000001', 'link', 'reader', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'));
 RESET ROLE;
 SET CONSTRAINTS ALL IMMEDIATE;
 SET CONSTRAINTS ALL DEFERRED;

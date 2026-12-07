@@ -269,7 +269,17 @@ fn resources_select_before_pr_37_fails_naming_its_policy_and_helper() {
     let _loading = loading();
     let report = check(
         "perf_pr37",
-        "ALTER POLICY resources_select ON resources USING ((namespace_id, id) IN (SELECT * FROM authz.resources_with('reader')))",
+        "CREATE FUNCTION authz.resources_with(min_role authz.role) RETURNS TABLE (namespace_id UUID, id UUID)
+        LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+          SELECT resource.namespace_id, resource.id FROM public.resources resource
+          WHERE (resource.organization_namespace_id, resource.organization_id, resource.kind)
+            IN (SELECT * FROM authz_private.organization_kinds_with(authz.caller_kind(), min_role))
+          UNION
+          SELECT * FROM authz_private.residual_read_resources(authz.caller_kind(), min_role, true)
+        $$;
+        ALTER FUNCTION authz.resources_with(authz.role) OWNER TO authz_owner;
+        GRANT EXECUTE ON FUNCTION authz.resources_with(authz.role) TO authenticated, anon, bot_installation, delegated, authz_writer;
+        ALTER POLICY resources_select ON resources USING ((namespace_id, id) IN (SELECT * FROM authz.resources_with('reader')))",
         &[("point", POINT_READ)],
     );
     let failed = finding(&report, "known query point (reachable)").expect("the point read fails");
@@ -300,12 +310,13 @@ fn a_session_helper_unwrapped_in_a_row_filter_fails_and_passes_wrapped() {
     let _loading = loading();
     let unwrap = "DO $unwrap$
       DECLARE
-        definition TEXT := pg_get_functiondef('authz_private.resources_with(text, authz.role)'::regprocedure);
-        unwrapped TEXT := replace(definition,
-          '(SELECT authz.acting_installation_id()) IS NULL', 'authz.acting_installation_id() IS NULL');
+        wrapped CONSTANT TEXT := '(SELECT authz.acting_installation_id()) IS NULL';
+        kinds TEXT := pg_get_functiondef('authz_private.organization_kinds_with(text, authz.role)'::regprocedure);
+        residual TEXT := pg_get_functiondef('authz_private.residual_read_resources(text, authz.role, boolean)'::regprocedure);
       BEGIN
-        ASSERT unwrapped <> definition, 'the fixture must unwrap a session helper';
-        EXECUTE unwrapped;
+        ASSERT strpos(kinds, wrapped) > 0 AND strpos(residual, wrapped) > 0, 'the fixture must unwrap a session helper';
+        EXECUTE replace(kinds, wrapped, 'authz.acting_installation_id() IS NULL');
+        EXECUTE replace(residual, wrapped, 'authz.acting_installation_id() IS NULL');
       END $unwrap$";
     let mutated = check("perf_unwrapped", unwrap, &[("share", SHARE)]);
     assert!(
@@ -334,7 +345,7 @@ fn a_private_helper_called_in_a_row_filter_fails_and_passes_wrapped() {
     let _loading = loading();
     let per_row = "DO $per_row$
       DECLARE
-        definition TEXT := pg_get_functiondef('authz_private.resources_with(text, authz.role)'::regprocedure);
+        definition TEXT := pg_get_functiondef('authz_private.organization_kinds_with(text, authz.role)'::regprocedure);
         called TEXT := replace(definition,
           '(SELECT authz.acting_installation_id()) IS NULL',
           '(SELECT authz.acting_installation_id()) IS NULL AND authz_private.list_allows(caller_kind, ''resources'', ''read''::authz.list_verb)');
@@ -410,7 +421,7 @@ fn resource_moves_fails_for_building_its_admin_set_twice_and_passes_built_once()
         broken(
             finding(&twice, "known query moves (single)"),
             Assertion::NoRepeatedReachBuild,
-            "authz.resources_with(admin)"
+            "authz.organization_kinds_with(admin)"
         ),
         "{:#?}",
         twice.findings
@@ -419,19 +430,27 @@ fn resource_moves_fails_for_building_its_admin_set_twice_and_passes_built_once()
         CREATE OR REPLACE VIEW resource_moves WITH (security_barrier = true) AS
         SELECT resource.namespace_id, resource.id, resource.kind, resource.parent_namespace_id, resource.parent_id, resource.parent_kind
         FROM resources resource
-        CROSS JOIN (SELECT ARRAY(SELECT ROW(namespace_id, id) FROM authz.resources_with('admin'::authz.role)) AS ids OFFSET 0) admin
-        WHERE (resource.namespace_id, resource.id) IN (SELECT * FROM authz.resources_with('reader'::authz.role))
+        CROSS JOIN (SELECT ARRAY(SELECT ROW(pair.namespace_id, pair.id, pair.kind)
+          FROM authz.organization_kinds_with('admin'::authz.role) pair) AS pairs OFFSET 0) admin
+        WHERE ((resource.organization_namespace_id, resource.organization_id, resource.kind)
+            IN (SELECT * FROM authz.organization_kinds_with('reader'::authz.role))
+          OR (resource.namespace_id, resource.id) IN (SELECT * FROM authz.residual_read_resources('reader', true)))
           AND NOT resource.archived AND NOT resource.parent_archived
           AND ((resource.kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind)
-              AND ROW(resource.parent_namespace_id, resource.parent_id) = ANY (admin.ids))
-            OR (resource.kind = 'ownable'::authz.resource_kind AND ROW(resource.namespace_id, resource.id) = ANY (admin.ids)
-              AND (resource.parent_namespace_id, resource.parent_id) IN (SELECT * FROM authz.resources_with('writer'::authz.role))))";
+              AND (ROW(resource.organization_namespace_id, resource.organization_id, resource.parent_kind) = ANY (admin.pairs)
+                OR (resource.parent_namespace_id, resource.parent_id) IN (SELECT * FROM authz.residual_read_resources('admin', true))))
+            OR (resource.kind = 'ownable'::authz.resource_kind
+              AND (ROW(resource.organization_namespace_id, resource.organization_id, resource.kind) = ANY (admin.pairs)
+                OR (resource.namespace_id, resource.id) IN (SELECT * FROM authz.residual_read_resources('admin', true)))
+              AND ((resource.organization_namespace_id, resource.organization_id, resource.parent_kind)
+                  IN (SELECT * FROM authz.organization_kinds_with('writer'::authz.role))
+                OR (resource.parent_namespace_id, resource.parent_id) IN (SELECT * FROM authz.residual_read_resources('writer', true)))))";
     let built_once = check("perf_moves_once", once, &[("moves", MOVES)]);
     assert!(
         !broken(
             finding(&built_once, "known query moves (single)"),
             Assertion::NoRepeatedReachBuild,
-            "authz.resources_with(admin)"
+            "authz.organization_kinds_with(admin)"
         ),
         "{:#?}",
         built_once.findings

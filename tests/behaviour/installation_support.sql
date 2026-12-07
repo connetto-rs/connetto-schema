@@ -20,8 +20,8 @@ INSERT INTO installation_permissions
 SELECT namespace_id, id, organization_namespace_id, organization_id, kinds.kind, 'admin'
 FROM app_installations CROSS JOIN (VALUES ('project'::authz.resource_kind), ('ownable'::authz.resource_kind)) kinds(kind)
 WHERE id = '90000000-0000-7000-8000-000000000001';
-INSERT INTO grants (resource_namespace_id, resource_id, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id, grantee_kind, role)
-SELECT organization_namespace_id, organization_id, organization_namespace_id, organization_id, namespace_id, id, 'installation', 'admin'
+INSERT INTO grants (resource_namespace_id, resource_id, resource_kind, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id, grantee_kind, role)
+SELECT organization_namespace_id, organization_id, 'organization', organization_namespace_id, organization_id, namespace_id, id, 'installation', 'admin'
 FROM app_installations WHERE id = '90000000-0000-7000-8000-000000000001';
 INSERT INTO resources (namespace_id, id, kind, organization_namespace_id, organization_id, parent_namespace_id, parent_id, parent_kind)
 SELECT namespace_id, '40000000-0000-7000-8000-000000000001', 'project', namespace_id, id, namespace_id, id, 'organization' FROM organizations;

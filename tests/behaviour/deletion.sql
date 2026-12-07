@@ -13,8 +13,8 @@ INSERT INTO resources (id, kind, organization_namespace_id, organization_id, par
 SELECT pg_temp.found_organization(pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000003');
 INSERT INTO teams (namespace_id, id, organization_namespace_id, organization_id) VALUES
   (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '30000000-0000-7000-8000-000000000005', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001');
-INSERT INTO grants (resource_id, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id, grantee_kind, role, resource_namespace_id) VALUES
-  ('40000000-0000-7000-8000-000000000003', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000002', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '30000000-0000-7000-8000-000000000005', 'team', 'reader', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'));
+INSERT INTO grants (resource_id, resource_kind, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id, grantee_kind, role, resource_namespace_id) VALUES
+  ('40000000-0000-7000-8000-000000000003', 'folder', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000002', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '30000000-0000-7000-8000-000000000005', 'team', 'reader', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'));
 INSERT INTO share_links (namespace_id, id, organization_namespace_id, organization_id, created_by_id) VALUES
   (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), 'a0000000-0000-7000-8000-000000000003', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000003', '10000000-0000-7000-8000-000000000001');
 SET CONSTRAINTS ALL IMMEDIATE;

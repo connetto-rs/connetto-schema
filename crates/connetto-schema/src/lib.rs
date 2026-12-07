@@ -7890,7 +7890,15 @@ pub mod grants_model {
     #[table_model(error = ::validation_errors::ValidationError)]
     #[table_model(record_error = ::validation_errors::ValidationError)]
     #[diesel(
-        primary_key(resource_namespace_id, resource_id, grantee_namespace_id, grantee_id)
+        primary_key(
+            resource_namespace_id,
+            resource_id,
+            resource_kind,
+            organization_namespace_id,
+            organization_id,
+            grantee_namespace_id,
+            grantee_id
+        )
     )]
     #[table_model(
         foreign_key(
@@ -7898,13 +7906,15 @@ pub mod grants_model {
                 organization_namespace_id,
                 organization_id,
                 resource_namespace_id,
-                resource_id
+                resource_id,
+                resource_kind
             ),
             (
                 ::connetto_schema::resources::organization_namespace_id,
                 ::connetto_schema::resources::organization_id,
                 ::connetto_schema::resources::namespace_id,
-                ::connetto_schema::resources::id
+                ::connetto_schema::resources::id,
+                ::connetto_schema::resources::kind
             )
         )
     )]
@@ -7938,6 +7948,12 @@ pub mod grants_model {
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         resource_id: ::rosetta_uuid::Uuid,
+        ///Kind of the resource covered by the grant.
+        #[infallible]
+        #[diesel(
+            sql_type = ::connetto_schema::authz_resource_kind::sql_types::ResourceKind
+        )]
+        resource_kind: ::connetto_schema::authz_resource_kind::ResourceKind,
         ///Namespace of the organization containing the granted resource.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
@@ -8012,6 +8028,9 @@ pub mod grants_model {
             GrantKey {
                 resource_namespace_id: self.resource_namespace_id,
                 resource_id: self.resource_id,
+                resource_kind: self.resource_kind,
+                organization_namespace_id: self.organization_namespace_id,
+                organization_id: self.organization_id,
                 grantee_namespace_id: self.grantee_namespace_id,
                 grantee_id: self.grantee_id,
             }
@@ -8025,6 +8044,12 @@ pub mod grants_model {
         pub resource_namespace_id: ::rosetta_uuid::Uuid,
         ///The `resource_id` column of the key.
         pub resource_id: ::rosetta_uuid::Uuid,
+        ///The `resource_kind` column of the key.
+        pub resource_kind: ::connetto_schema::authz_resource_kind::ResourceKind,
+        ///The `organization_namespace_id` column of the key.
+        pub organization_namespace_id: ::rosetta_uuid::Uuid,
+        ///The `organization_id` column of the key.
+        pub organization_id: ::rosetta_uuid::Uuid,
         ///The `grantee_namespace_id` column of the key.
         pub grantee_namespace_id: ::rosetta_uuid::Uuid,
         ///The `grantee_id` column of the key.
@@ -8047,6 +8072,9 @@ pub mod grants_model {
         T: ::diesel::associations::HasTable<Table = grants::table>
             + ::diesel_builders::SetColumn<grants::resource_namespace_id>
             + ::diesel_builders::SetColumn<grants::resource_id>
+            + ::diesel_builders::SetColumn<grants::resource_kind>
+            + ::diesel_builders::SetColumn<grants::organization_namespace_id>
+            + ::diesel_builders::SetColumn<grants::organization_id>
             + ::diesel_builders::SetColumn<grants::grantee_namespace_id>
             + ::diesel_builders::SetColumn<grants::grantee_id>,
     {
@@ -8058,6 +8086,15 @@ pub mod grants_model {
             ::diesel_builders::SetColumn::<
                 grants::resource_id,
             >::set_column(self, key.resource_id);
+            ::diesel_builders::SetColumn::<
+                grants::resource_kind,
+            >::set_column(self, key.resource_kind);
+            ::diesel_builders::SetColumn::<
+                grants::organization_namespace_id,
+            >::set_column(self, key.organization_namespace_id);
+            ::diesel_builders::SetColumn::<
+                grants::organization_id,
+            >::set_column(self, key.organization_id);
             ::diesel_builders::SetColumn::<
                 grants::grantee_namespace_id,
             >::set_column(self, key.grantee_namespace_id);
@@ -8097,6 +8134,9 @@ pub mod grants_model {
         T: ::diesel::associations::HasTable<Table = grants::table>
             + ::diesel_builders::TrySetColumn<grants::resource_namespace_id>
             + ::diesel_builders::TrySetColumn<grants::resource_id>
+            + ::diesel_builders::TrySetColumn<grants::resource_kind>
+            + ::diesel_builders::TrySetColumn<grants::organization_namespace_id>
+            + ::diesel_builders::TrySetColumn<grants::organization_id>
             + ::diesel_builders::TrySetColumn<grants::grantee_namespace_id>
             + ::diesel_builders::TrySetColumn<grants::grantee_id>,
         ::validation_errors::ValidationError: From<
@@ -8106,6 +8146,17 @@ pub mod grants_model {
         >,
         ::validation_errors::ValidationError: From<
             <T as ::diesel_builders::ValidateColumn<grants::resource_id>>::Error,
+        >,
+        ::validation_errors::ValidationError: From<
+            <T as ::diesel_builders::ValidateColumn<grants::resource_kind>>::Error,
+        >,
+        ::validation_errors::ValidationError: From<
+            <T as ::diesel_builders::ValidateColumn<
+                grants::organization_namespace_id,
+            >>::Error,
+        >,
+        ::validation_errors::ValidationError: From<
+            <T as ::diesel_builders::ValidateColumn<grants::organization_id>>::Error,
         >,
         ::validation_errors::ValidationError: From<
             <T as ::diesel_builders::ValidateColumn<grants::grantee_namespace_id>>::Error,
@@ -8126,6 +8177,15 @@ pub mod grants_model {
                 grants::resource_id,
             >::try_set_column(self, key.resource_id)?;
             ::diesel_builders::TrySetColumn::<
+                grants::resource_kind,
+            >::try_set_column(self, key.resource_kind)?;
+            ::diesel_builders::TrySetColumn::<
+                grants::organization_namespace_id,
+            >::try_set_column(self, key.organization_namespace_id)?;
+            ::diesel_builders::TrySetColumn::<
+                grants::organization_id,
+            >::try_set_column(self, key.organization_id)?;
+            ::diesel_builders::TrySetColumn::<
                 grants::grantee_namespace_id,
             >::try_set_column(self, key.grantee_namespace_id)?;
             ::diesel_builders::TrySetColumn::<
@@ -8138,16 +8198,25 @@ pub mod grants_model {
     for (
         grants::resource_namespace_id,
         grants::resource_id,
+        grants::resource_kind,
+        grants::organization_namespace_id,
+        grants::organization_id,
         grants::grantee_namespace_id,
         grants::grantee_id,
     ) {
         type Output = <(
             grants::resource_namespace_id,
             grants::resource_id,
+            grants::resource_kind,
+            grants::organization_namespace_id,
+            grants::organization_id,
             grants::grantee_namespace_id,
             grants::grantee_id,
         ) as ::diesel::expression_methods::EqAll<
             (
+                ::rosetta_uuid::Uuid,
+                ::rosetta_uuid::Uuid,
+                ::connetto_schema::authz_resource_kind::ResourceKind,
                 ::rosetta_uuid::Uuid,
                 ::rosetta_uuid::Uuid,
                 ::rosetta_uuid::Uuid,
@@ -8161,6 +8230,9 @@ pub mod grants_model {
                 (
                     key.resource_namespace_id,
                     key.resource_id,
+                    key.resource_kind,
+                    key.organization_namespace_id,
+                    key.organization_id,
                     key.grantee_namespace_id,
                     key.grantee_id,
                 ),
@@ -12172,7 +12244,16 @@ pub mod user_grants_model {
     )]
     ///Resource roles granted directly to individual users.
     #[diesel(belongs_to(connetto_schema::User, foreign_key = user_id))]
-    #[diesel(primary_key(resource_namespace_id, resource_id, user_id))]
+    #[diesel(
+        primary_key(
+            resource_namespace_id,
+            resource_id,
+            resource_kind,
+            organization_namespace_id,
+            organization_id,
+            user_id
+        )
+    )]
     #[table_model(foreign_key((user_id), (::connetto_schema::users::id)))]
     #[table_model(
         foreign_key(
@@ -12180,13 +12261,15 @@ pub mod user_grants_model {
                 organization_namespace_id,
                 organization_id,
                 resource_namespace_id,
-                resource_id
+                resource_id,
+                resource_kind
             ),
             (
                 ::connetto_schema::resources::organization_namespace_id,
                 ::connetto_schema::resources::organization_id,
                 ::connetto_schema::resources::namespace_id,
-                ::connetto_schema::resources::id
+                ::connetto_schema::resources::id,
+                ::connetto_schema::resources::kind
             )
         )
     )]
@@ -12208,6 +12291,11 @@ pub mod user_grants_model {
         ///Identifier of the resource covered by the user grant.
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         resource_id: ::rosetta_uuid::Uuid,
+        ///Kind of the resource covered by the user grant.
+        #[diesel(
+            sql_type = ::connetto_schema::authz_resource_kind::sql_types::ResourceKind
+        )]
+        resource_kind: ::connetto_schema::authz_resource_kind::ResourceKind,
         ///Namespace of the organization containing the granted resource.
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         organization_namespace_id: ::rosetta_uuid::Uuid,
@@ -12235,6 +12323,9 @@ pub mod user_grants_model {
             UserGrantKey {
                 resource_namespace_id: self.resource_namespace_id,
                 resource_id: self.resource_id,
+                resource_kind: self.resource_kind,
+                organization_namespace_id: self.organization_namespace_id,
+                organization_id: self.organization_id,
                 user_id: self.user_id,
             }
         }
@@ -12247,6 +12338,12 @@ pub mod user_grants_model {
         pub resource_namespace_id: ::rosetta_uuid::Uuid,
         ///The `resource_id` column of the key.
         pub resource_id: ::rosetta_uuid::Uuid,
+        ///The `resource_kind` column of the key.
+        pub resource_kind: ::connetto_schema::authz_resource_kind::ResourceKind,
+        ///The `organization_namespace_id` column of the key.
+        pub organization_namespace_id: ::rosetta_uuid::Uuid,
+        ///The `organization_id` column of the key.
+        pub organization_id: ::rosetta_uuid::Uuid,
         ///The `user_id` column of the key.
         pub user_id: ::rosetta_uuid::Uuid,
     }
@@ -12267,6 +12364,9 @@ pub mod user_grants_model {
         T: ::diesel::associations::HasTable<Table = user_grants::table>
             + ::diesel_builders::SetColumn<user_grants::resource_namespace_id>
             + ::diesel_builders::SetColumn<user_grants::resource_id>
+            + ::diesel_builders::SetColumn<user_grants::resource_kind>
+            + ::diesel_builders::SetColumn<user_grants::organization_namespace_id>
+            + ::diesel_builders::SetColumn<user_grants::organization_id>
             + ::diesel_builders::SetColumn<user_grants::user_id>,
     {
         #[inline]
@@ -12278,6 +12378,15 @@ pub mod user_grants_model {
                 user_grants::resource_id,
             >::set_column(self, key.resource_id);
             ::diesel_builders::SetColumn::<
+                user_grants::resource_kind,
+            >::set_column(self, key.resource_kind);
+            ::diesel_builders::SetColumn::<
+                user_grants::organization_namespace_id,
+            >::set_column(self, key.organization_namespace_id);
+            ::diesel_builders::SetColumn::<
+                user_grants::organization_id,
+            >::set_column(self, key.organization_id);
+            ::diesel_builders::SetColumn::<
                 user_grants::user_id,
             >::set_column(self, key.user_id);
             self
@@ -12287,20 +12396,40 @@ pub mod user_grants_model {
     for (
         user_grants::resource_namespace_id,
         user_grants::resource_id,
+        user_grants::resource_kind,
+        user_grants::organization_namespace_id,
+        user_grants::organization_id,
         user_grants::user_id,
     ) {
         type Output = <(
             user_grants::resource_namespace_id,
             user_grants::resource_id,
+            user_grants::resource_kind,
+            user_grants::organization_namespace_id,
+            user_grants::organization_id,
             user_grants::user_id,
         ) as ::diesel::expression_methods::EqAll<
-            (::rosetta_uuid::Uuid, ::rosetta_uuid::Uuid, ::rosetta_uuid::Uuid),
+            (
+                ::rosetta_uuid::Uuid,
+                ::rosetta_uuid::Uuid,
+                ::connetto_schema::authz_resource_kind::ResourceKind,
+                ::rosetta_uuid::Uuid,
+                ::rosetta_uuid::Uuid,
+                ::rosetta_uuid::Uuid,
+            ),
         >>::Output;
         #[inline]
         fn eq_all(self, key: UserGrantKey) -> Self::Output {
             ::diesel::expression_methods::EqAll::eq_all(
                 self,
-                (key.resource_namespace_id, key.resource_id, key.user_id),
+                (
+                    key.resource_namespace_id,
+                    key.resource_id,
+                    key.resource_kind,
+                    key.organization_namespace_id,
+                    key.organization_id,
+                    key.user_id,
+                ),
             )
         }
     }

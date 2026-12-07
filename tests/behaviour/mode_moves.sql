@@ -67,8 +67,8 @@ SELECT is((SELECT count(*) FROM resource_moves), 0::bigint, 'missing installatio
 RESET ROLE;
 INSERT INTO installation_permissions
 SELECT namespace_id, id, organization_namespace_id, organization_id, 'folder', 'admin' FROM app_installations;
-INSERT INTO grants (resource_namespace_id, resource_id, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id, grantee_kind, role)
-SELECT organization_namespace_id, organization_id, organization_namespace_id, organization_id, namespace_id, id, 'installation', 'admin' FROM app_installations;
+INSERT INTO grants (resource_namespace_id, resource_id, resource_kind, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id, grantee_kind, role)
+SELECT organization_namespace_id, organization_id, 'organization', organization_namespace_id, organization_id, namespace_id, id, 'installation', 'admin' FROM app_installations;
 SELECT set_config('app.user_id', '90000000-0000-7000-8000-000000000001', true);
 SET ROLE bot_installation;
 SELECT is((SELECT count(*) FROM resource_moves), 2::bigint, 'installation reads movable resources through its own grant');

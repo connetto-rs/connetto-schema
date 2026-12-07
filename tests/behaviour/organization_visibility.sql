@@ -10,8 +10,8 @@ SELECT pg_temp.act('10000000-0000-7000-8000-000000000001');
 SET ROLE authenticated;
 SELECT pg_temp.found_organization(pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001');
 SELECT pg_temp.create_child_resource('50000000-0000-7000-8000-000000000002', 'project', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001');
-INSERT INTO grants (organization_namespace_id, organization_id, resource_id, grantee_namespace_id, grantee_id, grantee_kind, role, resource_namespace_id) VALUES
-  (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', '50000000-0000-7000-8000-000000000002', 'bc3cf2e2-768c-4af9-bf86-65f23378a212', (SELECT id FROM grantees WHERE kind = 'signed_in'), 'signed_in', 'reader', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'));
+INSERT INTO grants (organization_namespace_id, organization_id, resource_id, resource_kind, grantee_namespace_id, grantee_id, grantee_kind, role, resource_namespace_id) VALUES
+  (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', '50000000-0000-7000-8000-000000000002', 'project', 'bc3cf2e2-768c-4af9-bf86-65f23378a212', (SELECT id FROM grantees WHERE kind = 'signed_in'), 'signed_in', 'reader', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'));
 INSERT INTO invitations (id, organization_namespace_id, organization_id, email, expires_at, invited_by_id, namespace_id) VALUES
   ('70000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', 'b@example.com', now() + interval '1 day', '10000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001')),
   ('70000000-0000-7000-8000-000000000002', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', 'c@example.com', now() + interval '1 day', '10000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'));

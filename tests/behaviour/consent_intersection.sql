@@ -40,11 +40,11 @@ INSERT INTO app_installations (namespace_id, id, app_namespace_id, app_id, organ
 INSERT INTO installation_permissions
 SELECT namespace_id, id, organization_namespace_id, organization_id, kinds.kind, 'admin'
 FROM app_installations CROSS JOIN unnest(enum_range(NULL::authz.resource_kind)) AS kinds(kind);
-INSERT INTO user_grants (resource_namespace_id, resource_id, organization_namespace_id, organization_id, user_id, role) VALUES
-  (:'namespace', :'organization', :'namespace', :'organization', :'subject', 'admin'),
-  (:'namespace', :'other_organization', :'namespace', :'other_organization', :'subject', 'admin');
-INSERT INTO grants (resource_namespace_id, resource_id, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id, grantee_kind, role)
-VALUES (:'namespace', :'organization', :'namespace', :'organization', :'namespace', :'installation', 'installation', 'admin');
+INSERT INTO user_grants (resource_namespace_id, resource_id, resource_kind, organization_namespace_id, organization_id, user_id, role) VALUES
+  (:'namespace', :'organization', 'organization', :'namespace', :'organization', :'subject', 'admin'),
+  (:'namespace', :'other_organization', 'organization', :'namespace', :'other_organization', :'subject', 'admin');
+INSERT INTO grants (resource_namespace_id, resource_id, resource_kind, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id, grantee_kind, role)
+VALUES (:'namespace', :'organization', 'organization', :'namespace', :'organization', :'namespace', :'installation', 'installation', 'admin');
 SET CONSTRAINTS ALL IMMEDIATE;
 SET CONSTRAINTS ALL DEFERRED;
 SELECT pg_temp.act(:'subject');
@@ -66,7 +66,7 @@ VALUES (:'subject', :'namespace', :'installation', :'namespace', :'organization'
 SET ROLE delegated;
 SELECT is((SELECT count(*) FROM resources), 4::bigint, 'unexpired matching consent reads every kind in the permitted organization');
 SELECT is((SELECT count(*) FROM resources WHERE id = :'other_organization'), 0::bigint, 'user reach in another organization does not cross the installation cap');
-SELECT is((SELECT count(*) FROM authz.resources_with(required_role)), 4::bigint, 'inherited user reach satisfies ' || required_role::text)
+SELECT is((SELECT count(*) FROM pg_temp.resources_with(required_role)), 4::bigint, 'inherited user reach satisfies ' || required_role::text)
 FROM unnest(enum_range(NULL::authz.role)) AS roles(required_role);
 SELECT set_eq($query$WITH changed AS (UPDATE resources SET writers_can_share = true RETURNING kind::text) SELECT kind FROM changed$query$,
   $expected$VALUES ('organization'::text), ('folder'), ('project'), ('ownable')$expected$, 'admin can update every inherited resource kind');
@@ -78,9 +78,9 @@ SELECT throws_ok(format('INSERT INTO resources (namespace_id, id, kind, organiza
   :'subject_namespace', '60000000-0000-7000-8000-000000000098', :'namespace', :'organization', :'namespace', :'project', :'founder'), '42501', NULL, 'delegated user cannot attribute creation to another user');
 SELECT throws_ok(format('INSERT INTO resources (namespace_id, id, kind, organization_namespace_id, organization_id, parent_namespace_id, parent_id, parent_kind, created_by_installation_namespace_id, created_by_installation_id) VALUES (%L, %L, ''ownable'', %L, %L, %L, %L, ''project'', %L, %L)',
   :'subject_namespace', '60000000-0000-7000-8000-000000000098', :'namespace', :'organization', :'namespace', :'project', :'namespace', :'installation'), '42501', NULL, 'delegated user cannot claim installation creation');
-SELECT throws_ok(format('INSERT INTO grants (resource_namespace_id, resource_id, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id, grantee_kind, role) VALUES (%L, %L, %L, %L, %L, %L, ''installation'', ''reader'')',
+SELECT throws_ok(format('INSERT INTO grants (resource_namespace_id, resource_id, resource_kind, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id, grantee_kind, role) VALUES (%L, %L, ''project'', %L, %L, %L, %L, ''installation'', ''reader'')',
   :'namespace', :'project', :'namespace', :'organization', :'namespace', :'installation'), '42501', NULL, 'delegation cannot grant to its installation');
-SELECT throws_ok(format('INSERT INTO grants (resource_namespace_id, resource_id, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id, grantee_kind, role) VALUES (%L, %L, %L, %L, %L, %L, ''installation'', ''reader'')',
+SELECT throws_ok(format('INSERT INTO grants (resource_namespace_id, resource_id, resource_kind, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id, grantee_kind, role) VALUES (%L, %L, ''project'', %L, %L, %L, %L, ''installation'', ''reader'')',
   :'namespace', :'project', :'namespace', :'organization', :'namespace', :'sibling'), '42501', NULL, 'delegation cannot grant to a sibling installation');
 RESET ROLE;
 SAVEPOINT user_reach;
@@ -99,7 +99,7 @@ SAVEPOINT reader_cap;
 UPDATE installation_permissions SET max_role = 'reader' WHERE installation_id = :'installation';
 SET ROLE delegated;
 SELECT is((SELECT count(*) FROM resources), 4::bigint, 'reader maximum role retains reads');
-SELECT is_empty($query$SELECT * FROM authz.resources_with('writer')$query$, 'reader maximum role removes writer reach');
+SELECT is_empty($query$SELECT * FROM pg_temp.resources_with('writer')$query$, 'reader maximum role removes writer reach');
 SELECT is_empty($query$UPDATE resources SET writers_can_share = false RETURNING id$query$, 'reader maximum role removes admin writes');
 SELECT throws_ok(format('INSERT INTO resources (namespace_id, id, kind, organization_namespace_id, organization_id, parent_namespace_id, parent_id, parent_kind, created_by_id) VALUES (%L, %L, ''ownable'', %L, %L, %L, %L, ''project'', %L)',
   :'subject_namespace', '60000000-0000-7000-8000-000000000099', :'namespace', :'organization', :'namespace', :'project', :'subject'), '42501', NULL, 'reader maximum role denies ownable creation');
@@ -107,7 +107,7 @@ ROLLBACK TO reader_cap;
 SAVEPOINT writer_cap;
 UPDATE installation_permissions SET max_role = 'writer' WHERE installation_id = :'installation';
 SET ROLE delegated;
-SELECT is((SELECT count(*) FROM authz.resources_with('writer')), 4::bigint, 'writer maximum role retains inherited writer reach');
+SELECT is((SELECT count(*) FROM pg_temp.resources_with('writer')), 4::bigint, 'writer maximum role retains inherited writer reach');
 SELECT is_empty($query$UPDATE resources SET writers_can_share = false RETURNING id$query$, 'writer maximum role denies admin updates');
 SELECT lives_ok(format('INSERT INTO resources (namespace_id, id, kind, organization_namespace_id, organization_id, parent_namespace_id, parent_id, parent_kind, created_by_id) VALUES (%L, %L, ''ownable'', %L, %L, %L, %L, ''project'', %L)',
   :'subject_namespace', '60000000-0000-7000-8000-000000000099', :'namespace', :'organization', :'namespace', :'project', :'subject'), 'writer maximum role permits ownable creation');
@@ -124,10 +124,10 @@ SELECT results_eq($query$WITH changed AS (UPDATE resources SET writers_can_share
 RESET ROLE;
 SAVEPOINT direct_reach;
 DELETE FROM user_grants WHERE user_id = :'subject' AND organization_id = :'organization';
-INSERT INTO user_grants (resource_namespace_id, resource_id, organization_namespace_id, organization_id, user_id, role)
-SELECT namespace_id, id, organization_namespace_id, organization_id, :'subject', 'admin' FROM resources WHERE organization_id = :'organization';
+INSERT INTO user_grants (resource_namespace_id, resource_id, resource_kind, organization_namespace_id, organization_id, user_id, role)
+SELECT namespace_id, id, kind, organization_namespace_id, organization_id, :'subject', 'admin' FROM resources WHERE organization_id = :'organization';
 SET ROLE delegated;
-SELECT is((SELECT count(*) FROM authz.resources_with(required_role)), 4::bigint, 'direct user reach satisfies ' || required_role::text)
+SELECT is((SELECT count(*) FROM pg_temp.resources_with(required_role)), 4::bigint, 'direct user reach satisfies ' || required_role::text)
 FROM unnest(enum_range(NULL::authz.role)) AS roles(required_role);
 SELECT results_eq($query$WITH changed AS (UPDATE resources SET writers_can_share = true RETURNING id) SELECT count(*) FROM changed$query$, $expected$VALUES (4::bigint)$expected$, 'direct user admin permits updates');
 RESET ROLE;
@@ -138,20 +138,20 @@ SELECT is_empty($query$UPDATE resources SET writers_can_share = false RETURNING 
 RESET ROLE;
 UPDATE user_grants SET role = 'writer' WHERE user_id = :'subject' AND organization_id = :'organization';
 SET ROLE delegated;
-SELECT is((SELECT count(*) FROM authz.resources_with('writer')), 4::bigint, 'direct writer grants retain writer reach');
+SELECT is((SELECT count(*) FROM pg_temp.resources_with('writer')), 4::bigint, 'direct writer grants retain writer reach');
 SELECT is_empty($query$UPDATE resources SET writers_can_share = false RETURNING id$query$, 'direct writer grants deny admin updates despite installation admin');
 RESET ROLE;
 DELETE FROM user_grants WHERE user_id = :'subject' AND organization_id = :'organization' AND resource_id <> :'ownable';
 UPDATE user_grants SET role = 'admin' WHERE user_id = :'subject' AND resource_id = :'ownable';
 SET ROLE delegated;
-SELECT is((SELECT count(*) FROM authz.resources_with(required_role)), 1::bigint, 'isolated direct ownable grant satisfies ' || required_role::text)
+SELECT is((SELECT count(*) FROM pg_temp.resources_with(required_role)), 1::bigint, 'isolated direct ownable grant satisfies ' || required_role::text)
 FROM unnest(enum_range(NULL::authz.role)) AS roles(required_role);
 SELECT results_eq($query$UPDATE resources SET writers_can_share = true RETURNING id::text$query$,
   $expected$VALUES ('60000000-0000-7000-8000-000000000001'::text)$expected$, 'isolated direct grant permits only its ownable update');
 RESET ROLE;
 DELETE FROM memberships WHERE user_id = :'subject' AND organization_id = :'organization';
 SET ROLE delegated;
-SELECT is_empty($query$SELECT * FROM authz.resources_with('reader')$query$, 'membership removal also defeats an isolated direct ownable grant');
+SELECT is_empty($query$SELECT * FROM pg_temp.resources_with('reader')$query$, 'membership removal also defeats an isolated direct ownable grant');
 SELECT is_empty($query$UPDATE resources SET writers_can_share = false RETURNING id$query$, 'membership removal denies isolated direct ownable updates');
 ROLLBACK TO direct_reach;
 SAVEPOINT consent_expiry;

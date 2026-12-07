@@ -33,13 +33,13 @@ GRANT SELECT, INSERT (namespace_id, id, kind, organization_namespace_id, organiz
   ON resources TO bot_installation;
 
 GRANT SELECT,
-  INSERT (resource_namespace_id, resource_id, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id, grantee_kind, role,
-    expires_at),
+  INSERT (resource_namespace_id, resource_id, resource_kind, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id,
+    grantee_kind, role, expires_at),
   UPDATE (role, expires_at), DELETE
   ON grants TO bot_installation;
 
 GRANT SELECT,
-  INSERT (resource_namespace_id, resource_id, organization_namespace_id, organization_id, user_id, role,
+  INSERT (resource_namespace_id, resource_id, resource_kind, organization_namespace_id, organization_id, user_id, role,
     expires_at),
   UPDATE (role, expires_at), DELETE
   ON user_grants TO bot_installation;
@@ -60,13 +60,15 @@ CREATE POLICY resources_insert_bot_installation ON resources FOR INSERT TO bot_i
   WITH CHECK (namespace_id = (SELECT authz.caller_namespace())
     AND ((kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind)
       AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_reaching('admin'))
-      AND (parent_namespace_id, parent_id) IN (SELECT * FROM authz.resources_with('admin'::authz.role))
+      AND ((organization_namespace_id, organization_id, parent_kind) IN (SELECT * FROM authz.organization_kinds_with('admin'))
+        OR (parent_namespace_id, parent_id) IN (SELECT * FROM authz.residual_read_resources('admin', true)))
       AND ((SELECT authz.acting_installation_id()) IS NULL
         OR (organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.capped_kinds('admin'))))
     OR (kind = 'ownable'::authz.resource_kind
       AND archived_at IS NULL AND writers_can_share = FALSE
       AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_reaching('writer'))
-      AND (parent_namespace_id, parent_id) IN (SELECT * FROM authz.resources_with('writer'::authz.role))
+      AND ((organization_namespace_id, organization_id, parent_kind) IN (SELECT * FROM authz.organization_kinds_with('writer'))
+        OR (parent_namespace_id, parent_id) IN (SELECT * FROM authz.residual_read_resources('writer', true)))
             AND created_by_id IS NULL
             AND created_by_installation_namespace_id = (SELECT authz.acting_installation_namespace_id())
             AND created_by_installation_id = (SELECT authz.acting_installation_id())
@@ -96,13 +98,13 @@ GRANT SELECT, INSERT (namespace_id, id, kind, organization_namespace_id, organiz
   ON resources TO delegated;
 
 GRANT SELECT,
-  INSERT (resource_namespace_id, resource_id, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id, grantee_kind, role,
-    expires_at),
+  INSERT (resource_namespace_id, resource_id, resource_kind, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id,
+    grantee_kind, role, expires_at),
   UPDATE (role, expires_at), DELETE
   ON grants TO delegated;
 
 GRANT SELECT,
-  INSERT (resource_namespace_id, resource_id, organization_namespace_id, organization_id, user_id, role,
+  INSERT (resource_namespace_id, resource_id, resource_kind, organization_namespace_id, organization_id, user_id, role,
     expires_at),
   UPDATE (role, expires_at), DELETE
   ON user_grants TO delegated;

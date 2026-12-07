@@ -841,24 +841,33 @@ impl Generator {
                     archived: false,
                 },
             );
-            grant(
+            emit_grant(
                 batch,
-                &installation,
-                id,
-                (
-                    installation.namespace,
-                    installation.installation,
-                    "installation",
-                ),
-                "reader",
+                installation.namespace,
+                installation.id,
+                &Grant {
+                    resource_namespace: installation.namespace,
+                    resource: id,
+                    resource_kind: "project",
+                    grantee_namespace: installation.namespace,
+                    grantee: installation.installation,
+                    grantee_kind: "installation",
+                    role: "reader",
+                    expired: false,
+                },
             );
-            user_grant(
+            emit_user_grant(
                 batch,
-                &installation,
-                id,
-                persona_user("installation_user"),
-                "reader",
-                false,
+                installation.namespace,
+                installation.id,
+                &UserGrant {
+                    resource_namespace: installation.namespace,
+                    resource: id,
+                    resource_kind: "project",
+                    user: persona_user("installation_user"),
+                    role: "reader",
+                    expired: false,
+                },
             );
         }
         let blocked = more(self.sizes.blocked_organizations);
@@ -967,16 +976,18 @@ impl Generator {
         position: usize,
         granted: &mut BTreeSet<(Id, &'static str)>,
     ) {
-        for (grantee, kind, resource) in [
+        for (grantee, kind, resource, resource_kind) in [
             (
                 &self.audiences.everyone,
                 "everyone",
                 organization.folders[position % organization.folders.len()],
+                "folder",
             ),
             (
                 &self.audiences.signed_in,
                 "signed_in",
                 organization.projects[position % organization.projects.len()],
+                "project",
             ),
         ] {
             if !granted.insert((resource, kind)) {
@@ -987,6 +998,7 @@ impl Generator {
                 &[
                     organization.namespace.into(),
                     resource.into(),
+                    resource_kind.into(),
                     organization.namespace.into(),
                     organization.id.into(),
                     Value::Text(&self.audiences.namespace),
@@ -1380,6 +1392,7 @@ fn user_grant(
         &UserGrant {
             resource_namespace: organization.resource_namespace(resource),
             resource,
+            resource_kind: base_kind(organization, resource),
             user,
             role,
             expired,
@@ -1401,6 +1414,7 @@ fn grant(
         &Grant {
             resource_namespace: organization.resource_namespace(resource),
             resource,
+            resource_kind: base_kind(organization, resource),
             grantee_namespace: namespace,
             grantee,
             grantee_kind: kind,
@@ -1408,6 +1422,13 @@ fn grant(
             expired: false,
         },
     );
+}
+
+/// The kind of `resource`, which persona grants take from the organization's base tree.
+fn base_kind(organization: &Organization, resource: Id) -> &'static str {
+    organization
+        .resource_kind(resource)
+        .expect("persona grants name base resources")
 }
 
 fn block(batch: &mut Batch, organization: &Organization, user: Id) {

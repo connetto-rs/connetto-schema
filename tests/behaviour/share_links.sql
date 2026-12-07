@@ -10,8 +10,8 @@ SET ROLE authenticated;
 SELECT pg_temp.found_organization(pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001');
 INSERT INTO resources (id, kind, organization_namespace_id, organization_id, parent_id, parent_kind, namespace_id, parent_namespace_id) VALUES ('40000000-0000-7000-8000-000000000001', 'folder', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', '20000000-0000-7000-8000-000000000001', 'organization', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'));
 SELECT pg_temp.add_member(pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', '10000000-0000-7000-8000-000000000002');
-INSERT INTO user_grants (resource_id, organization_namespace_id, organization_id, user_id, role, resource_namespace_id) VALUES
-  ('40000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', '10000000-0000-7000-8000-000000000002', 'writer', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'));
+INSERT INTO user_grants (resource_id, resource_kind, organization_namespace_id, organization_id, user_id, role, resource_namespace_id) VALUES
+  ('40000000-0000-7000-8000-000000000001', 'folder', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', '10000000-0000-7000-8000-000000000002', 'writer', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'));
 INSERT INTO apps (id, organization_namespace_id, organization_id, name, namespace_id) VALUES ('70000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', 'reader app', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'));
 RESET ROLE;
 INSERT INTO app_list_versions (app_namespace_id, app_id, organization_namespace_id, organization_id, version)
@@ -57,7 +57,7 @@ RESET ROLE;
 SET ROLE authenticated;
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000001');
 SET ROLE authenticated;
-SELECT throws_ok($statement$INSERT INTO grants (resource_id, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id, grantee_kind, role, resource_namespace_id) VALUES ('40000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000002'), 'a0000000-0000-7000-8000-000000000002', 'link', 'admin', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'))$statement$, '23514', NULL, 'link cannot hold admin');
+SELECT throws_ok($statement$INSERT INTO grants (resource_id, resource_kind, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id, grantee_kind, role, resource_namespace_id) VALUES ('40000000-0000-7000-8000-000000000001', 'folder', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000002'), 'a0000000-0000-7000-8000-000000000002', 'link', 'admin', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'))$statement$, '23514', NULL, 'link cannot hold admin');
 
 DELETE FROM share_links WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000002') AND id = 'a0000000-0000-7000-8000-000000000002';
 SELECT is_empty($query$SELECT 1 FROM share_links WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000002') AND id = 'a0000000-0000-7000-8000-000000000002'$query$, 'admin can delete share link');

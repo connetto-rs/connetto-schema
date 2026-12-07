@@ -13,7 +13,7 @@ SELECT pg_temp.act('10000000-0000-7000-8000-000000000001');
 SET ROLE authenticated;
 SELECT pg_temp.found_organization(pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001');
 SELECT pg_temp.add_member(pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', '10000000-0000-7000-8000-000000000002');
-INSERT INTO user_grants (organization_namespace_id, organization_id, resource_id, role, user_id, resource_namespace_id) VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', '20000000-0000-7000-8000-000000000001', 'admin', '10000000-0000-7000-8000-000000000002', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'));
+INSERT INTO user_grants (organization_namespace_id, organization_id, resource_id, resource_kind, role, user_id, resource_namespace_id) VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', '20000000-0000-7000-8000-000000000001', 'organization', 'admin', '10000000-0000-7000-8000-000000000002', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'));
 INSERT INTO teams (namespace_id, id, organization_namespace_id, organization_id) VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '30000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001');
 INSERT INTO team_members (team_namespace_id, team_id, organization_namespace_id, organization_id, user_id, team_role) VALUES
   (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '30000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', '10000000-0000-7000-8000-000000000002', 'admin');
@@ -46,7 +46,7 @@ SET ROLE authenticated;
 SELECT pg_temp.found_organization(pg_temp.namespace_of('10000000-0000-7000-8000-000000000003'), '20000000-0000-7000-8000-000000000002');
 SELECT pg_temp.create_child_resource('50000000-0000-7000-8000-000000000002', 'project', pg_temp.namespace_of('10000000-0000-7000-8000-000000000003'), '20000000-0000-7000-8000-000000000002');
 RESET ROLE;
-INSERT INTO grants (organization_namespace_id, organization_id, resource_id, grantee_namespace_id, grantee_id, grantee_kind, role, resource_namespace_id) VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000003'), '20000000-0000-7000-8000-000000000002', '50000000-0000-7000-8000-000000000002', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', 'organization', 'reader', pg_temp.namespace_of('10000000-0000-7000-8000-000000000003'));
+INSERT INTO grants (organization_namespace_id, organization_id, resource_id, resource_kind, grantee_namespace_id, grantee_id, grantee_kind, role, resource_namespace_id) VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000003'), '20000000-0000-7000-8000-000000000002', '50000000-0000-7000-8000-000000000002', 'project', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', 'organization', 'reader', pg_temp.namespace_of('10000000-0000-7000-8000-000000000003'));
 
 SET CONSTRAINTS ALL IMMEDIATE;
 SET CONSTRAINTS ALL DEFERRED;
@@ -76,10 +76,10 @@ SELECT is_empty($query$SELECT 1 FROM authz.team_admin_organizations() organizati
   'a blocked team admin administers teams in no blocking organization');
 SELECT is_empty($query$SELECT 1 FROM authz.granted_resources('reader', true) resource WHERE resource.namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AND resource.id = '20000000-0000-7000-8000-000000000001'$query$,
   'a blocked member is granted no resource of the blocking organization');
-SELECT is_empty($query$SELECT 1 FROM authz.resources_with('reader') resource
+SELECT is_empty($query$SELECT 1 FROM pg_temp.resources_with('reader') resource
   WHERE (resource.namespace_id, resource.id) IN ((pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001'::uuid), (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '40000000-0000-7000-8000-000000000001'::uuid), (pg_temp.namespace_of('10000000-0000-7000-8000-000000000003'), '50000000-0000-7000-8000-000000000002'::uuid))$query$,
   'a blocked member holds no role through the blocking organization');
-SELECT is_empty($query$SELECT 1 FROM authz.sharable_grants() share WHERE share.resource_namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AND share.resource_id = '20000000-0000-7000-8000-000000000001'$query$,
+SELECT is_empty($query$SELECT 1 FROM pg_temp.sharable_resources() share WHERE share.namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AND share.id = '20000000-0000-7000-8000-000000000001'$query$,
   'a blocked admin shares nothing in the blocking organization');
 SELECT is_empty($query$SELECT 1 FROM authz.organizations_reaching('reader') organization WHERE organization.namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AND organization.id = '20000000-0000-7000-8000-000000000001'$query$,
   'a blocked member reaches into no blocking organization');

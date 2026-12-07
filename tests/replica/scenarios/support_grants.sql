@@ -22,15 +22,15 @@ INSERT INTO platform_operators (id) VALUES ('10000000-0000-7000-8000-00000000000
 -- A support operator cannot receive a permanent grant. The replica never holds another user's
 -- platform_operators row, so only the server refuses the support grants below.
 --! client kind=authenticated user=10000000-0000-7000-8000-000000000001 upload=23514
-INSERT INTO user_grants (resource_id, organization_id, role, organization_namespace_id, user_id, resource_namespace_id) VALUES (X'20000000000070008000000000000001', X'20000000000070008000000000000001', 'reader', X'C0000000000070008000000000000001', X'10000000000070008000000000000002', X'C0000000000070008000000000000001');
+INSERT INTO user_grants (resource_id, resource_kind, organization_id, role, organization_namespace_id, user_id, resource_namespace_id) VALUES (X'20000000000070008000000000000001', 'organization', X'20000000000070008000000000000001', 'reader', X'C0000000000070008000000000000001', X'10000000000070008000000000000002', X'C0000000000070008000000000000001');
 
 -- A support grant rejects an infinite expiry.
 --! client kind=authenticated user=10000000-0000-7000-8000-000000000001 upload=23514
-INSERT INTO user_grants (resource_id, organization_id, role, expires_at, organization_namespace_id, user_id, resource_namespace_id) VALUES (X'20000000000070008000000000000001', X'20000000000070008000000000000001', 'reader', 'infinity', X'C0000000000070008000000000000001', X'10000000000070008000000000000002', X'C0000000000070008000000000000001');
+INSERT INTO user_grants (resource_id, resource_kind, organization_id, role, expires_at, organization_namespace_id, user_id, resource_namespace_id) VALUES (X'20000000000070008000000000000001', 'organization', X'20000000000070008000000000000001', 'reader', 'infinity', X'C0000000000070008000000000000001', X'10000000000070008000000000000002', X'C0000000000070008000000000000001');
 
 -- A support grant accepts any finite expiry.
 --! client kind=authenticated user=10000000-0000-7000-8000-000000000001 expect=ok
-INSERT INTO user_grants (resource_id, organization_id, role, expires_at, organization_namespace_id, user_id, resource_namespace_id) VALUES (X'20000000000070008000000000000001', X'20000000000070008000000000000001', 'reader', '2126-01-01 00:00:00.000000+00:00', X'C0000000000070008000000000000001', X'10000000000070008000000000000002', X'C0000000000070008000000000000001');
+INSERT INTO user_grants (resource_id, resource_kind, organization_id, role, expires_at, organization_namespace_id, user_id, resource_namespace_id) VALUES (X'20000000000070008000000000000001', 'organization', X'20000000000070008000000000000001', 'reader', '2126-01-01 00:00:00.000000+00:00', X'C0000000000070008000000000000001', X'10000000000070008000000000000002', X'C0000000000070008000000000000001');
 
 -- A support grant's expiry cannot be removed.
 --! client kind=authenticated user=10000000-0000-7000-8000-000000000001 upload=23514

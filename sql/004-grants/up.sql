@@ -4,6 +4,8 @@ CREATE TABLE grants (
   resource_namespace_id UUID NOT NULL,
   -- Identifier of the resource covered by the grant.
   resource_id UUID NOT NULL,
+  -- Kind of the resource covered by the grant.
+  resource_kind authz.resource_kind NOT NULL,
   -- Namespace of the organization containing the granted resource.
   organization_namespace_id UUID NOT NULL,
   -- Identifier of the organization containing the granted resource.
@@ -20,10 +22,10 @@ CREATE TABLE grants (
   expires_at TIMESTAMPTZ,
   -- Resource archive state maintained through cascading updates.
   resource_archived BOOLEAN NOT NULL DEFAULT FALSE,
-  PRIMARY KEY (resource_namespace_id, resource_id, grantee_namespace_id, grantee_id),
+  PRIMARY KEY (resource_namespace_id, resource_id, resource_kind, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id),
   CONSTRAINT grants_resource_fkey
-    FOREIGN KEY (organization_namespace_id, organization_id, resource_namespace_id, resource_id)
-    REFERENCES resources (organization_namespace_id, organization_id, namespace_id, id) ON DELETE CASCADE,
+    FOREIGN KEY (organization_namespace_id, organization_id, resource_namespace_id, resource_id, resource_kind)
+    REFERENCES resources (organization_namespace_id, organization_id, namespace_id, id, kind) ON DELETE CASCADE,
   CONSTRAINT grants_resource_archive_fkey
     FOREIGN KEY (resource_namespace_id, resource_id, resource_archived)
     REFERENCES resources (namespace_id, id, archived) ON UPDATE CASCADE DEFERRABLE INITIALLY DEFERRED,
@@ -41,6 +43,8 @@ CREATE TABLE user_grants (
   resource_namespace_id UUID NOT NULL,
   -- Identifier of the resource covered by the user grant.
   resource_id UUID NOT NULL,
+  -- Kind of the resource covered by the user grant.
+  resource_kind authz.resource_kind NOT NULL,
   -- Namespace of the organization containing the granted resource.
   organization_namespace_id UUID NOT NULL,
   -- Identifier of the organization containing the granted resource.
@@ -53,10 +57,10 @@ CREATE TABLE user_grants (
   expires_at TIMESTAMPTZ,
   -- Resource archive state maintained through cascading updates.
   resource_archived BOOLEAN NOT NULL DEFAULT FALSE,
-  PRIMARY KEY (resource_namespace_id, resource_id, user_id),
+  PRIMARY KEY (resource_namespace_id, resource_id, resource_kind, organization_namespace_id, organization_id, user_id),
   CONSTRAINT user_grants_resource_fkey
-    FOREIGN KEY (organization_namespace_id, organization_id, resource_namespace_id, resource_id)
-    REFERENCES resources (organization_namespace_id, organization_id, namespace_id, id) ON DELETE CASCADE,
+    FOREIGN KEY (organization_namespace_id, organization_id, resource_namespace_id, resource_id, resource_kind)
+    REFERENCES resources (organization_namespace_id, organization_id, namespace_id, id, kind) ON DELETE CASCADE,
   CONSTRAINT user_grants_resource_archive_fkey
     FOREIGN KEY (resource_namespace_id, resource_id, resource_archived)
     REFERENCES resources (namespace_id, id, archived) ON UPDATE CASCADE DEFERRABLE INITIALLY DEFERRED

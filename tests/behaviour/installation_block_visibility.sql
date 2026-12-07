@@ -22,8 +22,8 @@ INSERT INTO app_installations (namespace_id, id, app_namespace_id, app_id, organ
 SELECT namespace_id, '90000000-0000-7000-8000-000000000003', namespace_id, id, organization_namespace_id, organization_id, 1 FROM apps WHERE organization_id = '20000000-0000-7000-8000-000000000001';
 INSERT INTO installation_permissions (installation_namespace_id, installation_id, organization_namespace_id, organization_id, kind, max_role)
 SELECT namespace_id, id, organization_namespace_id, organization_id, 'organization', 'admin' FROM app_installations;
-INSERT INTO grants (resource_namespace_id, resource_id, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id, grantee_kind, role)
-SELECT organization_namespace_id, organization_id, organization_namespace_id, organization_id, namespace_id, id, 'installation', 'admin' FROM app_installations;
+INSERT INTO grants (resource_namespace_id, resource_id, resource_kind, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id, grantee_kind, role)
+SELECT organization_namespace_id, organization_id, 'organization', organization_namespace_id, organization_id, namespace_id, id, 'installation', 'admin' FROM app_installations;
 INSERT INTO agent_consents (user_id, installation_namespace_id, installation_id, organization_namespace_id, organization_id)
 SELECT '10000000-0000-7000-8000-000000000001', namespace_id, id, organization_namespace_id, organization_id FROM app_installations WHERE id = '90000000-0000-7000-8000-000000000001';
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000001');

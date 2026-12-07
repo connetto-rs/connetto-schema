@@ -687,8 +687,8 @@ mod tests {
         duplicated.builds.insert(
             Pass::Base,
             vec![
-                build("authz.resources_with", 10),
-                build("authz.resources_with", 10),
+                build("authz.organization_kinds_with", 10),
+                build("authz.organization_kinds_with", 10),
                 build("authz.blocking", 0),
                 build("authz.blocking", 0),
             ],
@@ -696,8 +696,8 @@ mod tests {
         duplicated.builds.insert(
             Pass::Reach,
             vec![
-                build("authz.resources_with", 100),
-                build("authz.resources_with", 100),
+                build("authz.organization_kinds_with", 100),
+                build("authz.organization_kinds_with", 100),
                 build("authz.blocking", 0),
                 build("authz.blocking", 0),
             ],
@@ -705,17 +705,22 @@ mod tests {
         let (failures, notes) = assess(&duplicated, &limits());
         assert_eq!(failures.len(), 1);
         assert_eq!(failures[0].assertion, Assertion::NoRepeatedReachBuild);
-        assert!(failures[0].detail.contains("authz.resources_with(admin)"));
+        assert!(
+            failures[0]
+                .detail
+                .contains("authz.organization_kinds_with(admin)")
+        );
         assert_eq!(notes.len(), 1);
         assert!(notes[0].contains("authz.blocking(admin)"));
 
         let mut single = duplicated.clone();
         single
             .builds
-            .insert(Pass::Base, vec![build("authz.resources_with", 10)]);
-        single
-            .builds
-            .insert(Pass::Reach, vec![build("authz.resources_with", 100)]);
+            .insert(Pass::Base, vec![build("authz.organization_kinds_with", 10)]);
+        single.builds.insert(
+            Pass::Reach,
+            vec![build("authz.organization_kinds_with", 100)],
+        );
         assert_eq!(assess(&single, &limits()).0, []);
     }
 

@@ -18,7 +18,7 @@ INSERT INTO invitations (id, organization_id, email, expires_at, invited_by_id, 
 INSERT INTO memberships (organization_id, user_id, state, invitation_id, organization_namespace_id, invitation_namespace_id) VALUES (X'20000000000070008000000000000001', X'10000000000070008000000000000002', 'active', X'71000000000070008000000000000002', X'C0000000000070008000000000000001', X'C0000000000070008000000000000001');
 
 --! client kind=authenticated user=10000000-0000-7000-8000-000000000001 expect=ok
-INSERT INTO user_grants (resource_id, organization_id, role, organization_namespace_id, user_id, resource_namespace_id) VALUES (X'40000000000070008000000000000001', X'20000000000070008000000000000001', 'writer', X'C0000000000070008000000000000001', X'10000000000070008000000000000002', X'C0000000000070008000000000000001');
+INSERT INTO user_grants (resource_id, resource_kind, organization_id, role, organization_namespace_id, user_id, resource_namespace_id) VALUES (X'40000000000070008000000000000001', 'folder', X'20000000000070008000000000000001', 'writer', X'C0000000000070008000000000000001', X'10000000000070008000000000000002', X'C0000000000070008000000000000001');
 INSERT INTO apps (id, organization_id, name, organization_namespace_id, namespace_id) VALUES (X'70000000000070008000000000000001', X'20000000000070008000000000000001', 'reader app', X'C0000000000070008000000000000001', X'C0000000000070008000000000000001');
 
 --! server
@@ -54,7 +54,7 @@ INSERT INTO share_links (id, organization_id, created_by_id, organization_namesp
 
 -- A link cannot hold admin.
 --! client kind=authenticated user=10000000-0000-7000-8000-000000000001 expect=23514
-INSERT INTO grants (resource_id, organization_id, grantee_id, grantee_kind, role, organization_namespace_id, grantee_namespace_id, resource_namespace_id) VALUES (X'40000000000070008000000000000001', X'20000000000070008000000000000001', X'A0000000000070008000000000000002', 'link', 'admin', X'C0000000000070008000000000000001', X'C0000000000070008000000000000002', X'C0000000000070008000000000000001');
+INSERT INTO grants (resource_id, resource_kind, organization_id, grantee_id, grantee_kind, role, organization_namespace_id, grantee_namespace_id, resource_namespace_id) VALUES (X'40000000000070008000000000000001', 'folder', X'20000000000070008000000000000001', X'A0000000000070008000000000000002', 'link', 'admin', X'C0000000000070008000000000000001', X'C0000000000070008000000000000002', X'C0000000000070008000000000000001');
 
 -- An admin can delete a share link.
 --! client kind=authenticated user=10000000-0000-7000-8000-000000000001 expect=ok

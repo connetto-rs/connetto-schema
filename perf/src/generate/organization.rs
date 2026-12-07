@@ -40,6 +40,7 @@ pub struct Resource {
 pub struct Grant {
     pub resource_namespace: Id,
     pub resource: Id,
+    pub resource_kind: &'static str,
     pub grantee_namespace: Id,
     pub grantee: Id,
     pub grantee_kind: &'static str,
@@ -51,6 +52,7 @@ pub struct Grant {
 pub struct UserGrant {
     pub resource_namespace: Id,
     pub resource: Id,
+    pub resource_kind: &'static str,
     pub user: Id,
     pub role: &'static str,
     pub expired: bool,
@@ -245,6 +247,7 @@ impl Organization {
         self.grants.push(Grant {
             resource_namespace: self.namespace,
             resource: self.folders[0],
+            resource_kind: "folder",
             grantee_namespace: self.namespace,
             grantee: self.id,
             grantee_kind: "organization",
@@ -255,6 +258,7 @@ impl Organization {
             self.grants.push(Grant {
                 resource_namespace: self.namespace,
                 resource: self.projects[position % self.projects.len()],
+                resource_kind: "project",
                 grantee_namespace: self.namespace,
                 grantee: team.id,
                 grantee_kind: "team",
@@ -262,7 +266,12 @@ impl Organization {
                 expired: false,
             });
         }
-        let containers: Vec<Id> = self.folders.iter().chain(&self.projects).copied().collect();
+        let containers: Vec<(Id, &'static str)> = self
+            .folders
+            .iter()
+            .map(|&folder| (folder, "folder"))
+            .chain(self.projects.iter().map(|&project| (project, "project")))
+            .collect();
         let mut granted = BTreeSet::new();
         let holders = active
             .iter()
@@ -273,11 +282,12 @@ impl Organization {
             if !self.deactivated.contains(&user) && !random.chance(1, 5) {
                 continue;
             }
-            let resource = containers[random.below(containers.len())];
+            let (resource, resource_kind) = containers[random.below(containers.len())];
             if granted.insert((resource, user)) {
                 self.user_grants.push(UserGrant {
                     resource_namespace: self.namespace,
                     resource,
+                    resource_kind,
                     user: self.users[user],
                     role: if random.chance(1, 2) {
                         "reader"
@@ -295,9 +305,11 @@ impl Organization {
                 revoked: link % 3 == 1,
                 expired: link % 3 == 2,
             });
+            let (resource, resource_kind) = containers[random.below(containers.len())];
             self.grants.push(Grant {
                 resource_namespace: self.namespace,
-                resource: containers[random.below(containers.len())],
+                resource,
+                resource_kind,
                 grantee_namespace: self.namespace,
                 grantee: id,
                 grantee_kind: "link",
@@ -321,6 +333,15 @@ impl Organization {
             .map_or(self.namespace, |position| {
                 self.resources[position].namespace
             })
+    }
+
+    /// The kind of a base resource, or `None` for added resources.
+    #[must_use]
+    pub fn resource_kind(&self, resource: Id) -> Option<&'static str> {
+        self.resources
+            .binary_search_by_key(&resource, |resource| resource.id)
+            .ok()
+            .map(|position| self.resources[position].kind)
     }
 
     /// Writes every row of the organization into `batch`.
@@ -583,6 +604,7 @@ pub fn emit_grant(batch: &mut Batch, namespace: Id, organization: Id, grant: &Gr
         &[
             grant.resource_namespace.into(),
             grant.resource.into(),
+            grant.resource_kind.into(),
             namespace.into(),
             organization.into(),
             grant.grantee_namespace.into(),
@@ -605,6 +627,7 @@ pub fn emit_user_grant(batch: &mut Batch, namespace: Id, organization: Id, grant
         &[
             grant.resource_namespace.into(),
             grant.resource.into(),
+            grant.resource_kind.into(),
             namespace.into(),
             organization.into(),
             grant.user.into(),

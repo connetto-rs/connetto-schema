@@ -60,7 +60,7 @@ UPDATE resource_moves SET parent_namespace_id = X'C00000000000700080000000000000
 INSERT INTO resources (id, kind, organization_id, organization_namespace_id, namespace_id) VALUES (X'6000000000007000800000000000000A', 'ownable', X'20000000000070008000000000000001', X'C0000000000070008000000000000001', X'C0000000000070008000000000000001');
 
 --! client kind=authenticated user=10000000-0000-7000-8000-000000000001 expect=ok
-INSERT INTO user_grants (resource_id, organization_id, role, organization_namespace_id, user_id, resource_namespace_id) VALUES (X'40000000000070008000000000000002', X'20000000000070008000000000000001', 'admin', X'C0000000000070008000000000000001', X'10000000000070008000000000000002', X'C0000000000070008000000000000001');
+INSERT INTO user_grants (resource_id, resource_kind, organization_id, role, organization_namespace_id, user_id, resource_namespace_id) VALUES (X'40000000000070008000000000000002', 'folder', X'20000000000070008000000000000001', 'admin', X'C0000000000070008000000000000001', X'10000000000070008000000000000002', X'C0000000000070008000000000000001');
 
 -- A folder admin creates a child folder.
 --! client kind=authenticated user=10000000-0000-7000-8000-000000000002 expect=ok

@@ -23,7 +23,7 @@ INSERT INTO invitations (id, organization_id, email, expires_at, invited_by_id, 
 INSERT INTO memberships (organization_id, user_id, state, invitation_id, organization_namespace_id, invitation_namespace_id) VALUES (X'20000000000070008000000000000006', X'10000000000070008000000000000002', 'active', X'71000000000070008000000000000002', X'C0000000000070008000000000000001', X'C0000000000070008000000000000001');
 
 --! client kind=authenticated user=10000000-0000-7000-8000-000000000001 expect=ok
-INSERT INTO user_grants (resource_id, organization_id, role, organization_namespace_id, user_id, resource_namespace_id) VALUES (X'20000000000070008000000000000006', X'20000000000070008000000000000006', 'admin', X'C0000000000070008000000000000001', X'10000000000070008000000000000002', X'C0000000000070008000000000000001');
+INSERT INTO user_grants (resource_id, resource_kind, organization_id, role, organization_namespace_id, user_id, resource_namespace_id) VALUES (X'20000000000070008000000000000006', 'organization', X'20000000000070008000000000000006', 'admin', X'C0000000000070008000000000000001', X'10000000000070008000000000000002', X'C0000000000070008000000000000001');
 
 -- The server removes the departing member grants.
 --! client kind=authenticated user=10000000-0000-7000-8000-000000000002 expect=ok diverges=grants

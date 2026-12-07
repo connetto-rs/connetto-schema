@@ -19,7 +19,7 @@ INSERT INTO invitations (id, organization_namespace_id, organization_id, email, 
 INSERT INTO memberships (organization_namespace_id, organization_id, user_id, state, invitation_id, invitation_namespace_id) VALUES (X'C0000000000070008000000000000001', X'20000000000070008000000000000001', X'10000000000070008000000000000002', 'active', X'71000000000070008000000000000002', X'C0000000000070008000000000000001');
 
 --! client kind=authenticated user=10000000-0000-7000-8000-000000000001 expect=ok
-INSERT INTO user_grants (resource_id, organization_namespace_id, organization_id, role, user_id, resource_namespace_id) VALUES (X'50000000000070008000000000000001', X'C0000000000070008000000000000001', X'20000000000070008000000000000001', 'writer', X'10000000000070008000000000000002', X'C0000000000070008000000000000001');
+INSERT INTO user_grants (resource_id, resource_kind, organization_namespace_id, organization_id, role, user_id, resource_namespace_id) VALUES (X'50000000000070008000000000000001', 'project', X'C0000000000070008000000000000001', X'20000000000070008000000000000001', 'writer', X'10000000000070008000000000000002', X'C0000000000070008000000000000001');
 
 -- A project writer creates an ownable.
 --! client kind=authenticated user=10000000-0000-7000-8000-000000000002 expect=ok

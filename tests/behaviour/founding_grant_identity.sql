@@ -12,8 +12,8 @@ INSERT INTO organizations (namespace_id, id, created_by_id) VALUES
 INSERT INTO resources (id, kind, organization_namespace_id, organization_id, namespace_id) VALUES
   ('20000000-0000-7000-8000-000000000001', 'organization', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'));
 SAVEPOINT client_grant;
-SELECT throws_ok($statement$INSERT INTO user_grants (resource_id, organization_namespace_id, organization_id, user_id, role, resource_namespace_id) VALUES
-  ('20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', '10000000-0000-7000-8000-000000000001', 'admin', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'))$statement$,
+SELECT throws_ok($statement$INSERT INTO user_grants (resource_id, resource_kind, organization_namespace_id, organization_id, user_id, role, resource_namespace_id) VALUES
+  ('20000000-0000-7000-8000-000000000001', 'organization', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', '10000000-0000-7000-8000-000000000001', 'admin', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'))$statement$,
   '42501', NULL, 'the client cannot write the founding grant');
 ROLLBACK TO SAVEPOINT client_grant;
 INSERT INTO memberships (organization_namespace_id, organization_id, user_id, state) VALUES

@@ -228,9 +228,14 @@ fn sqlippy_reports_nothing() {
             constrainer.set_rule_level(rule, Level::Allow);
         }
         // The replica holds only the rows the acting role reads, so pg2sqlite leaves the reference check of each foreign key to the server
-        for table in ["connetto_file_attachments", "grants", "resources"]
-            .into_iter()
-            .filter_map(|table| held(translation, table))
+        for table in [
+            "connetto_file_attachments",
+            "grants",
+            "resources",
+            "user_grants",
+        ]
+        .into_iter()
+        .filter_map(|table| held(translation, table))
         {
             constrainer.allow_table("polymorphic_reference", TargetName::new(table, false));
         }

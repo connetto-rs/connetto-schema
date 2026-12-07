@@ -10,6 +10,7 @@ const CALLER_HELPERS: &[&str] = &[
     "co_member_users",
     "founded_organizations",
     "granted_resources",
+    "invited_organizations",
     "is_platform_operator",
     "member_organizations",
     "organization_resources_with",
@@ -137,11 +138,5 @@ pub(super) fn allow(constrainer: &mut DefaultConstrainer<ParserDB>) {
     // Parent-key existence is accepted where authorization does not expose parent contents.
     for (name, key) in PARENT_KEYS {
         constrainer.allow_foreign_key("foreign_key_existence_oracle", table(name), key);
-    }
-    for (name, key) in [
-        ("grants", "grants_pkey"),
-        ("user_grants", "user_grants_pkey"),
-    ] {
-        constrainer.allow_index("unique_key_existence_oracle", table(name), key);
     }
 }

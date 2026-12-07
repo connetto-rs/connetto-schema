@@ -417,6 +417,12 @@ LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_te
       IN (SELECT * FROM authz_private.blocking_organizations(caller_kind)))
 $$;
 
+-- Finds the organizations of the caller's pending email invitations, for the organization read policy.
+CREATE FUNCTION authz_private.invited_organizations(caller_kind TEXT) RETURNS TABLE (namespace_id UUID, id UUID)
+LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
+  SELECT invitation.organization_namespace_id, invitation.organization_id FROM authz_private.pending_invitations(caller_kind) invitation
+$$;
+
 -- An installation never acts with its user's platform authority.
 CREATE FUNCTION authz_private.is_platform_operator(caller_kind TEXT) RETURNS BOOLEAN
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -461,6 +467,7 @@ ALTER FUNCTION authz_private.organizations_reaching(TEXT, authz.role) OWNER TO a
 ALTER FUNCTION authz_private.organizations_with(TEXT, authz.role) OWNER TO authz_owner;
 ALTER FUNCTION authz_private.founded_organizations(TEXT) OWNER TO authz_owner;
 ALTER FUNCTION authz_private.pending_invitations(TEXT) OWNER TO authz_owner;
+ALTER FUNCTION authz_private.invited_organizations(TEXT) OWNER TO authz_owner;
 ALTER FUNCTION authz_private.blocking_organizations(TEXT) OWNER TO authz_owner;
 ALTER FUNCTION authz_private.is_platform_operator(TEXT) OWNER TO authz_owner;
 ALTER FUNCTION authz.refuse_repeatable_read() OWNER TO authz_owner;

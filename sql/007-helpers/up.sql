@@ -161,8 +161,9 @@ LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_te
 $$;
 
 -- Collects eligible audiences, links, memberships and ancestor teams for grant evaluation.
+-- Hash and merge joins are off so the parent step probes the team key, since the planner otherwise reads every child team on each step.
 CREATE FUNCTION authz_private.caller_grantees(caller_kind TEXT) RETURNS TABLE (namespace_id UUID, id UUID)
-LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp SET enable_hashjoin = off SET enable_mergejoin = off AS $$
   WITH RECURSIVE reached (namespace_id, id) AS (
     SELECT grantee.namespace_id, grantee.id FROM public.grantees grantee
     WHERE grantee.namespace_id = (SELECT authz.acting_installation_namespace_id())

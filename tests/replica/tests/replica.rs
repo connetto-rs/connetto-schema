@@ -7,21 +7,19 @@ use connetto_schema_lint::{
     sqlippy::prelude::{Constrainer, DefaultConstrainer, Deployment, Level, ParserDB, TargetName},
 };
 use connetto_schema_replica::{
-    Principal, Replica, SERVER_DERIVED_TABLES, Scenario, Translation, regex_functions,
-    setting_function,
+    Principal, Replica, SELECTION, SERVER_DERIVED_TABLES, Scenario, Selection, Translation,
+    regex_functions, setting_function,
 };
 use pg2sqlite::prelude::{Placement, TranslationWarning};
 use sql_traits::prelude::{ColumnLike, DatabaseLike, ForeignKeyLike, ParseOptions, TableLike};
 use sqlparser::dialect::SQLiteDialect;
 
-/// The warning list the translation is held to.
-const WARNINGS: &str = "warnings.txt";
-
 /// The translation loads into SQLite, passes both PRAGMA checks and reports
 /// exactly the committed warnings. `UPDATE_EXPECT=1` rewrites the list.
 #[test]
 fn translation_loads() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(WARNINGS);
+    let warnings = SELECTION.warnings();
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(warnings);
     let mut actual = String::new();
     for kind in ACTING_ROLES {
         let principal = Principal::new(kind, []).expect("declared caller kind");
@@ -38,8 +36,33 @@ fn translation_loads() {
     let expected = std::fs::read_to_string(&path).unwrap_or_default();
     assert!(
         expected == actual,
-        "the translation's warnings differ from {WARNINGS}, rerun with UPDATE_EXPECT=1 and review the diff\n{actual}"
+        "the translation's warnings differ from {warnings}, rerun with UPDATE_EXPECT=1 and review the diff\n{actual}"
     );
+}
+
+/// A caller kind's replica holds, of the connetto layer, only the file
+/// attachments and file manifests, and only on the core with the layer.
+#[test]
+fn replicas_hold_only_file_tables_of_the_layer() {
+    for kind in ACTING_ROLES {
+        let principal = Principal::new(kind, []).expect("declared caller kind");
+        let mut layer_tables: Vec<&str> = principal
+            .translation()
+            .manifest
+            .iter()
+            .map(|entry| entry.logical.as_str())
+            .filter(|table| table.starts_with("connetto_"))
+            .collect();
+        layer_tables.sort_unstable();
+        let expected: &[&str] = match (*SELECTION, kind) {
+            (
+                Selection::CoreWithLayer,
+                "anon" | "authenticated" | "bot_installation" | "delegated",
+            ) => &["connetto_file_attachments", "connetto_file_manifests"],
+            _ => &[],
+        };
+        assert_eq!(layer_tables, expected, "the {kind} replica's layer tables");
+    }
 }
 
 /// Every scenario agrees on both engines.
@@ -205,7 +228,7 @@ fn sqlippy_reports_nothing() {
             constrainer.set_rule_level(rule, Level::Allow);
         }
         // The replica holds only the rows the acting role reads, so pg2sqlite leaves the reference check of each foreign key to the server
-        for table in ["grants", "resources"]
+        for table in ["connetto_file_attachments", "grants", "resources"]
             .into_iter()
             .filter_map(|table| held(translation, table))
         {
@@ -216,6 +239,13 @@ fn sqlippy_reports_nothing() {
             constrainer.allow_table(
                 "nullable_unique_column",
                 TargetName::new("memberships_rls", false),
+            );
+        }
+        // An upload's key treats a missing uploader arm as equal, which the server enforces
+        if held(translation, "connetto_file_manifests").is_some() {
+            constrainer.allow_table(
+                "nullable_unique_column",
+                TargetName::new("connetto_file_manifests_rls", false),
             );
         }
         let findings: Vec<String> = constrainer

@@ -1,8 +1,9 @@
 //! Runs the connetto-schema core on the SQLite replica pg2sqlite translates it
 //! into, beside PostgreSQL.
 //!
-//! Each caller kind translates `cluster/roles.sql` and every slice under `sql/`
-//! with the options the replica runs under. A scenario under
+//! Each caller kind translates `cluster/roles.sql` and every slice under `sql/`,
+//! with the connetto layer when [`Selection`] names it, under the options the
+//! replica runs under. A scenario under
 //! `tests/replica/scenarios` then drives a PostgreSQL database cloned from the
 //! template `tests/run.sh` builds and one replica per acting principal through
 //! the same steps. A client step runs on its principal's replica and, reverse
@@ -39,6 +40,63 @@ pub use scenario::{Failure, Outcome, Scenario, Step};
 pub use server::Server;
 use sql_traits::structs::ParserDB;
 
+/// The schema one run of the harness translates and clones, named by the
+/// `REPLICA_SCHEMA` environment variable.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Selection {
+    /// The core alone, `REPLICA_SCHEMA=core`.
+    Core,
+    /// The core with the connetto layer, `REPLICA_SCHEMA=layer`.
+    CoreWithLayer,
+}
+
+/// The selection `REPLICA_SCHEMA` names.
+///
+/// # Panics
+///
+/// Panics on first use when `REPLICA_SCHEMA` is neither `core` nor `layer`.
+pub static SELECTION: LazyLock<Selection> =
+    LazyLock::new(|| match std::env::var("REPLICA_SCHEMA").as_deref() {
+        Ok("core") => Selection::Core,
+        Ok("layer") => Selection::CoreWithLayer,
+        other => panic!("REPLICA_SCHEMA must be core or layer, not {other:?}"),
+    });
+
+impl Selection {
+    /// The source SQL the replica translates.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a source file cannot be read.
+    #[must_use]
+    pub fn source(self) -> String {
+        match self {
+            Self::Core => connetto_schema_source::schema(),
+            Self::CoreWithLayer => connetto_schema_source::schema_with_layer(),
+        }
+        .expect("schema source")
+    }
+
+    /// The database `tests/run.sh` builds for this selection, which every
+    /// scenario database is cloned from.
+    #[must_use]
+    pub const fn template(self) -> &'static str {
+        match self {
+            Self::Core => "schema_template",
+            Self::CoreWithLayer => "schema_layer_template",
+        }
+    }
+
+    /// The file holding the translation warnings this selection is held to.
+    #[must_use]
+    pub const fn warnings(self) -> &'static str {
+        match self {
+            Self::Core => "warnings.txt",
+            Self::CoreWithLayer => "warnings-layer.txt",
+        }
+    }
+}
+
 /// The session settings a request carries, each beside the key a scenario
 /// names it by.
 pub const SETTINGS: [(&str, &str); 8] = [
@@ -65,6 +123,7 @@ pub const SERVER_DERIVED_TABLES: &[&str] = &[
     "app_list_entries",
     "app_list_versions",
     "audit_events",
+    "connetto_file_manifests",
     "device_certificate_numbers",
     "device_certificates",
     "device_enrolment_scopes",
@@ -129,7 +188,7 @@ pub fn query_options() -> Pg2SqliteOptions {
     options
 }
 
-/// A translation of [`connetto_schema_source::schema`] and what the harness
+/// A translation of the [`SELECTION`] source and what the harness
 /// reads off it.
 pub struct Translation {
     /// The parsed source, which also reverse translates.
@@ -159,7 +218,7 @@ static TRANSLATIONS: [LazyLock<Translation>; 5] = [
 fn translate(kind: &str) -> Translation {
     let source = format!(
         "{}\n{}\n{}",
-        connetto_schema_source::schema().expect("schema source"),
+        SELECTION.source(),
         reader_bootstrap(),
         reader_revokes()
     );

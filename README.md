@@ -99,6 +99,7 @@ Users receive access through `user_grants` and other principals through `grants`
 | Path | Holds |
 |---|---|
 | [`sql/`](sql) | The schema, one slice per directory, applied in name order after [`cluster/roles.sql`](cluster/roles.sql) |
+| [`layers/connetto/`](layers/connetto) | The optional storage of the connetto sync server, slices applied after the core with their roles in [`roles.sql`](layers/connetto/roles.sql), and in [`privileged/`](layers/connetto/privileged) the publication and event trigger a superuser installs |
 | [`crates/`](crates) | The [synql](https://github.com/connetto-rs/synql) crate `connetto-schema`, written by [`generate/`](generate). Its default `models` feature holds the Diesel models of every table and enum, `sqlite` adds their SQLite conversions, and with `default-features = false` it holds only the `DESCRIPTION` a schema generated on top of it reads |
 | [`lint/`](lint) | The SQLippy configuration this schema is written for, which a schema built on top of it extends |
 | [`perf/`](perf) | The performance check, which finds policies and helpers whose cost grows with unrelated tenants or with the caller's reach, run before every pull request as [`CONTRIBUTING.md`](CONTRIBUTING.md) describes |

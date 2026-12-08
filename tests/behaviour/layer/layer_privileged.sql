@@ -1,0 +1,70 @@
+\set ON_ERROR_STOP 1
+SET search_path = public, test_tools;
+BEGIN;
+SELECT no_plan();
+
+\set publication connetto_pub_17
+\set major 17
+\i /schema/layers/connetto/privileged/install.sql
+\set publication connetto_pub_18
+\set major 18
+\i /schema/layers/connetto/privileged/install.sql
+
+SELECT ok(EXISTS (SELECT FROM pg_event_trigger WHERE evtname = 'connetto_policy_changes_trigger' AND evtenabled = 'O'),
+  'install adds the policy-change event trigger');
+SELECT is((SELECT count(*) FROM pg_event_trigger WHERE evtname = 'connetto_policy_changes_trigger'), 1::bigint,
+  'a second major reuses the event trigger');
+SELECT set_eq($$SELECT tablename::TEXT FROM pg_publication_tables WHERE pubname = 'connetto_pub_17'$$,
+  $$SELECT relname::TEXT FROM pg_class JOIN pg_namespace ON pg_namespace.oid = relnamespace
+    WHERE nspname = 'public' AND relkind = 'r' AND relname NOT LIKE 'connetto\_%'
+    UNION ALL VALUES ('connetto_policy_changes'), ('connetto_writers'), ('connetto_settlements'), ('connetto_sync_events')$$,
+  'the publication carries every core table and the published layer tables');
+SELECT set_eq($$SELECT tablename::TEXT FROM pg_publication_tables WHERE pubname = 'connetto_pub_18'$$,
+  $$SELECT tablename::TEXT FROM pg_publication_tables WHERE pubname = 'connetto_pub_17'$$, 'each major publishes the same tables');
+SELECT is_empty($$SELECT tablename FROM pg_publication_tables JOIN pg_class ON relname = tablename
+  WHERE pubname = 'connetto_pub_17' AND relreplident <> 'f'$$, 'every published table carries its full previous image');
+SELECT is((SELECT count(*) FROM pg_inherits WHERE inhparent = 'connetto_oplog_entries'::regclass), 2::bigint, 'each major has its log partition');
+
+UPDATE connetto_policy_changes SET changed = false;
+CREATE FUNCTION pg_temp.layer_probe() RETURNS INTEGER LANGUAGE sql AS 'SELECT 1';
+SELECT is((SELECT changed FROM connetto_policy_changes), true, 'creating a function flips the policy marker');
+REVOKE ALL ON FUNCTION pg_temp.layer_probe() FROM PUBLIC;
+SELECT is((SELECT changed FROM connetto_policy_changes), false, 'a revoke flips the policy marker');
+
+\set publication connetto_pub_17
+\set major 17
+\i /schema/layers/connetto/privileged/uninstall.sql
+SELECT ok(NOT EXISTS (SELECT FROM pg_publication WHERE pubname = 'connetto_pub_17'), 'uninstall drops its publication');
+SELECT ok(EXISTS (SELECT FROM pg_publication WHERE pubname = 'connetto_pub_18'), 'uninstall keeps another major''s publication');
+SELECT ok(EXISTS (SELECT FROM pg_event_trigger WHERE evtname = 'connetto_policy_changes_trigger'), 'the event trigger stays while a major remains');
+SELECT is((SELECT relreplident FROM pg_class WHERE oid = 'resources'::regclass), 'f'::"char", 'core tables stay fully identified while a major remains');
+SELECT results_eq('SELECT inhrelid::regclass::TEXT FROM pg_inherits WHERE inhparent = $$connetto_oplog_entries$$::regclass',
+  $$VALUES ('connetto_oplog_entries_18')$$, 'uninstall drops only its major''s log');
+
+\set publication connetto_pub_18
+\set major 18
+\i /schema/layers/connetto/privileged/uninstall.sql
+SELECT ok(NOT EXISTS (SELECT FROM pg_event_trigger WHERE evtname = 'connetto_policy_changes_trigger'), 'the last uninstall drops the event trigger');
+SELECT ok(to_regprocedure('public.connetto_policy_changes_trigger()') IS NULL, 'the last uninstall drops the trigger function');
+SELECT is_empty($$SELECT relname FROM pg_class JOIN pg_namespace ON pg_namespace.oid = relnamespace
+  WHERE nspname = 'public' AND relkind = 'r' AND relname NOT LIKE 'connetto\_%' AND relreplident <> 'd'$$,
+  'the last uninstall restores default replica identity on core tables');
+SELECT is((SELECT relreplident FROM pg_class WHERE oid = 'connetto_policy_changes'::regclass), 'f'::"char",
+  'the portable layer keeps the marker fully identified');
+
+\set publication connetto_pub_17
+\set major 17
+\i /schema/layers/connetto/privileged/install.sql
+\i /schema/layers/connetto/007-file-caps/down.sql
+\i /schema/layers/connetto/006-files/down.sql
+\i /schema/layers/connetto/005-caps/down.sql
+\i /schema/layers/connetto/004-oplog/down.sql
+\i /schema/layers/connetto/003-sync-events/down.sql
+\i /schema/layers/connetto/002-writers/down.sql
+\i /schema/layers/connetto/001-state/down.sql
+SELECT ok(to_regclass('connetto_policy_changes') IS NULL, 'the layer can be removed under an installed event trigger');
+CREATE FUNCTION pg_temp.layer_probe_after() RETURNS INTEGER LANGUAGE sql AS 'SELECT 1';
+SELECT pass('DDL keeps working once the marker is gone');
+
+SELECT * FROM finish();
+ROLLBACK;

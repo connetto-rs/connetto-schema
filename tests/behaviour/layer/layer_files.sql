@@ -20,8 +20,8 @@ SELECT pg_temp.create_ownable('60000000-0000-7000-8000-000000000002', pg_temp.na
   '50000000-0000-7000-8000-000000000001', '10000000-0000-7000-8000-000000000001');
 SELECT pg_temp.add_member(pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001',
   '10000000-0000-7000-8000-000000000002');
-INSERT INTO user_grants (resource_namespace_id, resource_id, organization_namespace_id, organization_id, user_id, role)
-  VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '60000000-0000-7000-8000-000000000002',
+INSERT INTO user_grants (resource_namespace_id, resource_id, resource_kind, organization_namespace_id, organization_id, user_id, role)
+  VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '60000000-0000-7000-8000-000000000002', 'ownable',
     pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001',
     '10000000-0000-7000-8000-000000000002', 'writer');
 RESET ROLE;

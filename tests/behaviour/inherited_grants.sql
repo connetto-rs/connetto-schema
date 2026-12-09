@@ -16,8 +16,8 @@ INSERT INTO teams (namespace_id, id, organization_namespace_id, organization_id)
   (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '30000000-0000-7000-8000-000000000005', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001');
 INSERT INTO team_members (team_namespace_id, team_id, organization_namespace_id, organization_id, user_id, team_role) VALUES
   (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '30000000-0000-7000-8000-000000000004', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000002', '10000000-0000-7000-8000-000000000001', 'admin');
-INSERT INTO user_grants (resource_id, organization_namespace_id, organization_id, user_id, role, resource_namespace_id) VALUES
-  ('20000000-0000-7000-8000-000000000002', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000002', '10000000-0000-7000-8000-000000000002', 'admin', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'));
+INSERT INTO user_grants (resource_id, resource_kind, organization_namespace_id, organization_id, user_id, role, resource_namespace_id) VALUES
+  ('20000000-0000-7000-8000-000000000002', 'organization', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000002', '10000000-0000-7000-8000-000000000002', 'admin', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'));
 SET CONSTRAINTS ALL IMMEDIATE;
 SET CONSTRAINTS ALL DEFERRED;
 
@@ -28,7 +28,7 @@ SELECT pg_temp.create_child_resource('50000000-0000-7000-8000-000000000099', 'pr
     SELECT pg_temp.create_ownable('60000000-0000-7000-8000-000000000099', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000002', pg_temp.namespace_of('10000000-0000-7000-8000-000000000002'), '50000000-0000-7000-8000-000000000099', '10000000-0000-7000-8000-000000000002');
 SET CONSTRAINTS ALL IMMEDIATE;
 SET CONSTRAINTS ALL DEFERRED;
-SELECT results_eq($query$SELECT namespace_id, id FROM authz.resources_with('reader') WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000002') AND id = '60000000-0000-7000-8000-000000000099'$query$, $expected$VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000002'), '60000000-0000-7000-8000-000000000099'::uuid)$expected$, 'organization grant reaches nested ownable');
+SELECT results_eq($query$SELECT namespace_id, id FROM pg_temp.resources_with('reader') WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000002') AND id = '60000000-0000-7000-8000-000000000099'$query$, $expected$VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000002'), '60000000-0000-7000-8000-000000000099'::uuid)$expected$, 'organization grant reaches nested ownable');
 
 SET CONSTRAINTS ALL IMMEDIATE;
 RESET ROLE;

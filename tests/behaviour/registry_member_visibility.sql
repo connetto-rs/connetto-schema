@@ -140,8 +140,8 @@ SELECT is((SELECT count(*) FROM installation_permissions), 0::bigint, 'Delegated
 SELECT is((:'customer_namespace'::uuid, '90000000-0000-7000-8000-000000000004'::uuid) IN (SELECT * FROM authz.visible_installations()), false, 'Delegated callers gain no membership installation visibility');
 RESET ROLE;
 SAVEPOINT admin_reads;
-INSERT INTO user_grants (resource_namespace_id, resource_id, organization_namespace_id, organization_id, user_id, role)
-VALUES (:'publisher_namespace', '20000000-0000-7000-8000-000000000001',
+INSERT INTO user_grants (resource_namespace_id, resource_id, resource_kind, organization_namespace_id, organization_id, user_id, role)
+VALUES (:'publisher_namespace', '20000000-0000-7000-8000-000000000001', 'organization',
   :'publisher_namespace', '20000000-0000-7000-8000-000000000001', '10000000-0000-7000-8000-000000000003', 'admin');
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000003');
 SET ROLE authenticated;

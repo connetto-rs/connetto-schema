@@ -18,7 +18,7 @@ INSERT INTO resources (id, kind, organization_namespace_id, organization_id, par
 INSERT INTO teams (namespace_id, id, organization_namespace_id, organization_id) VALUES (X'C0000000000070008000000000000001', X'30000000000070008000000000000005', X'C0000000000070008000000000000001', X'20000000000070008000000000000001');
 
 --! client kind=authenticated user=10000000-0000-7000-8000-000000000001 expect=ok
-INSERT INTO grants (resource_id, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id, grantee_kind, role, resource_namespace_id) VALUES (X'40000000000070008000000000000003', X'C0000000000070008000000000000001', X'20000000000070008000000000000002', X'C0000000000070008000000000000001', X'30000000000070008000000000000005', 'team', 'reader', X'C0000000000070008000000000000001');
+INSERT INTO grants (resource_id, resource_kind, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id, grantee_kind, role, resource_namespace_id) VALUES (X'40000000000070008000000000000003', 'folder', X'C0000000000070008000000000000001', X'20000000000070008000000000000002', X'C0000000000070008000000000000001', X'30000000000070008000000000000005', 'team', 'reader', X'C0000000000070008000000000000001');
 
 -- Team deletion cascades cross-organization grants through the server-owned grantee.
 --! client kind=authenticated user=10000000-0000-7000-8000-000000000001 expect=ok diverges=grants

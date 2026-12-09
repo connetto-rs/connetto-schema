@@ -34,7 +34,7 @@ SELECT is((SELECT count(*) FROM team_members), 1::bigint, 'own team membership r
 SELECT is((SELECT count(*) FROM teams), 1::bigint, 'own team reaches replica without list entry');
 SELECT is((SELECT count(*) FROM user_grants), 1::bigint, 'own user grant reaches replica without list entry');
 SELECT is((SELECT count(*) FROM resources), 0::bigint, 'resources never become support rows');
-SELECT is((SELECT count(*) FROM authz.resources_with('reader')), 0::bigint, 'private reach requires resources read entry');
+SELECT is((SELECT count(*) FROM pg_temp.resources_with('reader')), 0::bigint, 'private reach requires resources read entry');
 RESET ROLE;
 INSERT INTO user_blocks (organization_namespace_id, organization_id, user_id)
 SELECT namespace_id, id, '10000000-0000-7000-8000-000000000001' FROM organizations;

@@ -17,8 +17,8 @@ VALUES (:'owner_namespace','90000000-0000-7000-8000-000000000001',:'owner_namesp
  (:'owner_namespace','90000000-0000-7000-8000-000000000002',:'owner_namespace','80000000-0000-7000-8000-000000000001',:'owner_namespace','20000000-0000-7000-8000-000000000002',1);
 INSERT INTO installation_permissions (installation_namespace_id,installation_id,organization_namespace_id,organization_id,kind,max_role)
 SELECT namespace_id,id,organization_namespace_id,organization_id,'organization','admin' FROM app_installations;
-INSERT INTO grants (resource_namespace_id,resource_id,organization_namespace_id,organization_id,grantee_namespace_id,grantee_id,grantee_kind,role)
-VALUES (:'owner_namespace','20000000-0000-7000-8000-000000000001',:'owner_namespace','20000000-0000-7000-8000-000000000001',:'owner_namespace','90000000-0000-7000-8000-000000000001','installation','admin');
+INSERT INTO grants (resource_namespace_id,resource_id,resource_kind,organization_namespace_id,organization_id,grantee_namespace_id,grantee_id,grantee_kind,role)
+VALUES (:'owner_namespace','20000000-0000-7000-8000-000000000001','organization',:'owner_namespace','20000000-0000-7000-8000-000000000001',:'owner_namespace','90000000-0000-7000-8000-000000000001','installation','admin');
 INSERT INTO agent_consents (user_id,installation_namespace_id,installation_id,organization_namespace_id,organization_id)
 VALUES ('10000000-0000-7000-8000-000000000001',:'owner_namespace','90000000-0000-7000-8000-000000000001',:'owner_namespace','20000000-0000-7000-8000-000000000001');
 INSERT INTO invitations (namespace_id,id,organization_namespace_id,organization_id,email,expires_at,invited_by_id)

@@ -177,12 +177,12 @@ pub const SETS_WITHIN: &[(&str, &str)] = &[
         "authz.member_organizations()",
     ),
     (
-        "authz.resources_with('admin')",
-        "authz.resources_with('writer')",
+        "authz.organization_kinds_with('admin')",
+        "authz.organization_kinds_with('writer')",
     ),
     (
-        "authz.resources_with('writer')",
-        "authz.resources_with('reader')",
+        "authz.organization_kinds_with('writer')",
+        "authz.organization_kinds_with('reader')",
     ),
     (
         "authz.capped_kinds('admin')",
@@ -196,7 +196,8 @@ pub const SETS_WITHIN: &[(&str, &str)] = &[
 
 pub const READABLE_ROWS: &[(&str, &str)] = &[(
     "resources",
-    "(namespace_id, id) IN (SELECT * FROM authz.resources_with('reader'))",
+    "(organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.organization_kinds_with('reader')) \
+     OR (namespace_id, id) IN (SELECT * FROM authz.residual_read_resources('reader', true))",
 )];
 
 /// The roles requests run as and the typed session settings they carry. A
@@ -446,7 +447,7 @@ fn allow(constrainer: &mut DefaultConstrainer<ParserDB>) {
             ReferentialEvent::Delete,
         );
     }
-    // A grant names only a resource sharable_grants lets its writer share, which the writer reads with its organization
+    // A grant names only a resource the sharing policies let its writer share, which the writer reads with its organization
     for (key_table, key) in [
         ("grants", "grants_resource_fkey"),
         ("user_grants", "user_grants_resource_fkey"),

@@ -62,29 +62,21 @@ $$;
 ALTER FUNCTION authz.organization_resources_with(authz.resource_kind, authz.role) OWNER TO authz_owner;
 GRANT EXECUTE ON FUNCTION authz.organization_resources_with(authz.resource_kind, authz.role) TO authenticated, anon, bot_installation, delegated;
 
--- Supplies the active role's accessible resources at the requested permission level to policies.
-CREATE FUNCTION authz.resources_with(min_role authz.role) RETURNS TABLE (namespace_id UUID, id UUID)
-LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
-  SELECT * FROM authz_private.resources_with(authz.caller_kind(), min_role)
+-- Supplies the organizations and resource kinds the active role holds at the requested level through organization grants.
+CREATE FUNCTION authz.organization_kinds_with(min_role authz.role) RETURNS TABLE (namespace_id UUID, id UUID, kind authz.resource_kind)
+LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 40 SET search_path = pg_catalog, pg_temp AS $$
+  SELECT * FROM authz_private.organization_kinds_with(authz.caller_kind(), min_role)
 $$;
-ALTER FUNCTION authz.resources_with(authz.role) OWNER TO authz_owner;
-GRANT EXECUTE ON FUNCTION authz.resources_with(authz.role) TO authenticated, anon, bot_installation, delegated;
+ALTER FUNCTION authz.organization_kinds_with(authz.role) OWNER TO authz_owner;
+GRANT EXECUTE ON FUNCTION authz.organization_kinds_with(authz.role) TO authenticated, anon, bot_installation, delegated;
 
--- Supplies the active role's grantable resource and role pairs to sharing policies.
-CREATE FUNCTION authz.sharable_grants() RETURNS TABLE (resource_namespace_id UUID, resource_id UUID, role authz.role)
+-- Supplies resources the active role may share as a writer to sharing policies.
+CREATE FUNCTION authz.writer_sharable_resources() RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
-  SELECT * FROM authz_private.sharable_grants(authz.caller_kind())
+  SELECT * FROM authz_private.writer_sharable_resources(authz.caller_kind())
 $$;
-ALTER FUNCTION authz.sharable_grants() OWNER TO authz_owner;
-GRANT EXECUTE ON FUNCTION authz.sharable_grants() TO authenticated, anon, bot_installation, delegated;
-
--- Supplies resources the active role may share to grant visibility policies.
-CREATE FUNCTION authz.sharable_resources() RETURNS TABLE (namespace_id UUID, id UUID)
-LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
-  SELECT * FROM authz_private.sharable_resources(authz.caller_kind())
-$$;
-ALTER FUNCTION authz.sharable_resources() OWNER TO authz_owner;
-GRANT EXECUTE ON FUNCTION authz.sharable_resources() TO authenticated, anon, bot_installation, delegated;
+ALTER FUNCTION authz.writer_sharable_resources() OWNER TO authz_owner;
+GRANT EXECUTE ON FUNCTION authz.writer_sharable_resources() TO authenticated, anon, bot_installation, delegated;
 
 -- Supplies the active role's visible co-member identities to user policies.
 CREATE FUNCTION authz.co_member_users() RETURNS SETOF UUID

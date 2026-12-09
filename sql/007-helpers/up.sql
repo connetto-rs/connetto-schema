@@ -275,25 +275,20 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog
         IN (SELECT * FROM authz_private.capped_kinds(caller_kind, min_role)))
 $$;
 
--- Combines organization-wide and residual resource access for helpers evaluating a caller kind.
-CREATE FUNCTION authz_private.resources_with(caller_kind TEXT, min_role authz.role) RETURNS TABLE (namespace_id UUID, id UUID)
-LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
-  WITH granted AS MATERIALIZED (
-    SELECT * FROM authz_private.granted_resources(caller_kind, min_role, true)
-  ), organizations AS MATERIALIZED (
-    SELECT resource.organization_namespace_id AS namespace_id, resource.organization_id AS id
-    FROM public.resources resource
+-- Pairs each organization granted at the requested role with every resource kind its installation cap allows there.
+CREATE FUNCTION authz_private.organization_kinds_with(caller_kind TEXT, min_role authz.role)
+RETURNS TABLE (namespace_id UUID, id UUID, kind authz.resource_kind)
+LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 40 SET search_path = pg_catalog, pg_temp AS $$
+  WITH organizations AS MATERIALIZED (
+    SELECT resource.organization_namespace_id AS namespace_id, resource.organization_id AS id FROM public.resources resource
     WHERE resource.kind = 'organization'::authz.resource_kind
-      AND (resource.namespace_id, resource.id) IN (SELECT * FROM granted)
+      AND (resource.namespace_id, resource.id) IN (SELECT * FROM authz_private.granted_resources(caller_kind, min_role, true))
   )
-  SELECT resource.namespace_id, resource.id FROM organizations
-  JOIN public.resources resource
-    ON resource.organization_namespace_id = organizations.namespace_id AND resource.organization_id = organizations.id
-  WHERE ((SELECT authz.acting_installation_id()) IS NULL
-      OR (resource.organization_namespace_id, resource.organization_id, resource.kind)
-        IN (SELECT * FROM authz_private.capped_kinds(caller_kind, min_role)))
-  UNION
-  SELECT residual.namespace_id, residual.id FROM authz_private.residual_read_resources(caller_kind, min_role, true) residual
+  SELECT organizations.namespace_id, organizations.id, allowed.kind FROM organizations
+  CROSS JOIN unnest(enum_range(NULL::authz.resource_kind)) allowed (kind)
+  WHERE (SELECT authz.acting_installation_id()) IS NULL
+    OR (organizations.namespace_id, organizations.id, allowed.kind)
+      IN (SELECT * FROM authz_private.capped_kinds(caller_kind, min_role))
 $$;
 
 -- Writers share only through a grant naming them, so an audience or a link never mints a grant that outlives it.
@@ -315,25 +310,6 @@ LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_te
   SELECT resource.namespace_id, resource.id FROM public.resources resource
   WHERE resource.writers_can_share
     AND (resource.namespace_id, resource.id) IN (SELECT * FROM authz_private.residual_read_resources(caller_kind, 'writer'::authz.role, false))
-$$;
-
--- Computes grantable resource and role pairs from administrator and sharing-writer access.
-CREATE FUNCTION authz_private.sharable_grants(caller_kind TEXT) RETURNS TABLE (resource_namespace_id UUID, resource_id UUID, role authz.role)
-LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
-  SELECT resource.namespace_id, resource.id, allowed.role
-  FROM authz_private.resources_with(caller_kind, 'admin') resource
-  CROSS JOIN unnest(enum_range(NULL::authz.role)) allowed(role)
-  UNION
-  SELECT resource.namespace_id, resource.id, allowed.role FROM authz_private.writer_sharable_resources(caller_kind) resource
-  CROSS JOIN (VALUES ('reader'::authz.role), ('writer'::authz.role)) allowed(role)
-$$;
-
--- Collects administrator and sharing-writer resources for grant visibility helpers.
-CREATE FUNCTION authz_private.sharable_resources(caller_kind TEXT) RETURNS TABLE (namespace_id UUID, id UUID)
-LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
-  SELECT resource.namespace_id, resource.id FROM authz_private.resources_with(caller_kind, 'admin') resource
-  UNION
-  SELECT resource.namespace_id, resource.id FROM authz_private.writer_sharable_resources(caller_kind) resource
 $$;
 
 -- Finds active co-members within readable, unblocked organizations for user visibility policies.
@@ -375,8 +351,15 @@ $$;
 -- Finds organizations containing accessible resources at the requested role for policy wrappers.
 CREATE FUNCTION authz_private.organizations_reaching(caller_kind TEXT, min_role authz.role) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
+  SELECT organization.namespace_id, organization.id FROM authz_private.organization_kinds_with(caller_kind, min_role) organization
+  WHERE EXISTS (
+    SELECT 1 FROM public.resources resource
+    WHERE resource.organization_namespace_id = organization.namespace_id AND resource.organization_id = organization.id
+      AND resource.kind = organization.kind
+  )
+  UNION
   SELECT resource.organization_namespace_id, resource.organization_id FROM public.resources resource
-  WHERE (resource.namespace_id, resource.id) IN (SELECT * FROM authz_private.resources_with(caller_kind, min_role))
+  WHERE (resource.namespace_id, resource.id) IN (SELECT * FROM authz_private.residual_read_resources(caller_kind, min_role, true))
 $$;
 
 -- Finds organization-level grants within installation caps for the per-kind policy helpers.
@@ -454,10 +437,8 @@ ALTER FUNCTION authz.max_tree_depth() OWNER TO authz_owner;
 ALTER FUNCTION authz_private.caller_grantees(TEXT) OWNER TO authz_owner;
 ALTER FUNCTION authz_private.capped_kinds(TEXT, authz.role) OWNER TO authz_owner;
 ALTER FUNCTION authz_private.granted_resources(TEXT, authz.role, BOOLEAN) OWNER TO authz_owner;
-ALTER FUNCTION authz_private.resources_with(TEXT, authz.role) OWNER TO authz_owner;
+ALTER FUNCTION authz_private.organization_kinds_with(TEXT, authz.role) OWNER TO authz_owner;
 ALTER FUNCTION authz_private.writer_sharable_resources(TEXT) OWNER TO authz_owner;
-ALTER FUNCTION authz_private.sharable_grants(TEXT) OWNER TO authz_owner;
-ALTER FUNCTION authz_private.sharable_resources(TEXT) OWNER TO authz_owner;
 ALTER FUNCTION authz_private.member_organizations(TEXT) OWNER TO authz_owner;
 ALTER FUNCTION authz_private.deactivated_organizations(TEXT) OWNER TO authz_owner;
 ALTER FUNCTION authz_private.co_member_users(TEXT) OWNER TO authz_owner;

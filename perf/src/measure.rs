@@ -64,7 +64,7 @@ pub struct Build {
 }
 
 impl Build {
-    /// The helper call, `authz.resources_with(admin)`.
+    /// The helper call, `authz.organization_kinds_with(admin)`.
     #[must_use]
     pub fn call(&self) -> String {
         format!("{}({})", self.function, self.arguments.join(", "))

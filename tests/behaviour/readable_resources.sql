@@ -20,10 +20,10 @@ SELECT pg_temp.create_ownable('60000000-0000-7000-8000-000000000002', pg_temp.na
 SELECT pg_temp.add_member(pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', '10000000-0000-7000-8000-000000000002');
 SELECT pg_temp.add_member(pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', '10000000-0000-7000-8000-000000000003');
 SELECT pg_temp.add_member(pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', '10000000-0000-7000-8000-000000000004');
-INSERT INTO user_grants (resource_id, organization_namespace_id, organization_id, role, user_id, resource_namespace_id) VALUES
-  ('20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', 'reader', '10000000-0000-7000-8000-000000000002', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001')),
-  ('40000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', 'reader', '10000000-0000-7000-8000-000000000003', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001')),
-  ('60000000-0000-7000-8000-000000000002', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', 'reader', '10000000-0000-7000-8000-000000000004', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'));
+INSERT INTO user_grants (resource_id, resource_kind, organization_namespace_id, organization_id, role, user_id, resource_namespace_id) VALUES
+  ('20000000-0000-7000-8000-000000000001', 'organization', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', 'reader', '10000000-0000-7000-8000-000000000002', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001')),
+  ('40000000-0000-7000-8000-000000000001', 'folder', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', 'reader', '10000000-0000-7000-8000-000000000003', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001')),
+  ('60000000-0000-7000-8000-000000000002', 'ownable', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', 'reader', '10000000-0000-7000-8000-000000000004', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'));
 INSERT INTO apps (id, organization_namespace_id, organization_id, name, namespace_id) VALUES
   ('80000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', 'files app', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'));
 RESET ROLE;
@@ -47,7 +47,7 @@ RESET ROLE;
 -- The join reads resources under its policies, so a row resources_with returns and the policies hide drops out.
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000002');
 SET ROLE authenticated;
-SELECT set_eq($query$SELECT reader.id FROM authz.resources_with('reader') reader JOIN resources USING (namespace_id, id)$query$,
+SELECT set_eq($query$SELECT reader.id FROM pg_temp.resources_with('reader') reader JOIN resources USING (namespace_id, id)$query$,
   $$VALUES ('20000000-0000-7000-8000-000000000001'::uuid), ('40000000-0000-7000-8000-000000000001'::uuid),
     ('50000000-0000-7000-8000-000000000001'::uuid), ('50000000-0000-7000-8000-000000000002'::uuid),
     ('60000000-0000-7000-8000-000000000001'::uuid), ('60000000-0000-7000-8000-000000000002'::uuid)$$,
@@ -56,7 +56,7 @@ RESET ROLE;
 
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000003');
 SET ROLE authenticated;
-SELECT set_eq($query$SELECT reader.id FROM authz.resources_with('reader') reader JOIN resources USING (namespace_id, id)$query$,
+SELECT set_eq($query$SELECT reader.id FROM pg_temp.resources_with('reader') reader JOIN resources USING (namespace_id, id)$query$,
   $$VALUES ('40000000-0000-7000-8000-000000000001'::uuid), ('50000000-0000-7000-8000-000000000001'::uuid),
     ('60000000-0000-7000-8000-000000000001'::uuid)$$,
   'a folder reader reads every resource it holds reader on');
@@ -64,7 +64,7 @@ RESET ROLE;
 
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000004');
 SET ROLE authenticated;
-SELECT set_eq($query$SELECT reader.id FROM authz.resources_with('reader') reader JOIN resources USING (namespace_id, id)$query$,
+SELECT set_eq($query$SELECT reader.id FROM pg_temp.resources_with('reader') reader JOIN resources USING (namespace_id, id)$query$,
   $$VALUES ('60000000-0000-7000-8000-000000000002'::uuid)$$,
   'an ownable reader reads every resource it holds reader on');
 RESET ROLE;
@@ -78,7 +78,7 @@ SELECT set_config('app.app_namespace_id', pg_temp.namespace_of('10000000-0000-70
   set_config('app.bot_list', 'namespaces:read,namespaces:insert,namespaces:update,namespaces:delete,grantees:read,grantees:insert,grantees:update,grantees:delete,users:read,users:insert,users:update,users:delete,organizations:read,organizations:insert,organizations:update,organizations:delete,memberships:read,memberships:insert,memberships:update,memberships:delete,teams:read,teams:insert,teams:update,teams:delete,team_members:read,team_members:insert,team_members:update,team_members:delete,resources:read,resources:insert,resources:update,resources:delete,resource_moves:read,resource_moves:insert,resource_moves:update,resource_moves:delete,grants:read,grants:insert,grants:update,grants:delete,user_grants:read,user_grants:insert,user_grants:update,user_grants:delete,user_blocks:read,user_blocks:insert,user_blocks:update,user_blocks:delete,installation_blocks:read,installation_blocks:insert,installation_blocks:update,installation_blocks:delete,audit_events:read,audit_events:insert,audit_events:update,audit_events:delete,apps:read,apps:insert,apps:update,apps:delete,app_installations:read,app_installations:insert,app_installations:update,app_installations:delete,share_links:read,share_links:insert,share_links:update,share_links:delete,invitations:read,invitations:insert,invitations:update,invitations:delete', false);
 RESET ROLE;
 SET ROLE delegated;
-SELECT set_eq($query$SELECT reader.id FROM authz.resources_with('reader') reader JOIN resources USING (namespace_id, id)$query$,
+SELECT set_eq($query$SELECT reader.id FROM pg_temp.resources_with('reader') reader JOIN resources USING (namespace_id, id)$query$,
   $$VALUES ('20000000-0000-7000-8000-000000000001'::uuid), ('60000000-0000-7000-8000-000000000001'::uuid),
     ('60000000-0000-7000-8000-000000000002'::uuid)$$,
   'an installation-capped caller reads every resource it holds reader on');

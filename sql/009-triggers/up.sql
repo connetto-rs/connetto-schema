@@ -4,7 +4,7 @@ ALTER DEFAULT PRIVILEGES REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
 ALTER DEFAULT PRIVILEGES FOR ROLE authz_writer REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
 GRANT USAGE ON SCHEMA authz_write TO authz_writer;
 GRANT USAGE ON SCHEMA authz TO authz_writer;
-GRANT EXECUTE ON FUNCTION authz.resources_with(authz.role), authz.sharable_grants(), authz.administered_teams(),
+GRANT EXECUTE ON FUNCTION authz.administered_teams(),
   authz.caller_id(), authz.acting_installation_id(), authz.acting_installation_namespace_id(),
   authz.max_tree_depth() TO authz_writer;
 
@@ -20,7 +20,7 @@ GRANT UPDATE (accepted_by_id) ON invitations TO authz_writer;
 GRANT INSERT ON audit_events, platform_audit_events TO authz_writer;
 GRANT SELECT ON audit_events TO authz_writer;
 GRANT DELETE ON user_grants TO authz_writer;
-GRANT INSERT (organization_namespace_id, organization_id, resource_namespace_id, resource_id, user_id, role)
+GRANT INSERT (organization_namespace_id, organization_id, resource_namespace_id, resource_id, resource_kind, user_id, role)
   ON user_grants TO authz_writer;
 GRANT DELETE ON resources TO authz_writer;
 
@@ -523,8 +523,9 @@ CREATE FUNCTION authz_write.grant_founder_admin() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
   INSERT INTO public.user_grants
-    (organization_namespace_id, organization_id, resource_namespace_id, resource_id, user_id, role)
-    SELECT organization.namespace_id, organization.id, organization.namespace_id, organization.id, NEW.user_id, 'admin'::authz.role
+    (organization_namespace_id, organization_id, resource_namespace_id, resource_id, resource_kind, user_id, role)
+    SELECT organization.namespace_id, organization.id, organization.namespace_id, organization.id, 'organization'::authz.resource_kind,
+      NEW.user_id, 'admin'::authz.role
     FROM public.organizations organization
     WHERE organization.namespace_id = NEW.organization_namespace_id AND organization.id = NEW.organization_id
       AND organization.created_by_id = NEW.user_id

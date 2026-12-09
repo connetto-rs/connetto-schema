@@ -8,7 +8,7 @@ SELECT pg_temp.act('10000000-0000-7000-8000-000000000001');
 SET ROLE authenticated;
 SELECT pg_temp.found_organization(pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001');
 SELECT pg_temp.add_member(pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', '10000000-0000-7000-8000-000000000002');
-INSERT INTO user_grants (organization_namespace_id, organization_id, resource_namespace_id, resource_id, role, user_id) VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', 'admin', '10000000-0000-7000-8000-000000000002');
+INSERT INTO user_grants (organization_namespace_id, organization_id, resource_namespace_id, resource_id, resource_kind, role, user_id) VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', 'organization', 'admin', '10000000-0000-7000-8000-000000000002');
 INSERT INTO teams (namespace_id, id, organization_namespace_id, organization_id) VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '30000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001');
 INSERT INTO team_members (team_namespace_id, team_id, organization_namespace_id, organization_id, user_id, team_role) VALUES
   (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '30000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', '10000000-0000-7000-8000-000000000002', 'admin');
@@ -41,7 +41,7 @@ SET ROLE authenticated;
 SELECT pg_temp.found_organization(pg_temp.namespace_of('10000000-0000-7000-8000-000000000003'), '20000000-0000-7000-8000-000000000002');
 SELECT pg_temp.create_child_resource('50000000-0000-7000-8000-000000000002', 'project', pg_temp.namespace_of('10000000-0000-7000-8000-000000000003'), '20000000-0000-7000-8000-000000000002');
 RESET ROLE;
-INSERT INTO grants (organization_namespace_id, organization_id, resource_namespace_id, resource_id, grantee_namespace_id, grantee_id, grantee_kind, role) VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000003'), '20000000-0000-7000-8000-000000000002', pg_temp.namespace_of('10000000-0000-7000-8000-000000000003'), '50000000-0000-7000-8000-000000000002', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', 'organization', 'reader');
+INSERT INTO grants (organization_namespace_id, organization_id, resource_namespace_id, resource_id, resource_kind, grantee_namespace_id, grantee_id, grantee_kind, role) VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000003'), '20000000-0000-7000-8000-000000000002', pg_temp.namespace_of('10000000-0000-7000-8000-000000000003'), '50000000-0000-7000-8000-000000000002', 'project', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', 'organization', 'reader');
 
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000003');
 SET ROLE authenticated;
@@ -56,17 +56,17 @@ FROM (VALUES
   ('a0000000-0000-7000-8000-000000000002'::UUID, now() + interval '1 day'),
   ('a0000000-0000-7000-8000-000000000003'::UUID, now() - interval '1 day')
 ) link(id, expires_at);
-INSERT INTO grants (organization_namespace_id, organization_id, resource_namespace_id, resource_id, grantee_namespace_id, grantee_id, grantee_kind, role)
-SELECT organization_namespace_id, organization_id, organization_namespace_id, '50000000-0000-7000-8000-000000000003',
+INSERT INTO grants (organization_namespace_id, organization_id, resource_namespace_id, resource_id, resource_kind, grantee_namespace_id, grantee_id, grantee_kind, role)
+SELECT organization_namespace_id, organization_id, organization_namespace_id, '50000000-0000-7000-8000-000000000003', 'project',
   namespace_id, id, 'link', 'writer' FROM share_links;
 UPDATE share_links SET revoked_at = now() WHERE id = 'a0000000-0000-7000-8000-000000000002';
 UPDATE resources SET archived_at = now() WHERE id = '50000000-0000-7000-8000-000000000003';
 RESET ROLE;
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000001');
 SET ROLE authenticated;
-INSERT INTO grants (organization_namespace_id, organization_id, resource_namespace_id, resource_id, grantee_namespace_id, grantee_id, grantee_kind, role)
+INSERT INTO grants (organization_namespace_id, organization_id, resource_namespace_id, resource_id, resource_kind, grantee_namespace_id, grantee_id, grantee_kind, role)
 VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'),
-  '20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'),
+  '20000000-0000-7000-8000-000000000001', 'organization', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'),
   '90000000-0000-7000-8000-000000000001', 'installation', 'admin');
 INSERT INTO installation_permissions (installation_namespace_id, installation_id, organization_namespace_id, organization_id, kind, max_role)
 VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '90000000-0000-7000-8000-000000000001',
@@ -105,21 +105,21 @@ SELECT NULL::UUID, NULL::UUID, NULL::UUID,
   'link ' || namespace_id::TEXT || '/' || id::TEXT
 FROM share_links;
 GRANT SELECT ON subset_principals TO anon, authenticated, bot_installation, delegated;
-SELECT plan((SELECT count(*)::INTEGER * 4 + 11 FROM subset_principals));
+SELECT plan((SELECT count(*)::INTEGER * 7 + 11 FROM subset_principals));
 
 SELECT pg_temp.act(NULL);
 SET ROLE anon;
-SELECT is_empty($query$SELECT resource FROM authz.resources_with('reader') resource$query$, 'anonymous without links reaches nothing');
+SELECT is_empty($query$SELECT resource FROM pg_temp.resources_with('reader') resource$query$, 'anonymous without links reaches nothing');
 SELECT set_config('app.link_ids', link_ids, false) FROM subset_principals WHERE label LIKE 'link %/a0000000-0000-7000-8000-000000000001';
-SELECT results_eq($query$SELECT namespace_id, id FROM authz.resources_with('writer') ORDER BY namespace_id, id$query$,
+SELECT results_eq($query$SELECT namespace_id, id FROM pg_temp.resources_with('writer') ORDER BY namespace_id, id$query$,
   $expected$VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000003'), '50000000-0000-7000-8000-000000000003'::UUID), (pg_temp.namespace_of('10000000-0000-7000-8000-000000000003'), '60000000-0000-7000-8000-000000000003'::UUID)$expected$,
   'active link alone reaches archived project and its ownable');
 SELECT results_eq($query$SELECT archived, parent_archived FROM resources ORDER BY id$query$,
   $expected$VALUES (TRUE, FALSE), (TRUE, TRUE)$expected$, 'link reads archived project and archived-parent ownable');
 SELECT set_config('app.link_ids', link_ids, false) FROM subset_principals WHERE label LIKE 'link %/a0000000-0000-7000-8000-000000000002';
-SELECT is_empty($query$SELECT resource FROM authz.resources_with('reader') resource$query$, 'revoked link reaches nothing');
+SELECT is_empty($query$SELECT resource FROM pg_temp.resources_with('reader') resource$query$, 'revoked link reaches nothing');
 SELECT set_config('app.link_ids', link_ids, false) FROM subset_principals WHERE label LIKE 'link %/a0000000-0000-7000-8000-000000000003';
-SELECT is_empty($query$SELECT resource FROM authz.resources_with('reader') resource$query$, 'expired link reaches nothing');
+SELECT is_empty($query$SELECT resource FROM pg_temp.resources_with('reader') resource$query$, 'expired link reaches nothing');
 SELECT pg_temp.act(NULL);
 SELECT set_config('app.installation_namespace_id', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001')::TEXT, false),
   set_config('app.installation_id', '90000000-0000-7000-8000-000000000001', false);
@@ -129,10 +129,10 @@ SELECT set_config('app.app_namespace_id', pg_temp.namespace_of('10000000-0000-70
 SELECT set_config('app.user_id', '90000000-0000-7000-8000-000000000001', false);
 RESET ROLE;
 SET ROLE bot_installation;
-SELECT results_eq($query$SELECT namespace_id, id FROM authz.resources_with('reader') ORDER BY namespace_id, id$query$,
+SELECT results_eq($query$SELECT namespace_id, id FROM pg_temp.resources_with('reader') ORDER BY namespace_id, id$query$,
   $expected$VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001'::UUID), (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '50000000-0000-7000-8000-000000000001'::UUID)$expected$,
   'standalone installation reaches only capped kinds');
-SELECT results_eq($query$SELECT namespace_id, id FROM authz.resources_with('admin') ORDER BY namespace_id, id$query$,
+SELECT results_eq($query$SELECT namespace_id, id FROM pg_temp.resources_with('admin') ORDER BY namespace_id, id$query$,
   $expected$VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001'::UUID)$expected$, 'installation project capability stops at writer');
 SELECT results_eq($query$SELECT archived, parent_archived FROM resources WHERE id = '50000000-0000-7000-8000-000000000001'$query$,
   $expected$VALUES (TRUE, TRUE)$expected$, 'installation reads project with archived parent');
@@ -165,12 +165,15 @@ BEGIN
     END IF;
     FOREACH minimum_role IN ARRAY enum_range(NULL::authz.role) LOOP
       RETURN NEXT is_empty(format(
-        'SELECT namespace_id, id FROM authz.resources_with(%L::authz.role) EXCEPT SELECT namespace_id, id FROM resources',
-        minimum_role), principal.label || ' resources_with ' || minimum_role::TEXT || ' stays within resources_select');
+        'SELECT namespace_id, id FROM authz.residual_read_resources(%L::authz.role, true) EXCEPT SELECT namespace_id, id FROM resources',
+        minimum_role), principal.label || ' residual_read_resources ' || minimum_role::TEXT || ' stays within resources_select');
+      RETURN NEXT is_empty(format(
+        'SELECT namespace_id, id FROM authz.organization_kinds_with(%L::authz.role) EXCEPT SELECT namespace_id, id FROM resources WHERE kind = ''organization''',
+        minimum_role), principal.label || ' organization_kinds_with ' || minimum_role::TEXT || ' stays within readable organizations');
     END LOOP;
     RETURN NEXT is_empty(
-      'SELECT resource_namespace_id, resource_id FROM authz.sharable_grants() EXCEPT SELECT namespace_id, id FROM resources',
-      principal.label || ' sharable_grants stays within resources_select');
+      'SELECT namespace_id, id FROM authz.writer_sharable_resources() EXCEPT SELECT namespace_id, id FROM resources',
+      principal.label || ' writer_sharable_resources stays within resources_select');
   END LOOP;
   RESET ROLE;
 END
@@ -188,7 +191,7 @@ SELECT set_config('app.app_namespace_id', pg_temp.namespace_of('10000000-0000-70
   set_config('app.bot_list', 'namespaces:read,namespaces:insert,namespaces:update,namespaces:delete,grantees:read,grantees:insert,grantees:update,grantees:delete,users:read,users:insert,users:update,users:delete,organizations:read,organizations:insert,organizations:update,organizations:delete,memberships:read,memberships:insert,memberships:update,memberships:delete,teams:read,teams:insert,teams:update,teams:delete,team_members:read,team_members:insert,team_members:update,team_members:delete,resources:read,resources:insert,resources:update,resources:delete,resource_moves:read,resource_moves:insert,resource_moves:update,resource_moves:delete,grants:read,grants:insert,grants:update,grants:delete,user_grants:read,user_grants:insert,user_grants:update,user_grants:delete,user_blocks:read,user_blocks:insert,user_blocks:update,user_blocks:delete,installation_blocks:read,installation_blocks:insert,installation_blocks:update,installation_blocks:delete,audit_events:read,audit_events:insert,audit_events:update,audit_events:delete,apps:read,apps:insert,apps:update,apps:delete,app_installations:read,app_installations:insert,app_installations:update,app_installations:delete,share_links:read,share_links:insert,share_links:update,share_links:delete,invitations:read,invitations:insert,invitations:update,invitations:delete', false);
 SELECT set_config('app.user_id', '90000000-0000-7000-8000-000000000001', false);
 SET ROLE bot_installation;
-SELECT results_eq($query$SELECT namespace_id, id FROM authz.resources_with('writer') ORDER BY namespace_id, id$query$,
+SELECT results_eq($query$SELECT namespace_id, id FROM pg_temp.resources_with('writer') ORDER BY namespace_id, id$query$,
   $expected$VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '50000000-0000-7000-8000-000000000001'::UUID)$expected$,
   'writer organization grant respects each row kind cap');
 RESET ROLE;
@@ -196,13 +199,13 @@ INSERT INTO installation_permissions (installation_namespace_id, installation_id
 VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '90000000-0000-7000-8000-000000000001',
   pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', 'folder', 'reader');
 SET ROLE bot_installation;
-SELECT results_eq($query$SELECT namespace_id, id FROM authz.resources_with('writer') ORDER BY namespace_id, id$query$,
+SELECT results_eq($query$SELECT namespace_id, id FROM pg_temp.resources_with('writer') ORDER BY namespace_id, id$query$,
   $expected$VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '50000000-0000-7000-8000-000000000001'::UUID)$expected$,
   'reader folder cap does not confer writer on folders');
 RESET ROLE;
 UPDATE installation_permissions SET max_role = 'writer' WHERE kind = 'folder';
 SET ROLE bot_installation;
-SELECT results_eq($query$SELECT namespace_id, id FROM authz.resources_with('writer') ORDER BY namespace_id, id$query$,
+SELECT results_eq($query$SELECT namespace_id, id FROM pg_temp.resources_with('writer') ORDER BY namespace_id, id$query$,
   $expected$VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '40000000-0000-7000-8000-000000000001'::UUID), (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '50000000-0000-7000-8000-000000000001'::UUID)$expected$,
   'writer folder cap confers writer on folders without writer on the organization');
 RESET ROLE;

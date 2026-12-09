@@ -634,7 +634,7 @@ mod tests {
     fn helpers_called_in_with_check_belong_to_the_policy() {
         let insert = Policy {
             check: Some(
-                "(parent_namespace_id, parent_id) IN (SELECT * FROM authz.resources_with('admin'::authz.role))"
+                "(organization_namespace_id, organization_id, parent_kind) IN (SELECT * FROM authz.organization_kinds_with('admin'))"
                     .to_owned(),
             ),
             ..policy("resources_insert", true, &[Command::Insert], None)
@@ -652,7 +652,7 @@ mod tests {
             table: 0,
             policy: 0,
         };
-        assert!(catalog.calls(&unit, "authz.resources_with"));
+        assert!(catalog.calls(&unit, "authz.organization_kinds_with"));
         assert!(!catalog.calls(&unit, "authz.resources_select"));
     }
 
@@ -698,7 +698,7 @@ mod tests {
         assert!(mentions("grants", "EXISTS (SELECT 1 FROM grants g)").unwrap());
         assert!(mentions("grants", "id IN (SELECT id FROM public.grants)").unwrap());
         assert!(mentions("grants", "EXISTS (SELECT 1 FROM \"grants\")").unwrap());
-        assert!(!mentions("grants", "x IN (SELECT * FROM authz.sharable_grants())").unwrap());
+        assert!(!mentions("grants", "x IN (SELECT resource_id FROM user_grants)").unwrap());
         assert!(!mentions("grants", "authz.grants(id)").unwrap());
         assert!(!mentions("grants", "EXISTS (SELECT 1 FROM authz.grants())").unwrap());
     }

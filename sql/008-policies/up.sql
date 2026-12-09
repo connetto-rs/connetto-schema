@@ -139,13 +139,15 @@ CREATE POLICY resources_insert ON resources FOR INSERT TO authenticated, delegat
   WITH CHECK (namespace_id = (SELECT authz.caller_namespace())
     AND ((kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind)
       AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_reaching('admin'))
-      AND (parent_namespace_id, parent_id) IN (SELECT * FROM authz.resources_with('admin'::authz.role))
+      AND ((organization_namespace_id, organization_id, parent_kind) IN (SELECT * FROM authz.organization_kinds_with('admin'))
+        OR (parent_namespace_id, parent_id) IN (SELECT * FROM authz.residual_read_resources('admin', true)))
       AND ((SELECT authz.acting_installation_id()) IS NULL
         OR (organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.capped_kinds('admin'))))
     OR (kind = 'ownable'::authz.resource_kind
       AND archived_at IS NULL AND writers_can_share = FALSE
       AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_reaching('writer'))
-      AND (parent_namespace_id, parent_id) IN (SELECT * FROM authz.resources_with('writer'::authz.role))
+      AND ((organization_namespace_id, organization_id, parent_kind) IN (SELECT * FROM authz.organization_kinds_with('writer'))
+        OR (parent_namespace_id, parent_id) IN (SELECT * FROM authz.residual_read_resources('writer', true)))
             AND created_by_id = (SELECT authz.user_id())
       AND ((SELECT authz.acting_installation_id()) IS NULL
         OR (organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.capped_kinds('writer'))))
@@ -153,10 +155,13 @@ CREATE POLICY resources_insert ON resources FOR INSERT TO authenticated, delegat
       AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.founded_organizations())
       AND (SELECT authz.acting_installation_id()) IS NULL)));
 CREATE POLICY resources_update ON resources FOR UPDATE TO authenticated, bot_installation, delegated
-  USING ((namespace_id, id) IN (SELECT * FROM authz.resources_with('admin'::authz.role)))
-  WITH CHECK ((namespace_id, id) IN (SELECT * FROM authz.resources_with('admin'::authz.role)));
+  USING ((organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.organization_kinds_with('admin'))
+    OR (namespace_id, id) IN (SELECT * FROM authz.residual_read_resources('admin', true)))
+  WITH CHECK ((organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.organization_kinds_with('admin'))
+    OR (namespace_id, id) IN (SELECT * FROM authz.residual_read_resources('admin', true)));
 CREATE POLICY resources_delete ON resources FOR DELETE TO authenticated, bot_installation, delegated
-  USING ((namespace_id, id) IN (SELECT * FROM authz.resources_with('admin'::authz.role))
+  USING (((organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.organization_kinds_with('admin'))
+      OR (namespace_id, id) IN (SELECT * FROM authz.residual_read_resources('admin', true)))
     AND (kind IN ('organization'::authz.resource_kind, 'ownable'::authz.resource_kind)
       OR (kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind)
         AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('admin')))));
@@ -165,14 +170,18 @@ CREATE POLICY resources_delete ON resources FOR DELETE TO authenticated, bot_ins
 CREATE VIEW resource_moves WITH (check_option = cascaded, security_barrier = true) AS
 SELECT namespace_id, id, kind, parent_namespace_id, parent_id, parent_kind
 FROM resources
-WHERE (namespace_id, id) IN (SELECT * FROM authz.resources_with('reader'::authz.role))
+WHERE ((organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.organization_kinds_with('reader'))
+    OR (namespace_id, id) IN (SELECT * FROM authz.residual_read_resources('reader', true)))
   AND NOT archived AND NOT parent_archived
   AND (
     (kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind)
-      AND (parent_namespace_id, parent_id) IN (SELECT * FROM authz.resources_with('admin'::authz.role)))
+      AND ((organization_namespace_id, organization_id, parent_kind) IN (SELECT * FROM authz.organization_kinds_with('admin'))
+        OR (parent_namespace_id, parent_id) IN (SELECT * FROM authz.residual_read_resources('admin', true))))
     OR (kind = 'ownable'::authz.resource_kind
-      AND (namespace_id, id) IN (SELECT * FROM authz.resources_with('admin'::authz.role))
-      AND (parent_namespace_id, parent_id) IN (SELECT * FROM authz.resources_with('writer'::authz.role)))
+      AND ((organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.organization_kinds_with('admin'))
+        OR (namespace_id, id) IN (SELECT * FROM authz.residual_read_resources('admin', true)))
+      AND ((organization_namespace_id, organization_id, parent_kind) IN (SELECT * FROM authz.organization_kinds_with('writer'))
+        OR (parent_namespace_id, parent_id) IN (SELECT * FROM authz.residual_read_resources('writer', true))))
   );
 REVOKE ALL ON TABLE resource_moves
   FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
@@ -186,48 +195,78 @@ CREATE POLICY resources_move_update ON resources FOR UPDATE TO authz_mover
   WITH CHECK ((SELECT authz.scope_allows('resource_moves', 'update'::authz.list_verb)));
 
 GRANT SELECT,
-  INSERT (resource_namespace_id, resource_id, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id, grantee_kind, role,
-    expires_at),
+  INSERT (resource_namespace_id, resource_id, resource_kind, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id,
+    grantee_kind, role, expires_at),
   UPDATE (role, expires_at), DELETE
   ON grants TO authenticated;
+-- The organization arm comes last, so a refused row costs no more than an admitted one.
 CREATE POLICY grants_select ON grants FOR SELECT TO authenticated, anon, bot_installation, delegated
-  USING ((resource_namespace_id, resource_id) IN (SELECT * FROM authz.sharable_resources())
+  USING ((resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('admin', true))
+    OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.writer_sharable_resources())
     OR ((grantee_namespace_id, grantee_id) IN (SELECT * FROM authz.caller_grantees())
       AND ((SELECT authz.acting_installation_id()) IS NULL
         OR (organization_namespace_id, organization_id, 'organization'::authz.resource_kind)
-          IN (SELECT * FROM authz.capped_kinds('reader')))));
+          IN (SELECT * FROM authz.capped_kinds('reader'))))
+    OR (organization_namespace_id, organization_id, resource_kind) IN (SELECT * FROM authz.organization_kinds_with('admin')));
 CREATE POLICY grants_insert ON grants FOR INSERT TO authenticated, bot_installation, delegated
   WITH CHECK ((grantee_namespace_id, grantee_id) IN (SELECT grantee.namespace_id, grantee.id FROM grantees grantee)
-    AND (resource_namespace_id, resource_id, role) IN (SELECT * FROM authz.sharable_grants()));
+    AND ((organization_namespace_id, organization_id, resource_kind) IN (SELECT * FROM authz.organization_kinds_with('admin'))
+      OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('admin', true))
+      OR (role IN ('reader'::authz.role, 'writer'::authz.role)
+        AND (resource_namespace_id, resource_id) IN (SELECT * FROM authz.writer_sharable_resources()))));
 CREATE POLICY grants_update ON grants FOR UPDATE TO authenticated, bot_installation, delegated
-  USING ((resource_namespace_id, resource_id, role) IN (SELECT * FROM authz.sharable_grants()))
-  WITH CHECK ((resource_namespace_id, resource_id, role) IN (SELECT * FROM authz.sharable_grants()));
+  USING ((organization_namespace_id, organization_id, resource_kind) IN (SELECT * FROM authz.organization_kinds_with('admin'))
+    OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('admin', true))
+    OR (role IN ('reader'::authz.role, 'writer'::authz.role)
+      AND (resource_namespace_id, resource_id) IN (SELECT * FROM authz.writer_sharable_resources())))
+  WITH CHECK ((organization_namespace_id, organization_id, resource_kind) IN (SELECT * FROM authz.organization_kinds_with('admin'))
+    OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('admin', true))
+    OR (role IN ('reader'::authz.role, 'writer'::authz.role)
+      AND (resource_namespace_id, resource_id) IN (SELECT * FROM authz.writer_sharable_resources())));
 CREATE POLICY grants_delete ON grants FOR DELETE TO authenticated, bot_installation, delegated
-  USING ((resource_namespace_id, resource_id, role) IN (SELECT * FROM authz.sharable_grants()));
+  USING ((organization_namespace_id, organization_id, resource_kind) IN (SELECT * FROM authz.organization_kinds_with('admin'))
+    OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('admin', true))
+    OR (role IN ('reader'::authz.role, 'writer'::authz.role)
+      AND (resource_namespace_id, resource_id) IN (SELECT * FROM authz.writer_sharable_resources())));
 
 GRANT SELECT,
-  INSERT (resource_namespace_id, resource_id, organization_namespace_id, organization_id, user_id, role,
+  INSERT (resource_namespace_id, resource_id, resource_kind, organization_namespace_id, organization_id, user_id, role,
     expires_at),
   UPDATE (role, expires_at), DELETE
   ON user_grants TO authenticated;
+-- The organization arm comes last, so a refused row costs no more than an admitted one.
 CREATE POLICY user_grants_select ON user_grants FOR SELECT TO authenticated, bot_installation
-  USING ((resource_namespace_id, resource_id) IN (SELECT * FROM authz.sharable_resources())
+  USING ((resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('admin', true))
+    OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.writer_sharable_resources())
     OR (user_id = (SELECT authz.user_id())
       AND ((SELECT authz.acting_installation_id()) IS NULL
         OR (organization_namespace_id, organization_id, 'organization'::authz.resource_kind)
-          IN (SELECT * FROM authz.capped_kinds('reader')))));
+          IN (SELECT * FROM authz.capped_kinds('reader'))))
+    OR (organization_namespace_id, organization_id, resource_kind) IN (SELECT * FROM authz.organization_kinds_with('admin')));
 -- A sharer grants others, never itself, so access held through a team or an audience ends with it.
 CREATE POLICY user_grants_insert ON user_grants FOR INSERT TO authenticated, bot_installation, delegated
   WITH CHECK (user_id IN (SELECT person.id FROM users person)
     AND user_id IS DISTINCT FROM (SELECT authz.user_id())
-    AND (resource_namespace_id, resource_id, role) IN (SELECT * FROM authz.sharable_grants()));
+    AND ((organization_namespace_id, organization_id, resource_kind) IN (SELECT * FROM authz.organization_kinds_with('admin'))
+      OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('admin', true))
+      OR (role IN ('reader'::authz.role, 'writer'::authz.role)
+        AND (resource_namespace_id, resource_id) IN (SELECT * FROM authz.writer_sharable_resources()))));
 CREATE POLICY user_grants_update ON user_grants FOR UPDATE TO authenticated, bot_installation, delegated
   USING (user_id IS DISTINCT FROM (SELECT authz.user_id())
-    AND (resource_namespace_id, resource_id, role) IN (SELECT * FROM authz.sharable_grants()))
+    AND ((organization_namespace_id, organization_id, resource_kind) IN (SELECT * FROM authz.organization_kinds_with('admin'))
+      OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('admin', true))
+      OR (role IN ('reader'::authz.role, 'writer'::authz.role)
+        AND (resource_namespace_id, resource_id) IN (SELECT * FROM authz.writer_sharable_resources()))))
   WITH CHECK (user_id IS DISTINCT FROM (SELECT authz.user_id())
-    AND (resource_namespace_id, resource_id, role) IN (SELECT * FROM authz.sharable_grants()));
+    AND ((organization_namespace_id, organization_id, resource_kind) IN (SELECT * FROM authz.organization_kinds_with('admin'))
+      OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('admin', true))
+      OR (role IN ('reader'::authz.role, 'writer'::authz.role)
+        AND (resource_namespace_id, resource_id) IN (SELECT * FROM authz.writer_sharable_resources()))));
 CREATE POLICY user_grants_delete ON user_grants FOR DELETE TO authenticated, bot_installation, delegated
-  USING ((resource_namespace_id, resource_id, role) IN (SELECT * FROM authz.sharable_grants()));
+  USING ((organization_namespace_id, organization_id, resource_kind) IN (SELECT * FROM authz.organization_kinds_with('admin'))
+    OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('admin', true))
+    OR (role IN ('reader'::authz.role, 'writer'::authz.role)
+      AND (resource_namespace_id, resource_id) IN (SELECT * FROM authz.writer_sharable_resources())));
 
 GRANT SELECT, INSERT, UPDATE (revoked_at, expires_at), DELETE ON share_links TO authenticated;
 CREATE POLICY share_links_select ON share_links FOR SELECT TO authenticated, bot_installation

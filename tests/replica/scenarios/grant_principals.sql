@@ -24,8 +24,8 @@ INSERT INTO invitations (id, organization_namespace_id, organization_id, email, 
 INSERT INTO memberships (organization_namespace_id, organization_id, user_id, state, invitation_id, invitation_namespace_id) VALUES (X'C0000000000070008000000000000001', X'20000000000070008000000000000001', X'10000000000070008000000000000002', 'active', X'71000000000070008000000000000002', X'C0000000000070008000000000000001');
 
 --! client kind=authenticated user=10000000-0000-7000-8000-000000000001 expect=ok
-INSERT INTO user_grants (resource_id, organization_namespace_id, organization_id, role, user_id, resource_namespace_id) VALUES (X'40000000000070008000000000000001', X'C0000000000070008000000000000001', X'20000000000070008000000000000001', 'writer', X'10000000000070008000000000000002', X'C0000000000070008000000000000001');
-INSERT INTO grants (resource_id, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id, grantee_kind, role, resource_namespace_id) VALUES (X'20000000000070008000000000000001', X'C0000000000070008000000000000001', X'20000000000070008000000000000001', X'C0000000000070008000000000000001', X'30000000000070008000000000000001', 'team', 'admin', X'C0000000000070008000000000000001');
+INSERT INTO user_grants (resource_id, resource_kind, organization_namespace_id, organization_id, role, user_id, resource_namespace_id) VALUES (X'40000000000070008000000000000001', 'folder', X'C0000000000070008000000000000001', X'20000000000070008000000000000001', 'writer', X'10000000000070008000000000000002', X'C0000000000070008000000000000001');
+INSERT INTO grants (resource_id, resource_kind, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id, grantee_kind, role, resource_namespace_id) VALUES (X'20000000000070008000000000000001', 'organization', X'C0000000000070008000000000000001', X'20000000000070008000000000000001', X'C0000000000070008000000000000001', X'30000000000070008000000000000001', 'team', 'admin', X'C0000000000070008000000000000001');
 
 --! client kind=authenticated user=10000000-0000-7000-8000-000000000002 expect=ok
 INSERT INTO share_links (namespace_id, id, organization_namespace_id, organization_id, created_by_id) VALUES (X'C0000000000070008000000000000002', X'A0000000000070008000000000000001', X'C0000000000070008000000000000001', X'20000000000070008000000000000001', X'10000000000070008000000000000002');
@@ -33,7 +33,7 @@ INSERT INTO share_links (namespace_id, id, organization_namespace_id, organizati
 
 -- The audience cannot hold admin.
 --! client kind=authenticated user=10000000-0000-7000-8000-000000000001 expect=23514
-INSERT INTO grants (resource_id, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id, grantee_kind, role, resource_namespace_id) VALUES (X'40000000000070008000000000000001', X'C0000000000070008000000000000001', X'20000000000070008000000000000001', X'BC3CF2E2768C4AF9BF8665F23378A212', X'B0000000000070008000000000000001', 'everyone', 'admin', X'C0000000000070008000000000000001');
+INSERT INTO grants (resource_id, resource_kind, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id, grantee_kind, role, resource_namespace_id) VALUES (X'40000000000070008000000000000001', 'folder', X'C0000000000070008000000000000001', X'20000000000070008000000000000001', X'BC3CF2E2768C4AF9BF8665F23378A212', X'B0000000000070008000000000000001', 'everyone', 'admin', X'C0000000000070008000000000000001');
 
 -- An empty team cannot replace the last user admin.
 --! client kind=authenticated user=10000000-0000-7000-8000-000000000001 upload=23514

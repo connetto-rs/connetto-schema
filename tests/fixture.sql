@@ -70,3 +70,17 @@ GRANT EXECUTE ON FUNCTION pg_temp.found_organization(UUID, UUID), pg_temp.create
   pg_temp.create_child_resource(UUID, authz.resource_kind, UUID, UUID), pg_temp.create_ownable(UUID, UUID, UUID, UUID, UUID, UUID),
   pg_temp.accept_invitation(UUID, UUID), pg_temp.add_member(UUID, UUID, UUID) TO authenticated;
 GRANT EXECUTE ON FUNCTION pg_temp.act(TEXT), pg_temp.namespace_of(UUID) TO anon, authenticated, bot_installation, bot, delegated, identity_writer;
+-- Resources the active role reaches at the requested role, through organization grants by kind and through residual grants.
+CREATE FUNCTION pg_temp.resources_with(min_role authz.role) RETURNS TABLE (namespace_id UUID, id UUID) LANGUAGE sql STABLE AS $$
+  SELECT resource.namespace_id, resource.id FROM public.resources resource
+  WHERE (resource.organization_namespace_id, resource.organization_id, resource.kind) IN (SELECT * FROM authz.organization_kinds_with(min_role))
+  UNION
+  SELECT * FROM authz.residual_read_resources(min_role, true)
+$$;
+-- Resources the active role may grant on, as an admin or as a writer where writers share.
+CREATE FUNCTION pg_temp.sharable_resources() RETURNS TABLE (namespace_id UUID, id UUID) LANGUAGE sql STABLE AS $$
+  SELECT * FROM pg_temp.resources_with('admin')
+  UNION
+  SELECT * FROM authz.writer_sharable_resources()
+$$;
+GRANT EXECUTE ON FUNCTION pg_temp.resources_with(authz.role), pg_temp.sharable_resources() TO anon, authenticated, bot_installation, delegated;

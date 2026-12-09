@@ -109,11 +109,11 @@ impl Table {
                  expires_at, revoked_at, created_by_id) FROM STDIN"
             }
             Self::Grants => {
-                "COPY public.grants (resource_namespace_id, resource_id, organization_namespace_id, organization_id, \
+                "COPY public.grants (resource_namespace_id, resource_id, resource_kind, organization_namespace_id, organization_id, \
                  grantee_namespace_id, grantee_id, grantee_kind, role, expires_at) FROM STDIN"
             }
             Self::UserGrants => {
-                "COPY public.user_grants (resource_namespace_id, resource_id, organization_namespace_id, \
+                "COPY public.user_grants (resource_namespace_id, resource_id, resource_kind, organization_namespace_id, \
                  organization_id, user_id, role, expires_at) FROM STDIN"
             }
             Self::UserBlocks => {

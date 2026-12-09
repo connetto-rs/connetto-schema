@@ -13,6 +13,7 @@ const CALLER_HELPERS: &[&str] = &[
     "invited_organizations",
     "is_platform_operator",
     "member_organizations",
+    "organization_kinds_with",
     "organization_resources_with",
     "organizations_reaching",
     "organizations_with",
@@ -20,13 +21,11 @@ const CALLER_HELPERS: &[&str] = &[
     "publish_list_version",
     "redeem_registration_code",
     "residual_read_resources",
-    "resources_with",
     "scope_allows",
-    "sharable_grants",
-    "sharable_resources",
     "team_admin_organizations",
     "visible_apps",
     "visible_installations",
+    "writer_sharable_resources",
 ];
 
 const OWNED_CHILDREN: &[(&str, &str)] = &[

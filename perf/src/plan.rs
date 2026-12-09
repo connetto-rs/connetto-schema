@@ -165,7 +165,7 @@ mod tests {
             "Plans": [
                 {"Node Type": "Seq Scan", "Relation Name": "teams", "Actual Rows": 2.0, "Actual Loops": 1.0},
                 {"Node Type": "Index Scan", "Relation Name": "resources", "Actual Rows": 0.4, "Actual Loops": 10000.0},
-                {"Node Type": "Function Scan", "Function Name": "resources_with", "Parent Relationship": "InitPlan",
+                {"Node Type": "Function Scan", "Function Name": "organization_kinds_with", "Parent Relationship": "InitPlan",
                   "Actual Rows": 0.0, "Actual Loops": 0.0}
             ]
         }}]);
@@ -185,7 +185,7 @@ mod tests {
                 "Nested Loop",
                 "Seq Scan on teams",
                 "Index Scan on resources",
-                "Function Scan on resources_with"
+                "Function Scan on organization_kinds_with"
             ]
         );
     }

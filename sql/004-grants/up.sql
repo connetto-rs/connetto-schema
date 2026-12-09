@@ -34,6 +34,8 @@ CREATE TABLE grants (
 );
 -- Supports caller grantee access checks and cascading grantee deletion.
 CREATE INDEX ON grants (grantee_namespace_id, grantee_id);
+-- Supports the organization grants of a caller grantee.
+CREATE INDEX ON grants (grantee_namespace_id, grantee_id) WHERE resource_kind = 'organization';
 ALTER TABLE grants ENABLE ROW LEVEL SECURITY;
 ALTER TABLE grants FORCE ROW LEVEL SECURITY;
 
@@ -67,6 +69,8 @@ CREATE TABLE user_grants (
 );
 -- Supports direct user access checks and cascading user deletion.
 CREATE INDEX ON user_grants (user_id);
+-- Supports a user's organization grants.
+CREATE INDEX ON user_grants (user_id) WHERE resource_kind = 'organization';
 ALTER TABLE user_grants ENABLE ROW LEVEL SECURITY;
 ALTER TABLE user_grants FORCE ROW LEVEL SECURITY;
 

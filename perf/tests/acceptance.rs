@@ -383,9 +383,9 @@ fn a_private_helper_built_twice_fails_and_passes_built_once() {
         definition TEXT := pg_get_functiondef(
           'authz_private.organization_resources_with(text, authz.resource_kind, authz.role)'::regprocedure);
         doubled TEXT := replace(definition,
-          'IN (SELECT * FROM authz_private.granted_resources(caller_kind, min_role, true))',
-          'IN (SELECT * FROM authz_private.granted_resources(caller_kind, min_role, true)
-            UNION ALL SELECT * FROM authz_private.granted_resources(caller_kind, min_role, true))');
+          'FROM authz_private.organization_grants(caller_kind, min_role, true) organization',
+          'FROM (SELECT * FROM authz_private.organization_grants(caller_kind, min_role, true)
+            UNION ALL SELECT * FROM authz_private.organization_grants(caller_kind, min_role, true)) organization');
       BEGIN
         ASSERT doubled <> definition, 'the fixture must build a private helper twice';
         EXECUTE doubled;
@@ -395,7 +395,7 @@ fn a_private_helper_built_twice_fails_and_passes_built_once() {
         broken(
             finding(&mutated, "known query point (reachable)"),
             Assertion::NoRepeatedReachBuild,
-            "authz_private.granted_resources("
+            "authz_private.organization_grants("
         ),
         "{:#?}",
         mutated.findings
@@ -405,7 +405,52 @@ fn a_private_helper_built_twice_fails_and_passes_built_once() {
         !broken(
             finding(&head, "known query point (reachable)"),
             Assertion::NoRepeatedReachBuild,
-            "authz_private.granted_resources("
+            "authz_private.organization_grants("
+        ),
+        "{:#?}",
+        head.findings
+    );
+}
+
+#[test]
+fn organizations_with_joining_every_grant_fails_and_reading_organization_grants_passes() {
+    const MEMBERSHIP: &str = "-- persona: broad_admin\n-- class: point read\nSELECT state FROM memberships WHERE organization_namespace_id = {organization_namespace} AND organization_id = {organization} AND user_id = {user}\n";
+    let _loading = loading();
+    let joined = "CREATE OR REPLACE FUNCTION authz_private.organizations_with(caller_kind TEXT, min_role authz.role)
+        RETURNS TABLE (namespace_id UUID, id UUID)
+        LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
+          SELECT resource.organization_namespace_id, resource.organization_id FROM public.resources resource
+          WHERE resource.kind = 'organization'::authz.resource_kind
+            AND (resource.namespace_id, resource.id) IN (SELECT * FROM authz_private.granted_resources(caller_kind, min_role, true))
+            AND ((SELECT authz.acting_installation_id()) IS NULL
+              OR (resource.organization_namespace_id, resource.organization_id, resource.kind)
+                IN (SELECT * FROM authz_private.capped_kinds(caller_kind, min_role)))
+        $$";
+    let source = "known query membership (unreachable)";
+    let mutated = check(
+        "perf_organizations_joined",
+        joined,
+        &[("membership", MEMBERSHIP)],
+    );
+    assert!(
+        broken(
+            finding(&mutated, source),
+            Assertion::ReachBounded,
+            "public.resources"
+        ),
+        "{:#?}",
+        mutated.findings
+    );
+    let head = check(
+        "perf_organizations_granted",
+        "",
+        &[("membership", MEMBERSHIP)],
+    );
+    assert!(
+        !broken(
+            finding(&head, source),
+            Assertion::ReachBounded,
+            "public.resources"
         ),
         "{:#?}",
         head.findings

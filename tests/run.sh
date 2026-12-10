@@ -100,7 +100,7 @@ for major in "$@"; do
   for selection in core layer; do
     (cd "$root/tests/replica" &&
       REPLICA_DATABASE_URL="postgres://postgres@$(docker port "$container" 5432/tcp | head -n 1)" \
-        REPLICA_SCHEMA="$selection" cargo test --locked)
+        REPLICA_SCHEMA="$selection" cargo test --locked --release)
   done
 
   cleanup

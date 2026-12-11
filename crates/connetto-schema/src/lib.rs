@@ -4377,6 +4377,7 @@ pub mod connetto_file_attachments_model {
     )]
     ///A file attached to an ownable resource, readable by whoever reads the resource.
     #[table_model(error = ::validation_errors::ValidationError)]
+    #[table_model(record_error = ::validation_errors::ValidationError)]
     #[diesel(primary_key(resource_namespace_id, resource_id, file_id))]
     #[table_model(
         foreign_key(
@@ -4426,6 +4427,22 @@ pub mod connetto_file_attachments_model {
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         attached_by_user_id: Option<::rosetta_uuid::Uuid>,
+        ///Namespace of the share link the file was attached under.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        attached_by_share_link_namespace_id: Option<::rosetta_uuid::Uuid>,
+        ///Share link the file was attached under, within its namespace.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        attached_by_share_link_id: Option<::rosetta_uuid::Uuid>,
+        ///Namespace of the installation that attached the file.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        attached_by_installation_namespace_id: Option<::rosetta_uuid::Uuid>,
+        ///Installation that attached the file, within its namespace.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        attached_by_installation_id: Option<::rosetta_uuid::Uuid>,
     }
     impl ::diesel_builders::ValidateColumn<connetto_file_attachments::file_id>
     for <connetto_file_attachments::table as ::diesel_builders::TableExt>::NewValues {
@@ -4439,6 +4456,64 @@ pub mod connetto_file_attachments_model {
                         <crate::connetto_file_attachments::table as ::diesel_builders::TableExt>::TABLE_NAME,
                         &[crate::connetto_file_attachments::file_id::NAME],
                         "octet_length(file_id) = 32",
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::ValidateRecord<connetto_file_attachments::table>
+    for <connetto_file_attachments::table as ::diesel_builders::TableExt>::NewValues {
+        #[inline]
+        fn validate_record(&self) -> Result<(), ::validation_errors::ValidationError> {
+            use diesel::Column;
+            if let (
+                Some(attached_by_share_link_namespace_id),
+                Some(attached_by_share_link_id),
+            ) = (
+                <Self as diesel_builders::MayGetColumn<
+                    connetto_file_attachments::attached_by_share_link_namespace_id,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    connetto_file_attachments::attached_by_share_link_id,
+                >>::may_get_column_ref(self),
+            )
+                && (*attached_by_share_link_namespace_id).is_none()
+                    != (*attached_by_share_link_id).is_none()
+            {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::connetto_file_attachments::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[
+                            crate::connetto_file_attachments::attached_by_share_link_namespace_id::NAME,
+                            crate::connetto_file_attachments::attached_by_share_link_id::NAME,
+                        ],
+                        "(attached_by_share_link_namespace_id IS NULL) = (attached_by_share_link_id IS NULL)",
+                    ),
+                );
+            }
+            if let (
+                Some(attached_by_installation_namespace_id),
+                Some(attached_by_installation_id),
+            ) = (
+                <Self as diesel_builders::MayGetColumn<
+                    connetto_file_attachments::attached_by_installation_namespace_id,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    connetto_file_attachments::attached_by_installation_id,
+                >>::may_get_column_ref(self),
+            )
+                && (*attached_by_installation_namespace_id).is_none()
+                    != (*attached_by_installation_id).is_none()
+            {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::connetto_file_attachments::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[
+                            crate::connetto_file_attachments::attached_by_installation_namespace_id::NAME,
+                            crate::connetto_file_attachments::attached_by_installation_id::NAME,
+                        ],
+                        "(attached_by_installation_namespace_id IS NULL) = (attached_by_installation_id IS NULL)",
                     ),
                 );
             }

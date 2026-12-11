@@ -101,6 +101,16 @@ CREATE TABLE connetto_file_attachments (
   file_id BYTEA NOT NULL CHECK (octet_length(file_id) = 32),
   -- User who attached the file, `NULL` when a share link or an installation attached it.
   attached_by_user_id UUID,
+  -- Namespace of the share link the file was attached under.
+  attached_by_share_link_namespace_id UUID,
+  -- Share link the file was attached under, within its namespace.
+  attached_by_share_link_id UUID,
+  -- Namespace of the installation that attached the file.
+  attached_by_installation_namespace_id UUID,
+  -- Installation that attached the file, within its namespace.
+  attached_by_installation_id UUID,
+  CHECK ((attached_by_share_link_namespace_id IS NULL) = (attached_by_share_link_id IS NULL)),
+  CHECK ((attached_by_installation_namespace_id IS NULL) = (attached_by_installation_id IS NULL)),
   PRIMARY KEY (resource_namespace_id, resource_id, file_id),
   FOREIGN KEY (organization_namespace_id, organization_id, resource_namespace_id, resource_id, resource_kind)
     REFERENCES resources (organization_namespace_id, organization_id, namespace_id, id, kind) ON DELETE CASCADE
@@ -147,28 +157,47 @@ CREATE POLICY connetto_file_manifest_chunks_file_service ON connetto_file_manife
 CREATE POLICY connetto_file_chunks_file_service ON connetto_file_chunks TO connetto_file_service USING (true) WITH CHECK (true);
 CREATE POLICY connetto_file_traffic_days_file_service ON connetto_file_traffic_days TO connetto_file_service USING (true) WITH CHECK (true);
 
--- Callers attach files to ownable resources they write and read the attachments of resources they read.
-GRANT SELECT, INSERT (organization_namespace_id, organization_id, resource_namespace_id, resource_id, file_id, attached_by_user_id), DELETE
+-- Callers attach files as themselves to ownable resources they write and read the attachments of resources they read.
+GRANT SELECT, INSERT (organization_namespace_id, organization_id, resource_namespace_id, resource_id, file_id, attached_by_user_id,
+    attached_by_share_link_namespace_id, attached_by_share_link_id, attached_by_installation_namespace_id, attached_by_installation_id), DELETE
   ON connetto_file_attachments TO anon, authenticated, bot_installation, delegated;
 CREATE POLICY connetto_file_attachments_select ON connetto_file_attachments FOR SELECT TO anon, authenticated, bot_installation, delegated
   USING ((resource_namespace_id, resource_id) IN (SELECT resource.namespace_id, resource.id FROM resources resource));
-CREATE POLICY connetto_file_attachments_insert ON connetto_file_attachments FOR INSERT TO anon, authenticated, bot_installation, delegated
+CREATE POLICY connetto_file_attachments_insert ON connetto_file_attachments FOR INSERT TO anon, authenticated
   WITH CHECK (((organization_namespace_id, organization_id, resource_kind) IN (SELECT * FROM authz.organization_kinds_with('writer'))
       OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('writer', true)))
-    AND attached_by_user_id IS NOT DISTINCT FROM (SELECT authz.user_id()));
+    AND attached_by_user_id IS NOT DISTINCT FROM (SELECT authz.user_id())
+    AND (attached_by_share_link_id IS NULL
+      OR (attached_by_share_link_namespace_id, attached_by_share_link_id) IN (SELECT * FROM authz.link_ids()))
+    AND attached_by_installation_id IS NULL);
+CREATE POLICY connetto_file_attachments_insert_acting ON connetto_file_attachments FOR INSERT TO bot_installation, delegated
+  WITH CHECK (((organization_namespace_id, organization_id, resource_kind) IN (SELECT * FROM authz.organization_kinds_with('writer'))
+      OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('writer', true)))
+    AND attached_by_user_id IS NOT DISTINCT FROM (SELECT authz.user_id())
+    AND attached_by_share_link_id IS NULL
+    AND (attached_by_installation_namespace_id, attached_by_installation_id)
+      IN (SELECT authz.acting_installation_namespace_id(), authz.acting_installation_id()));
 CREATE POLICY connetto_file_attachments_delete ON connetto_file_attachments FOR DELETE TO anon, authenticated, bot_installation, delegated
   USING ((organization_namespace_id, organization_id, resource_kind) IN (SELECT * FROM authz.organization_kinds_with('writer'))
     OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('writer', true)));
 
--- Callers read the state of the files attached to resources they read and of their own uploads.
+-- Callers read the state of their own uploads and of each upload whose uploader attached the file to a resource they read.
 GRANT SELECT (id, file_id, total_len, committed, lost, created_at) ON connetto_file_manifests
   TO anon, authenticated, bot_installation, delegated;
 CREATE POLICY connetto_file_manifests_select ON connetto_file_manifests FOR SELECT TO anon, authenticated
-  USING (file_id IN (SELECT attachment.file_id FROM connetto_file_attachments attachment)
+  USING ((file_id, uploader_user_id) IN (SELECT attachment.file_id, attachment.attached_by_user_id FROM connetto_file_attachments attachment)
+    OR (file_id, uploader_share_link_namespace_id, uploader_share_link_id) IN (SELECT attachment.file_id,
+      attachment.attached_by_share_link_namespace_id, attachment.attached_by_share_link_id FROM connetto_file_attachments attachment)
+    OR (file_id, uploader_installation_namespace_id, uploader_installation_id) IN (SELECT attachment.file_id,
+      attachment.attached_by_installation_namespace_id, attachment.attached_by_installation_id FROM connetto_file_attachments attachment)
     OR uploader_user_id = (SELECT authz.user_id())
     OR (uploader_share_link_namespace_id, uploader_share_link_id) IN (SELECT * FROM authz.link_ids()));
 CREATE POLICY connetto_file_manifests_select_acting ON connetto_file_manifests FOR SELECT TO bot_installation, delegated
-  USING (file_id IN (SELECT attachment.file_id FROM connetto_file_attachments attachment)
+  USING ((file_id, uploader_user_id) IN (SELECT attachment.file_id, attachment.attached_by_user_id FROM connetto_file_attachments attachment)
+    OR (file_id, uploader_share_link_namespace_id, uploader_share_link_id) IN (SELECT attachment.file_id,
+      attachment.attached_by_share_link_namespace_id, attachment.attached_by_share_link_id FROM connetto_file_attachments attachment)
+    OR (file_id, uploader_installation_namespace_id, uploader_installation_id) IN (SELECT attachment.file_id,
+      attachment.attached_by_installation_namespace_id, attachment.attached_by_installation_id FROM connetto_file_attachments attachment)
     OR uploader_user_id = (SELECT authz.user_id())
     OR (uploader_installation_namespace_id, uploader_installation_id)
       IN (SELECT authz.acting_installation_namespace_id(), authz.acting_installation_id()));

@@ -102,7 +102,8 @@ SELECT kind, relation, readable, insertable, deletable
 FROM unnest(ARRAY['anon', 'authenticated', 'bot_installation', 'delegated']) AS kinds(kind)
 CROSS JOIN (VALUES
   ('connetto_file_attachments', '{*}'::TEXT[],
-    '{organization_namespace_id,organization_id,resource_namespace_id,resource_id,file_id,attached_by_user_id}'::TEXT[], TRUE),
+    '{organization_namespace_id,organization_id,resource_namespace_id,resource_id,file_id,attached_by_user_id,attached_by_share_link_namespace_id,attached_by_share_link_id,attached_by_installation_namespace_id,attached_by_installation_id}'::TEXT[],
+    TRUE),
   ('connetto_file_manifests', '{id,file_id,total_len,committed,lost,created_at}', '{}', FALSE)
 ) AS file_access(relation, readable, insertable, deletable)
 WHERE to_regclass('public.' || relation) IS NOT NULL;

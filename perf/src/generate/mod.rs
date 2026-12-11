@@ -622,6 +622,7 @@ impl Generator {
                     parent: Some(parent),
                     created_by: None,
                     archived: false,
+                    writers_can_share: false,
                 },
             );
             parent = id;
@@ -643,6 +644,7 @@ impl Generator {
                     parent: Some(parent),
                     created_by: Some(deep.founder()),
                     archived: false,
+                    writers_can_share: false,
                 },
             );
         }
@@ -660,6 +662,7 @@ impl Generator {
                 parent: Some(wide.id),
                 created_by: None,
                 archived: false,
+                writers_can_share: false,
             },
         );
         for child in 0..as_usize(self.sizes.wide_children) {
@@ -675,6 +678,7 @@ impl Generator {
                     parent: Some(folder),
                     created_by: None,
                     archived: false,
+                    writers_can_share: false,
                 },
             );
         }
@@ -692,6 +696,7 @@ impl Generator {
                 parent: Some(archived.id),
                 created_by: None,
                 archived: true,
+                writers_can_share: false,
             },
         );
         for project in 0..5 {
@@ -711,6 +716,7 @@ impl Generator {
                     parent: Some(folder),
                     created_by: None,
                     archived: false,
+                    writers_can_share: false,
                 },
             );
             for ownable in 0..4 {
@@ -730,6 +736,7 @@ impl Generator {
                         parent: Some(id),
                         created_by: Some(archived.founder()),
                         archived: false,
+                        writers_can_share: false,
                     },
                 );
             }
@@ -839,6 +846,7 @@ impl Generator {
                     parent: Some(installation.id),
                     created_by: None,
                     archived: false,
+                    writers_can_share: false,
                 },
             );
             emit_grant(

@@ -34,6 +34,7 @@ pub struct Resource {
     pub parent: Option<Id>,
     pub created_by: Option<Id>,
     pub archived: bool,
+    pub writers_can_share: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -134,6 +135,7 @@ impl Organization {
                 parent: None,
                 created_by: None,
                 archived: false,
+                writers_can_share: false,
             }],
             folders: Vec::new(),
             projects: Vec::new(),
@@ -146,7 +148,8 @@ impl Organization {
             installation_namespace: Id::new(Kind::InstallationNamespace, group, 0),
             invitations: Vec::new(),
         };
-        organization.tree(&mut random, shape.resources, &active);
+        let mut sharing = Random::new(seed, &[u64::from(group), 2]);
+        organization.tree(&mut random, &mut sharing, shape.resources, &active);
         organization.teams(&mut random, &active);
         organization.grants(&mut random, &active);
         organization.invitations = (0..shape.users.div_ceil(20))
@@ -155,7 +158,13 @@ impl Organization {
         organization
     }
 
-    fn tree(&mut self, random: &mut Random, resources: usize, active: &[usize]) {
+    fn tree(
+        &mut self,
+        random: &mut Random,
+        sharing: &mut Random,
+        resources: usize,
+        active: &[usize],
+    ) {
         let containers = ((resources - 1) / 10).max(2);
         let folders = (containers * 3 / 10).max(1);
         let mut next = 1;
@@ -177,6 +186,7 @@ impl Organization {
                 parent: Some(parent.map_or(self.id, |parent| self.folders[parent])),
                 created_by: None,
                 archived: false,
+                writers_can_share: false,
             });
             self.folders.push(id);
         }
@@ -195,11 +205,16 @@ impl Organization {
                 parent: Some(parent),
                 created_by: None,
                 archived: false,
+                writers_can_share: false,
             });
             self.projects.push(id);
         }
+        let mut populated = vec![false; self.projects.len()];
         for _ in containers + 1..resources {
-            let parent = self.projects[random.below(self.projects.len())];
+            let project = random.below(self.projects.len());
+            let parent = self.projects[project];
+            // The personas' `ownable` anchors address the first ownable under a project.
+            let anchor = !std::mem::replace(&mut populated[project], true);
             let id = Id::new(Kind::Resource, self.group, local(next));
             next += 1;
             let creator = active[random.below(active.len())];
@@ -210,6 +225,7 @@ impl Organization {
                 parent: Some(parent),
                 created_by: Some(self.users[creator]),
                 archived: false,
+                writers_can_share: !anchor && sharing.chance(1, 100),
             });
             self.ownables.push(id);
         }
@@ -592,7 +608,7 @@ pub fn emit_resource(batch: &mut Batch, namespace: Id, organization: Id, resourc
             } else {
                 Value::Null
             },
-            false.into(),
+            resource.writers_can_share.into(),
         ],
     );
 }
@@ -685,6 +701,8 @@ impl Clock {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::{Clock, Organization, Shape};
 
     #[test]
@@ -731,6 +749,44 @@ mod tests {
                 .iter()
                 .all(|(user, _)| !first.deactivated.contains(user))
         }));
+    }
+
+    #[test]
+    fn a_seeded_share_of_ownables_lets_writers_share_and_no_anchor_does() {
+        let organization = Organization::generate(
+            3,
+            9,
+            Shape {
+                users: 40,
+                resources: 4_000,
+            },
+        );
+        let sharable = organization
+            .resources
+            .iter()
+            .filter(|resource| resource.writers_can_share)
+            .count();
+        assert!(sharable > 0, "no ownable is sharable");
+        assert!(
+            sharable < organization.ownables.len() / 20,
+            "{sharable} of {} ownables are sharable",
+            organization.ownables.len()
+        );
+        assert!(
+            organization
+                .resources
+                .iter()
+                .all(|resource| !resource.writers_can_share || resource.kind == "ownable")
+        );
+        let mut populated = BTreeSet::new();
+        for resource in &organization.resources {
+            if resource.kind == "ownable" && populated.insert(resource.parent) {
+                assert!(
+                    !resource.writers_can_share,
+                    "the first ownable under a project is an anchor"
+                );
+            }
+        }
     }
 
     #[test]

@@ -6,6 +6,7 @@ extern crate self as connetto_schema;
 /// The description of the workspace, which `synql` parses as a
 /// `BaseWorkspace` to generate another schema on top of it.
 pub const DESCRIPTION: &str = include_str!("../synql.toml");
+pub const CORE_SQL: &str = include_str!("../core.sql");
 #[cfg(feature = "models")]
 pub mod public_connetto_change_op {
     pub mod sql_types {

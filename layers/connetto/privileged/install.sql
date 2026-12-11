@@ -58,6 +58,7 @@ ALTER TABLE public.device_certificates REPLICA IDENTITY FULL;
 ALTER TABLE public.device_certificate_numbers REPLICA IDENTITY FULL;
 ALTER TABLE public.revoked_device_certificates REPLICA IDENTITY FULL;
 ALTER TABLE public.account_events REPLICA IDENTITY FULL;
+ALTER TABLE public.connetto_file_attachments REPLICA IDENTITY FULL;
 CREATE PUBLICATION :"publication" FOR TABLE
   public.namespaces, public.grantees, public.users, public.platform_operators, public.organizations, public.invitations,
   public.memberships, public.teams, public.team_members, public.resources, public.grants, public.user_grants,

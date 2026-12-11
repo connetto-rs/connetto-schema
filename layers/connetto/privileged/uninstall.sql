@@ -1,5 +1,5 @@
 -- Removes one schema major's publication and reconnect-log partitions, and, once no major remains, the event trigger
--- and the core tables' full replica identity.
+-- and the full replica identity of the core tables and the file attachments.
 -- Run as superuser in one transaction, as `psql -1 -v publication=NAME -v major=N -f uninstall.sql`.
 \set ON_ERROR_STOP 1
 
@@ -46,6 +46,7 @@ BEGIN
     ALTER TABLE public.device_certificate_numbers REPLICA IDENTITY DEFAULT;
     ALTER TABLE public.revoked_device_certificates REPLICA IDENTITY DEFAULT;
     ALTER TABLE public.account_events REPLICA IDENTITY DEFAULT;
+    ALTER TABLE public.connetto_file_attachments REPLICA IDENTITY DEFAULT;
   END IF;
 END
 $$;

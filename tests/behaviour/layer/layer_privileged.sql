@@ -48,8 +48,9 @@ SELECT results_eq('SELECT inhrelid::regclass::TEXT FROM pg_inherits WHERE inhpar
 SELECT ok(NOT EXISTS (SELECT FROM pg_event_trigger WHERE evtname = 'connetto_policy_changes_trigger'), 'the last uninstall drops the event trigger');
 SELECT ok(to_regprocedure('public.connetto_policy_changes_trigger()') IS NULL, 'the last uninstall drops the trigger function');
 SELECT is_empty($$SELECT relname FROM pg_class JOIN pg_namespace ON pg_namespace.oid = relnamespace
-  WHERE nspname = 'public' AND relkind = 'r' AND relname NOT LIKE 'connetto\_%' AND relreplident <> 'd'$$,
-  'the last uninstall restores default replica identity on core tables');
+  WHERE nspname = 'public' AND relkind = 'r' AND (relname NOT LIKE 'connetto\_%' OR relname = 'connetto_file_attachments')
+    AND relreplident <> 'd'$$,
+  'the last uninstall restores default replica identity on core tables and file attachments');
 SELECT is((SELECT relreplident FROM pg_class WHERE oid = 'connetto_policy_changes'::regclass), 'f'::"char",
   'the portable layer keeps the marker fully identified');
 

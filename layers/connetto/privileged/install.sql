@@ -58,6 +58,7 @@ ALTER TABLE public.device_certificates REPLICA IDENTITY FULL;
 ALTER TABLE public.device_certificate_numbers REPLICA IDENTITY FULL;
 ALTER TABLE public.revoked_device_certificates REPLICA IDENTITY FULL;
 ALTER TABLE public.account_events REPLICA IDENTITY FULL;
+ALTER TABLE public.connetto_file_attachments REPLICA IDENTITY FULL;
 CREATE PUBLICATION :"publication" FOR TABLE
   public.namespaces, public.grantees, public.users, public.platform_operators, public.organizations, public.invitations,
   public.memberships, public.teams, public.team_members, public.resources, public.grants, public.user_grants,
@@ -65,5 +66,6 @@ CREATE PUBLICATION :"publication" FOR TABLE
   public.app_list_entries, public.app_installations, public.installation_permissions, public.installation_blocks, public.installation_optional_tables, public.agent_consents,
   public.app_blocks, public.audit_events, public.platform_audit_events, public.platform_user_blocks, public.login_sessions, public.login_provider_tokens,
   public.device_enrolments, public.device_enrolment_scopes, public.device_certificates, public.device_certificate_numbers, public.revoked_device_certificates, public.account_events,
-  public.connetto_policy_changes, public.connetto_writers, public.connetto_settlements, public.connetto_sync_events;
+  public.connetto_policy_changes, public.connetto_writers, public.connetto_settlements, public.connetto_sync_events,
+  public.connetto_file_attachments;
 SELECT public.connetto_oplog_add_major(:'major'::BIGINT);

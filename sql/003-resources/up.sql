@@ -73,6 +73,8 @@ CREATE INDEX ON resources (created_by_id);
 CREATE INDEX ON resources (created_by_installation_namespace_id, created_by_installation_id);
 -- Supports resource lookups for writer-authorized sharing.
 CREATE INDEX ON resources (namespace_id, id) WHERE writers_can_share;
+-- Supports the sharable resources of a writer's organizations.
+CREATE INDEX ON resources (organization_namespace_id, organization_id) WHERE writers_can_share;
 ALTER TABLE resources ENABLE ROW LEVEL SECURITY;
 ALTER TABLE resources FORCE ROW LEVEL SECURITY;
 

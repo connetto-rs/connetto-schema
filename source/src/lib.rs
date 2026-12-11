@@ -4,7 +4,8 @@
 //! `sql/` in the order `tests/run.sh` applies them, and [`schema()`] both.
 //! The connetto layer applies on top of the core, its roles in
 //! [`layer_bootstrap()`] and its migrations in [`layer_slices()`], and
-//! [`schema_with_layer()`] is the core followed by the layer.
+//! [`schema_with_layer()`] is the core followed by the layer. The layer's
+//! privileged deployment script is [`layer_install()`].
 
 use std::{fs, io, path::Path};
 
@@ -67,6 +68,16 @@ pub fn layer_bootstrap() -> io::Result<String> {
 /// Returns the error of the first directory or file that cannot be read.
 pub fn layer_slices() -> io::Result<String> {
     up_slices(&root().join("layers/connetto"), &["privileged"])
+}
+
+/// The connetto layer's privileged deployment script in
+/// `layers/connetto/privileged/install.sql`.
+///
+/// # Errors
+///
+/// Returns the error reading `layers/connetto/privileged/install.sql`.
+pub fn layer_install() -> io::Result<String> {
+    fs::read_to_string(root().join("layers/connetto/privileged/install.sql"))
 }
 
 /// The cluster and layer bootstraps, then every core slice and every layer

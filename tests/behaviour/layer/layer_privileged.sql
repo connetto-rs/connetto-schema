@@ -17,7 +17,8 @@ SELECT is((SELECT count(*) FROM pg_event_trigger WHERE evtname = 'connetto_polic
 SELECT set_eq($$SELECT tablename::TEXT FROM pg_publication_tables WHERE pubname = 'connetto_pub_17'$$,
   $$SELECT relname::TEXT FROM pg_class JOIN pg_namespace ON pg_namespace.oid = relnamespace
     WHERE nspname = 'public' AND relkind = 'r' AND relname NOT LIKE 'connetto\_%'
-    UNION ALL VALUES ('connetto_policy_changes'), ('connetto_writers'), ('connetto_settlements'), ('connetto_sync_events')$$,
+    UNION ALL VALUES ('connetto_policy_changes'), ('connetto_writers'), ('connetto_settlements'), ('connetto_sync_events'),
+      ('connetto_file_attachments')$$,
   'the publication carries every core table and the published layer tables');
 SELECT set_eq($$SELECT tablename::TEXT FROM pg_publication_tables WHERE pubname = 'connetto_pub_18'$$,
   $$SELECT tablename::TEXT FROM pg_publication_tables WHERE pubname = 'connetto_pub_17'$$, 'each major publishes the same tables');

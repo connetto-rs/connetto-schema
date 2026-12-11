@@ -107,6 +107,7 @@ CREATE TABLE connetto_file_attachments (
 );
 -- Supports finding the resources a file is attached to.
 CREATE INDEX connetto_file_attachments_file_id ON connetto_file_attachments (file_id);
+ALTER TABLE connetto_file_attachments REPLICA IDENTITY FULL;
 
 ALTER TABLE connetto_file_manifests OWNER TO connetto_layer_owner;
 ALTER TABLE connetto_file_manifest_chunks OWNER TO connetto_layer_owner;

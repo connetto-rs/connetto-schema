@@ -87,7 +87,7 @@ CREATE TABLE connetto_file_traffic_days (
   accepted_len BIGINT NOT NULL DEFAULT 0 CHECK (accepted_len >= 0)
 );
 
--- An opaque key standing for one share link or one installation in the attachments it makes, readable only by its principal.
+-- An opaque key standing for one share link or one installation in the attachments it makes, readable by its principal and the file service.
 CREATE TABLE connetto_file_principal_keys (
   -- Database-generated key.
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -173,14 +173,17 @@ CREATE POLICY connetto_file_chunks_file_service ON connetto_file_chunks TO conne
 CREATE POLICY connetto_file_traffic_days_file_service ON connetto_file_traffic_days TO connetto_file_service USING (true) WITH CHECK (true);
 
 -- A share link or an installation takes and reads its own key, and the file service resolves every key.
+-- An installation reaches its key only when its app list allows reading and inserting this table.
 GRANT SELECT ON connetto_file_principal_keys TO anon, authenticated, bot_installation, delegated, connetto_file_service;
 GRANT INSERT (share_link_namespace_id, share_link_id) ON connetto_file_principal_keys TO anon, authenticated;
 GRANT INSERT (installation_namespace_id, installation_id) ON connetto_file_principal_keys TO bot_installation, delegated;
-CREATE POLICY connetto_file_principal_keys_link ON connetto_file_principal_keys FOR ALL TO anon, authenticated
-  USING ((share_link_namespace_id, share_link_id) IN (SELECT * FROM authz.link_ids()))
+CREATE POLICY connetto_file_principal_keys_select ON connetto_file_principal_keys FOR SELECT TO anon, authenticated
+  USING ((share_link_namespace_id, share_link_id) IN (SELECT * FROM authz.link_ids()));
+CREATE POLICY connetto_file_principal_keys_insert ON connetto_file_principal_keys FOR INSERT TO anon, authenticated
   WITH CHECK ((share_link_namespace_id, share_link_id) IN (SELECT * FROM authz.link_ids()));
-CREATE POLICY connetto_file_principal_keys_acting ON connetto_file_principal_keys FOR ALL TO bot_installation, delegated
-  USING ((installation_namespace_id, installation_id) IN (SELECT authz.acting_installation_namespace_id(), authz.acting_installation_id()))
+CREATE POLICY connetto_file_principal_keys_select_acting ON connetto_file_principal_keys FOR SELECT TO bot_installation, delegated
+  USING ((installation_namespace_id, installation_id) IN (SELECT authz.acting_installation_namespace_id(), authz.acting_installation_id()));
+CREATE POLICY connetto_file_principal_keys_insert_acting ON connetto_file_principal_keys FOR INSERT TO bot_installation, delegated
   WITH CHECK ((installation_namespace_id, installation_id)
     IN (SELECT authz.acting_installation_namespace_id(), authz.acting_installation_id()));
 CREATE POLICY connetto_file_principal_keys_file_service ON connetto_file_principal_keys FOR SELECT TO connetto_file_service USING (true);

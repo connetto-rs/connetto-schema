@@ -173,9 +173,15 @@ SELECT pg_temp.act(NULL);
 SELECT set_config('app.app_namespace_id', namespace_id::TEXT, false), set_config('app.app_id', '70000000-0000-7000-8000-000000000001', false),
   set_config('app.installation_namespace_id', namespace_id::TEXT, false),
   set_config('app.installation_id', '90000000-0000-7000-8000-000000000001', false),
-  set_config('app.bot_list', 'resources:read,connetto_file_attachments:read,connetto_file_attachments:insert,connetto_file_manifests:read,'
-    || 'connetto_file_principal_keys:read,connetto_file_principal_keys:insert', false)
+  set_config('app.bot_list', 'resources:read,connetto_file_attachments:read,connetto_file_attachments:insert,connetto_file_manifests:read', false)
   FROM places;
+SET ROLE bot_installation;
+SELECT throws_ok($$INSERT INTO connetto_file_principal_keys (installation_namespace_id, installation_id)
+    SELECT namespace_id, '90000000-0000-7000-8000-000000000001' FROM places$$, '42501', NULL,
+  'an installation whose app list leaves out the key table takes no key');
+RESET ROLE;
+SELECT set_config('app.bot_list', 'resources:read,connetto_file_attachments:read,connetto_file_attachments:insert,connetto_file_manifests:read,'
+  || 'connetto_file_principal_keys:read,connetto_file_principal_keys:insert', false);
 SET ROLE bot_installation;
 SELECT is_empty('SELECT FROM connetto_file_principal_keys', 'an installation reads no key of a share link');
 SELECT throws_ok($$INSERT INTO connetto_file_principal_keys (installation_namespace_id, installation_id)

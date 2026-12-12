@@ -1567,7 +1567,7 @@ pub mod connetto_file_principal_keys_model {
         ::diesel::Identifiable,
         ::diesel_builders::prelude::TableModel
     )]
-    ///An opaque key standing for one share link or one installation in the attachments it makes, readable only by its principal.
+    ///An opaque key standing for one share link or one installation in the attachments it makes, readable by its principal and the file service.
     #[table_model(error = ::validation_errors::ValidationError)]
     #[table_model(record_error = ::validation_errors::ValidationError)]
     #[diesel(table_name = connetto_file_principal_keys)]

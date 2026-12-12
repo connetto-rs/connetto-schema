@@ -80,14 +80,13 @@ pub fn layer_install() -> io::Result<String> {
     fs::read_to_string(root().join("layers/connetto/privileged/install.sql"))
 }
 
-/// The cluster and layer bootstraps, then every core slice and every layer
-/// slice.
+/// The core schema, then the layer bootstrap and every layer slice.
 ///
 /// # Errors
 ///
 /// Returns the error of the first file that cannot be read.
 pub fn schema_with_layer() -> io::Result<String> {
-    Ok(bootstrap()? + &layer_bootstrap()? + &slices()? + &layer_slices()?)
+    Ok(schema()? + &layer_bootstrap()? + &layer_slices()?)
 }
 
 /// The `up.sql` of every directory under `directory` but those named in

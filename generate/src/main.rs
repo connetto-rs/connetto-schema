@@ -1,48 +1,67 @@
-//! Writes the `connetto-schema` crate of the connetto-schema tables, the core
-//! and the connetto layer, into `crates/`, replacing whatever the directory
-//! held.
+//! Writes the synql crates of the connetto-schema tables into `crates/`,
+//! replacing whatever the directory held.
 //!
-//! The crate holds every table and enum type, with the models behind its
-//! default `models` feature, the `DESCRIPTION` of the schema SQL that a
-//! downstream schema generates its own tables on top of, the `CORE_SQL` of
-//! the core alone, and the `PUBLISHED_TABLES` of the connetto layer's
-//! publication. synql has no notion of the last two, so this binary adds them
-//! to the crate synql writes.
+//! `connetto-schema` holds the core and `connetto-schema-sync` the
+//! connetto layer, generated on top of the core. Each holds its tables and
+//! enum types, with the models behind its default `models` feature, the
+//! `DESCRIPTION` a downstream schema generates its own tables on top of,
+//! and the `SQL` it applies on top of its base. `connetto-schema-sync`
+//! also holds the `PUBLISHED_TABLES` of the connetto layer's publication,
+//! which synql has no notion of, so this binary adds it to the crate synql
+//! writes.
 //!
-//! The crate is committed as this binary writes it. CI reruns this binary and
-//! fails when `crates/` differs from the commit.
+//! The crates are committed as this binary writes them. CI reruns this
+//! binary and fails when `crates/` differs from the commit.
 
-use connetto_schema_source::{layer_install, root, schema, schema_with_layer};
+use std::str::FromStr;
+
+use connetto_schema_source::{layer_bootstrap, layer_install, layer_slices, root, schema};
 use sql_traits::prelude::ParserDB;
 use sqlparser::dialect::PostgreSqlDialect;
-use synql::prelude::SynQL;
+use synql::prelude::{BaseWorkspace, SynQL};
+
+const REPOSITORY: &str = "https://github.com/connetto-rs/connetto-schema";
 
 fn main() {
-    let sql = schema_with_layer().expect("schema source");
-    let database = ParserDB::parse::<PostgreSqlDialect>(&sql).expect("schema parses");
     let crates = root().join("crates");
-    let synql: SynQL<ParserDB> = SynQL::new(&database, &crates)
+
+    let core = schema().expect("core source");
+    let core_database = ParserDB::parse::<PostgreSqlDialect>(&core).expect("core parses");
+    let synql: SynQL<ParserDB> = SynQL::new(&core_database, &crates)
         .name("connetto-schema")
-        .sql(&sql)
+        .sql(&core)
         .license("MIT")
-        .repository("https://github.com/connetto-rs/connetto-schema")
+        .repository(REPOSITORY)
         .clear_existing()
         .generate_workspace_toml()
         .generate_rustfmt()
         .single_crate()
         .into();
-    synql.generate().expect("synql generates the crates");
+    synql.generate().expect("synql generates the core crate");
 
-    let crate_path = crates.join("connetto-schema");
-    std::fs::write(crate_path.join("core.sql"), schema().expect("core source"))
-        .expect("core.sql written");
-    let lib_path = crate_path.join("src/lib.rs");
+    let description = std::fs::read_to_string(crates.join("connetto-schema/synql.toml"))
+        .expect("core description");
+    let base = BaseWorkspace::from_str(&description)
+        .expect("core description parses")
+        .path(".");
+    let layer = layer_bootstrap().expect("layer roles") + &layer_slices().expect("layer slices");
+    let server_database =
+        ParserDB::parse::<PostgreSqlDialect>(&(base.sql() + &layer)).expect("layer parses");
+    let synql: SynQL<ParserDB> = SynQL::new(&server_database, &crates)
+        .name("connetto-schema-sync")
+        .sql(&layer)
+        .base(base)
+        .license("MIT")
+        .repository(REPOSITORY)
+        .extend_workspace_toml()
+        .single_crate()
+        .into();
+    synql.generate().expect("synql generates the server crate");
+
+    let lib_path = crates.join("connetto-schema-sync/src/lib.rs");
     let lib = std::fs::read_to_string(&lib_path).expect("lib.rs generated");
-    let description = "pub const DESCRIPTION: &str = include_str!(\"../synql.toml\");\n";
-    assert!(
-        lib.contains(description),
-        "synql writes the DESCRIPTION constant"
-    );
+    let sql_constant = "pub const SQL: &str = include_str!(\"../synql.sql\");\n";
+    assert!(lib.contains(sql_constant), "synql writes the SQL constant");
     let install = layer_install().expect("layer install source");
     let mut published = String::new();
     for table in published_tables(&install) {
@@ -51,10 +70,8 @@ fn main() {
         published.push_str("\",\n");
     }
     let lib = lib.replacen(
-        description,
-        &format!(
-            "{description}pub const CORE_SQL: &str = include_str!(\"../core.sql\");\npub const PUBLISHED_TABLES: &[&str] = &[\n{published}];\n"
-        ),
+        sql_constant,
+        &format!("{sql_constant}pub const PUBLISHED_TABLES: &[&str] = &[\n{published}];\n"),
         1,
     );
     std::fs::write(lib_path, lib).expect("lib.rs written");

@@ -1,11 +1,11 @@
 //! Writes the synql crates of the connetto-schema tables into `crates/`,
 //! replacing whatever the directory held.
 //!
-//! `connetto-schema` holds the core and `connetto-schema-server` the
+//! `connetto-schema` holds the core and `connetto-schema-sync` the
 //! connetto layer, generated on top of the core. Each holds its tables and
 //! enum types, with the models behind its default `models` feature, the
 //! `DESCRIPTION` a downstream schema generates its own tables on top of,
-//! and the `SQL` it applies on top of its base. `connetto-schema-server`
+//! and the `SQL` it applies on top of its base. `connetto-schema-sync`
 //! also holds the `PUBLISHED_TABLES` of the connetto layer's publication,
 //! which synql has no notion of, so this binary adds it to the crate synql
 //! writes.
@@ -48,7 +48,7 @@ fn main() {
     let server_database =
         ParserDB::parse::<PostgreSqlDialect>(&(base.sql() + &layer)).expect("layer parses");
     let synql: SynQL<ParserDB> = SynQL::new(&server_database, &crates)
-        .name("connetto-schema-server")
+        .name("connetto-schema-sync")
         .sql(&layer)
         .base(base)
         .license("MIT")
@@ -58,7 +58,7 @@ fn main() {
         .into();
     synql.generate().expect("synql generates the server crate");
 
-    let lib_path = crates.join("connetto-schema-server/src/lib.rs");
+    let lib_path = crates.join("connetto-schema-sync/src/lib.rs");
     let lib = std::fs::read_to_string(&lib_path).expect("lib.rs generated");
     let sql_constant = "pub const SQL: &str = include_str!(\"../synql.sql\");\n";
     assert!(lib.contains(sql_constant), "synql writes the SQL constant");

@@ -2,7 +2,7 @@
     ambiguous_glob_reexports,
     reason = "TableModel trait names can collide across tables"
 )]
-extern crate self as connetto_schema_server;
+extern crate self as connetto_schema_sync;
 /// The description of the workspace, which `synql` parses as a
 /// `BaseWorkspace` to generate another schema on top of it.
 pub const DESCRIPTION: &str = include_str!("../synql.toml");
@@ -673,9 +673,9 @@ pub mod connetto_courier_notices_model {
         ///Answer the server gave the couriered write.
         #[infallible]
         #[diesel(
-            sql_type = ::connetto_schema_server::public_connetto_settle_outcome::sql_types::ConnettoSettleOutcome
+            sql_type = ::connetto_schema_sync::public_connetto_settle_outcome::sql_types::ConnettoSettleOutcome
         )]
-        outcome: ::connetto_schema_server::public_connetto_settle_outcome::ConnettoSettleOutcome,
+        outcome: ::connetto_schema_sync::public_connetto_settle_outcome::ConnettoSettleOutcome,
         ///JSON object detailing a rejection or a conflict, `NULL` for an applied write.
         #[diesel(sql_type = ::diesel::sql_types::Jsonb)]
         detail: Option<::serde_json::Value>,
@@ -756,7 +756,7 @@ pub mod connetto_courier_notices_model {
                 >>::may_get_column_ref(self),
             )
                 && (*outcome
-                    == ::connetto_schema_server::public_connetto_settle_outcome::ConnettoSettleOutcome::Applied)
+                    == ::connetto_schema_sync::public_connetto_settle_outcome::ConnettoSettleOutcome::Applied)
                     != detail.as_ref().is_none()
             {
                 return Err(
@@ -1166,9 +1166,9 @@ pub mod connetto_file_chunks_model {
         ///Lifecycle of the chunk in the store.
         #[infallible]
         #[diesel(
-            sql_type = ::connetto_schema_server::public_connetto_chunk_state::sql_types::ConnettoChunkState
+            sql_type = ::connetto_schema_sync::public_connetto_chunk_state::sql_types::ConnettoChunkState
         )]
-        state: ::connetto_schema_server::public_connetto_chunk_state::ConnettoChunkState,
+        state: ::connetto_schema_sync::public_connetto_chunk_state::ConnettoChunkState,
     }
     impl ::diesel_builders::ValidateColumn<connetto_file_chunks::id>
     for <connetto_file_chunks::table as ::diesel_builders::TableExt>::NewValues {
@@ -1205,17 +1205,11 @@ pub mod connetto_file_manifest_chunks_model {
     ///The ordered chunks of one upload.
     #[table_model(error = ::validation_errors::ValidationError)]
     #[diesel(
-        belongs_to(
-            connetto_schema_server::ConnettoFileManifest,
-            foreign_key = manifest_id
-        )
+        belongs_to(connetto_schema_sync::ConnettoFileManifest, foreign_key = manifest_id)
     )]
     #[diesel(primary_key(manifest_id, position))]
     #[table_model(
-        foreign_key(
-            (manifest_id),
-            (::connetto_schema_server::connetto_file_manifests::id)
-        )
+        foreign_key((manifest_id), (::connetto_schema_sync::connetto_file_manifests::id))
     )]
     #[diesel(table_name = connetto_file_manifest_chunks)]
     pub struct ConnettoFileManifestChunk {
@@ -1409,7 +1403,7 @@ pub mod connetto_file_manifest_chunks_model {
         }
     }
     ::diesel::allow_tables_to_appear_in_same_query!(
-        connetto_file_manifest_chunks, ::connetto_schema_server::connetto_file_manifests
+        connetto_file_manifest_chunks, ::connetto_schema_sync::connetto_file_manifests
     );
 }
 #[cfg(feature = "models")]
@@ -1775,9 +1769,9 @@ pub mod connetto_oplog_entries_model {
         ///Change kind of the entry.
         #[infallible]
         #[diesel(
-            sql_type = ::connetto_schema_server::public_connetto_change_op::sql_types::ConnettoChangeOp
+            sql_type = ::connetto_schema_sync::public_connetto_change_op::sql_types::ConnettoChangeOp
         )]
-        op: ::connetto_schema_server::public_connetto_change_op::ConnettoChangeOp,
+        op: ::connetto_schema_sync::public_connetto_change_op::ConnettoChangeOp,
         ///Encoded primary key of the changed row.
         #[infallible]
         pk: Vec<u8>,
@@ -2607,12 +2601,10 @@ pub mod connetto_session_writers_model {
     )]
     ///Login sessions that bound a writer, kept independently of the session's lifetime.
     #[table_model(error = ::validation_errors::ValidationError)]
-    #[diesel(
-        belongs_to(connetto_schema_server::ConnettoWriter, foreign_key = writer_id)
-    )]
+    #[diesel(belongs_to(connetto_schema_sync::ConnettoWriter, foreign_key = writer_id))]
     #[diesel(primary_key(session_id, writer_id))]
     #[table_model(
-        foreign_key((writer_id), (::connetto_schema_server::connetto_writers::id))
+        foreign_key((writer_id), (::connetto_schema_sync::connetto_writers::id))
     )]
     #[diesel(table_name = connetto_session_writers)]
     pub struct ConnettoSessionWriter {
@@ -2768,7 +2760,7 @@ pub mod connetto_session_writers_model {
         }
     }
     ::diesel::allow_tables_to_appear_in_same_query!(
-        connetto_session_writers, ::connetto_schema_server::connetto_writers
+        connetto_session_writers, ::connetto_schema_sync::connetto_writers
     );
 }
 #[cfg(feature = "models")]
@@ -2787,12 +2779,10 @@ pub mod connetto_settlements_model {
     ///Settled writes, each answering a redelivery of the same writer and sequence with its stored outcome.
     #[table_model(error = ::validation_errors::ValidationError)]
     #[table_model(record_error = ::validation_errors::ValidationError)]
-    #[diesel(
-        belongs_to(connetto_schema_server::ConnettoWriter, foreign_key = writer_id)
-    )]
+    #[diesel(belongs_to(connetto_schema_sync::ConnettoWriter, foreign_key = writer_id))]
     #[diesel(primary_key(writer_id, seq))]
     #[table_model(
-        foreign_key((writer_id), (::connetto_schema_server::connetto_writers::id))
+        foreign_key((writer_id), (::connetto_schema_sync::connetto_writers::id))
     )]
     #[diesel(table_name = connetto_settlements)]
     pub struct ConnettoSettlement {
@@ -2808,18 +2798,18 @@ pub mod connetto_settlements_model {
         ///Answer the server gave the write.
         #[infallible]
         #[diesel(
-            sql_type = ::connetto_schema_server::public_connetto_settle_outcome::sql_types::ConnettoSettleOutcome
+            sql_type = ::connetto_schema_sync::public_connetto_settle_outcome::sql_types::ConnettoSettleOutcome
         )]
-        outcome: ::connetto_schema_server::public_connetto_settle_outcome::ConnettoSettleOutcome,
+        outcome: ::connetto_schema_sync::public_connetto_settle_outcome::ConnettoSettleOutcome,
         ///JSON object detailing a rejection or a conflict, `NULL` for an applied write.
         #[diesel(sql_type = ::diesel::sql_types::Jsonb)]
         detail: Option<::serde_json::Value>,
         ///Delivery path that settled the write.
         #[infallible]
         #[diesel(
-            sql_type = ::connetto_schema_server::public_connetto_settle_path::sql_types::ConnettoSettlePath
+            sql_type = ::connetto_schema_sync::public_connetto_settle_path::sql_types::ConnettoSettlePath
         )]
-        path: ::connetto_schema_server::public_connetto_settle_path::ConnettoSettlePath,
+        path: ::connetto_schema_sync::public_connetto_settle_path::ConnettoSettlePath,
         ///Settlement time, defaulting to the current transaction time.
         #[table_model(database_default)]
         #[infallible]
@@ -2920,7 +2910,7 @@ pub mod connetto_settlements_model {
                 >>::may_get_column_ref(self),
             )
                 && (*outcome
-                    == ::connetto_schema_server::public_connetto_settle_outcome::ConnettoSettleOutcome::Applied)
+                    == ::connetto_schema_sync::public_connetto_settle_outcome::ConnettoSettleOutcome::Applied)
                     != detail.as_ref().is_none()
             {
                 return Err(
@@ -3051,7 +3041,7 @@ pub mod connetto_settlements_model {
         }
     }
     ::diesel::allow_tables_to_appear_in_same_query!(
-        connetto_settlements, ::connetto_schema_server::connetto_writers
+        connetto_settlements, ::connetto_schema_sync::connetto_writers
     );
 }
 #[cfg(feature = "models")]
@@ -3082,9 +3072,9 @@ pub mod connetto_sync_events_model {
         ///Synchronization operation the event records.
         #[infallible]
         #[diesel(
-            sql_type = ::connetto_schema_server::public_connetto_sync_operation::sql_types::ConnettoSyncOperation
+            sql_type = ::connetto_schema_sync::public_connetto_sync_operation::sql_types::ConnettoSyncOperation
         )]
-        operation: ::connetto_schema_server::public_connetto_sync_operation::ConnettoSyncOperation,
+        operation: ::connetto_schema_sync::public_connetto_sync_operation::ConnettoSyncOperation,
         ///Login session that caused the event, if any.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
@@ -3105,18 +3095,18 @@ pub mod connetto_sync_events_model {
         ///Delivery path of the stored settlement.
         #[infallible]
         #[diesel(
-            sql_type = ::connetto_schema_server::public_connetto_settle_path::sql_types::ConnettoSettlePath
+            sql_type = ::connetto_schema_sync::public_connetto_settle_path::sql_types::ConnettoSettlePath
         )]
         path: Option<
-            ::connetto_schema_server::public_connetto_settle_path::ConnettoSettlePath,
+            ::connetto_schema_sync::public_connetto_settle_path::ConnettoSettlePath,
         >,
         ///Delivery path of the arriving copy.
         #[infallible]
         #[diesel(
-            sql_type = ::connetto_schema_server::public_connetto_settle_path::sql_types::ConnettoSettlePath
+            sql_type = ::connetto_schema_sync::public_connetto_settle_path::sql_types::ConnettoSettlePath
         )]
         other_path: Option<
-            ::connetto_schema_server::public_connetto_settle_path::ConnettoSettlePath,
+            ::connetto_schema_sync::public_connetto_settle_path::ConnettoSettlePath,
         >,
         ///Account that couriered a write or carried content.
         #[infallible]
@@ -3215,11 +3205,11 @@ pub mod connetto_sync_events_model {
                 >>::may_get_column_ref(self),
             )
                 && (((*operation
-                    == ::connetto_schema_server::public_connetto_sync_operation::ConnettoSyncOperation::WriteForked)
+                    == ::connetto_schema_sync::public_connetto_sync_operation::ConnettoSyncOperation::WriteForked)
                     || (*operation
-                        == ::connetto_schema_server::public_connetto_sync_operation::ConnettoSyncOperation::WriteRedelivered))
+                        == ::connetto_schema_sync::public_connetto_sync_operation::ConnettoSyncOperation::WriteRedelivered))
                     || (*operation
-                        == ::connetto_schema_server::public_connetto_sync_operation::ConnettoSyncOperation::WriteCouriered))
+                        == ::connetto_schema_sync::public_connetto_sync_operation::ConnettoSyncOperation::WriteCouriered))
                     != (*writer_id).is_some()
             {
                 return Err(
@@ -3310,7 +3300,7 @@ pub mod connetto_sync_events_model {
                 && (match (
                     Some(
                         *operation
-                            != ::connetto_schema_server::public_connetto_sync_operation::ConnettoSyncOperation::WriteCouriered,
+                            != ::connetto_schema_sync::public_connetto_sync_operation::ConnettoSyncOperation::WriteCouriered,
                     ),
                     match (
                         match (
@@ -3320,7 +3310,7 @@ pub mod connetto_sync_events_model {
                             (*path)
                                 .zip(
                                     Some(
-                                        ::connetto_schema_server::public_connetto_settle_path::ConnettoSettlePath::Courier,
+                                        ::connetto_schema_sync::public_connetto_settle_path::ConnettoSettlePath::Courier,
                                     ),
                                 )
                                 .map(|(left, right)| left == right),
@@ -3332,7 +3322,7 @@ pub mod connetto_sync_events_model {
                         (*other_path)
                             .zip(
                                 Some(
-                                    ::connetto_schema_server::public_connetto_settle_path::ConnettoSettlePath::Courier,
+                                    ::connetto_schema_sync::public_connetto_settle_path::ConnettoSettlePath::Courier,
                                 ),
                             )
                             .map(|(left, right)| left == right),
@@ -3371,9 +3361,9 @@ pub mod connetto_sync_events_model {
             )
                 && !((*courier_user_id).is_none()
                     || ((*operation
-                        == ::connetto_schema_server::public_connetto_sync_operation::ConnettoSyncOperation::WriteCouriered)
+                        == ::connetto_schema_sync::public_connetto_sync_operation::ConnettoSyncOperation::WriteCouriered)
                         || (*operation
-                            == ::connetto_schema_server::public_connetto_sync_operation::ConnettoSyncOperation::ContentCarried)))
+                            == ::connetto_schema_sync::public_connetto_sync_operation::ConnettoSyncOperation::ContentCarried)))
             {
                 return Err(
                     ::validation_errors::ValidationError::check_violated(
@@ -3396,9 +3386,9 @@ pub mod connetto_sync_events_model {
             )
                 && !((*operator_id).is_none()
                     || ((*operation
-                        == ::connetto_schema_server::public_connetto_sync_operation::ConnettoSyncOperation::DataDownloaded)
+                        == ::connetto_schema_sync::public_connetto_sync_operation::ConnettoSyncOperation::DataDownloaded)
                         || (*operation
-                            == ::connetto_schema_server::public_connetto_sync_operation::ConnettoSyncOperation::DataErased)))
+                            == ::connetto_schema_sync::public_connetto_sync_operation::ConnettoSyncOperation::DataErased)))
             {
                 return Err(
                     ::validation_errors::ValidationError::check_violated(
@@ -3431,9 +3421,9 @@ pub mod connetto_sync_events_model {
                 >>::may_get_column_ref(self),
             )
                 && !(((*operation
-                    != ::connetto_schema_server::public_connetto_sync_operation::ConnettoSyncOperation::DataDownloaded)
+                    != ::connetto_schema_sync::public_connetto_sync_operation::ConnettoSyncOperation::DataDownloaded)
                     && (*operation
-                        != ::connetto_schema_server::public_connetto_sync_operation::ConnettoSyncOperation::DataErased))
+                        != ::connetto_schema_sync::public_connetto_sync_operation::ConnettoSyncOperation::DataErased))
                     || ((*user_id).is_some()
                         && ((*session_id).is_none() != (*operator_id).is_none())))
             {
@@ -3459,7 +3449,7 @@ pub mod connetto_sync_events_model {
                 >>::may_get_column_ref(self),
             )
                 && (*operation
-                    == ::connetto_schema_server::public_connetto_sync_operation::ConnettoSyncOperation::DataDownloaded)
+                    == ::connetto_schema_sync::public_connetto_sync_operation::ConnettoSyncOperation::DataDownloaded)
                     != query_list_hash.as_ref().is_some()
             {
                 return Err(
@@ -3502,7 +3492,7 @@ pub mod connetto_sync_events_model {
                 >>::may_get_column_ref(self),
             )
                 && (*operation
-                    == ::connetto_schema_server::public_connetto_sync_operation::ConnettoSyncOperation::ContentCarried)
+                    == ::connetto_schema_sync::public_connetto_sync_operation::ConnettoSyncOperation::ContentCarried)
                     != file_id.as_ref().is_some()
             {
                 return Err(
@@ -3525,7 +3515,7 @@ pub mod connetto_sync_events_model {
                 >>::may_get_column_ref(self),
             )
                 && !((*operation
-                    != ::connetto_schema_server::public_connetto_sync_operation::ConnettoSyncOperation::ContentCarried)
+                    != ::connetto_schema_sync::public_connetto_sync_operation::ConnettoSyncOperation::ContentCarried)
                     || (*session_id).is_some())
             {
                 return Err(

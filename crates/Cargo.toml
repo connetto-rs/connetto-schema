@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["./connetto-schema", "./connetto-schema-server"]
+members = ["./connetto-schema", "./connetto-schema-sync"]
 
 [workspace.package]
 edition = "2024"
@@ -17,7 +17,7 @@ validation-errors = { version = "0.3.0" }
 diesel = { version = "2.4.0", features = ["serde_json", "32-column-tables"] }
 diesel-builders = { version = "0.3.0", features = ["postgres"] }
 rosetta-uuid = { version = "0.2.0", features = ["diesel", "serde", "postgres"] }
-connetto-schema-server = { version = "=0.1.0", path = "./connetto-schema-server" }
+connetto-schema-sync = { version = "=0.1.0", path = "./connetto-schema-sync" }
 rosetta-time = { version = "0.1.1", features = ["diesel", "serde"] }
 
 [workspace.lints.rust]

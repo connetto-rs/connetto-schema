@@ -1,4 +1,4 @@
-name = "connetto-schema-server"
+name = "connetto-schema-sync"
 version = "0.1.0"
 sql = """
 CREATE ROLE connetto_layer_owner NOLOGIN;
@@ -1004,7 +1004,7 @@ CREATE POLICY connetto_file_attachments_delegated_consent ON connetto_file_attac
 single_crate = true
 
 [[crates]]
-name = "connetto-schema-server"
+name = "connetto-schema-sync"
 tables = ["connetto_courier_notices", "connetto_epoch", "connetto_file_attachments", "connetto_file_chunks", "connetto_file_manifest_chunks", "connetto_file_manifests", "connetto_file_traffic_days", "connetto_oplog_commits", "connetto_oplog_entries", "connetto_oplog_refusals", "connetto_oplog_rules", "connetto_oplog_xids", "connetto_policy_changes", "connetto_session_writers", "connetto_settlements", "connetto_sync_events", "connetto_writers"]
 types = ["public.connetto_change_op", "public.connetto_chunk_state", "public.connetto_settle_outcome", "public.connetto_settle_path", "public.connetto_sync_operation"]
 

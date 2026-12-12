@@ -18,7 +18,7 @@ SELECT set_eq($$SELECT tablename::TEXT FROM pg_publication_tables WHERE pubname 
   $$SELECT relname::TEXT FROM pg_class JOIN pg_namespace ON pg_namespace.oid = relnamespace
     WHERE nspname = 'public' AND relkind = 'r' AND relname NOT LIKE 'connetto\_%'
     UNION ALL VALUES ('connetto_policy_changes'), ('connetto_writers'), ('connetto_settlements'), ('connetto_sync_events'),
-      ('connetto_file_attachments')$$,
+      ('connetto_file_principal_keys'), ('connetto_file_attachments')$$,
   'the publication carries every core table and the published layer tables');
 SELECT set_eq($$SELECT tablename::TEXT FROM pg_publication_tables WHERE pubname = 'connetto_pub_18'$$,
   $$SELECT tablename::TEXT FROM pg_publication_tables WHERE pubname = 'connetto_pub_17'$$, 'each major publishes the same tables');
@@ -48,9 +48,9 @@ SELECT results_eq('SELECT inhrelid::regclass::TEXT FROM pg_inherits WHERE inhpar
 SELECT ok(NOT EXISTS (SELECT FROM pg_event_trigger WHERE evtname = 'connetto_policy_changes_trigger'), 'the last uninstall drops the event trigger');
 SELECT ok(to_regprocedure('public.connetto_policy_changes_trigger()') IS NULL, 'the last uninstall drops the trigger function');
 SELECT is_empty($$SELECT relname FROM pg_class JOIN pg_namespace ON pg_namespace.oid = relnamespace
-  WHERE nspname = 'public' AND relkind = 'r' AND (relname NOT LIKE 'connetto\_%' OR relname = 'connetto_file_attachments')
+  WHERE nspname = 'public' AND relkind = 'r' AND (relname NOT LIKE 'connetto\_%' OR relname IN ('connetto_file_principal_keys', 'connetto_file_attachments'))
     AND relreplident <> 'd'$$,
-  'the last uninstall restores default replica identity on core tables and file attachments');
+  'the last uninstall restores default replica identity on core tables, principal keys and file attachments');
 SELECT is((SELECT relreplident FROM pg_class WHERE oid = 'connetto_policy_changes'::regclass), 'f'::"char",
   'the portable layer keeps the marker fully identified');
 

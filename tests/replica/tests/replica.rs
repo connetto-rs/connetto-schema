@@ -41,7 +41,7 @@ fn translation_loads() {
 }
 
 /// A caller kind's replica holds, of the connetto layer, only the file
-/// attachments and file manifests, and only on the core with the layer.
+/// attachments, file manifests and principal keys, and only on the core with the layer.
 #[test]
 fn replicas_hold_only_file_tables_of_the_layer() {
     for kind in ACTING_ROLES {
@@ -58,7 +58,11 @@ fn replicas_hold_only_file_tables_of_the_layer() {
             (
                 Selection::CoreWithLayer,
                 "anon" | "authenticated" | "bot_installation" | "delegated",
-            ) => &["connetto_file_attachments", "connetto_file_manifests"],
+            ) => &[
+                "connetto_file_attachments",
+                "connetto_file_manifests",
+                "connetto_file_principal_keys",
+            ],
             _ => &[],
         };
         assert_eq!(layer_tables, expected, "the {kind} replica's layer tables");
@@ -246,12 +250,14 @@ fn sqlippy_reports_nothing() {
                 TargetName::new("memberships_rls", false),
             );
         }
-        // An upload's key treats a missing uploader arm as equal, which the server enforces
-        if held(translation, "connetto_file_manifests").is_some() {
-            constrainer.allow_table(
-                "nullable_unique_column",
-                TargetName::new("connetto_file_manifests_rls", false),
-            );
+        // An upload's key and a principal key treat a missing arm as equal, which the server enforces
+        for table in ["connetto_file_manifests", "connetto_file_principal_keys"] {
+            if held(translation, table).is_some() {
+                constrainer.allow_table(
+                    "nullable_unique_column",
+                    TargetName::new(&format!("{table}_rls"), false),
+                );
+            }
         }
         let findings: Vec<String> = constrainer
             .diagnostics(&database)

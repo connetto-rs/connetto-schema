@@ -158,31 +158,40 @@ SELECT pg_temp.act(NULL);
 SELECT set_config('app.link_ids', jsonb_build_array(jsonb_build_object('namespace_id', namespace_id, 'id', 'a0000000-0000-7000-8000-000000000003'))::TEXT,
   false) FROM places;
 SET ROLE anon;
-SELECT throws_ok($$INSERT INTO connetto_file_attachments (organization_namespace_id, organization_id, resource_namespace_id, resource_id,
-    file_id, attached_by_share_link_namespace_id, attached_by_share_link_id) SELECT namespace_id, '20000000-0000-7000-8000-000000000001',
-    namespace_id, '60000000-0000-7000-8000-000000000001', sha256('f4'), namespace_id, 'a0000000-0000-7000-8000-000000000004' FROM places$$,
-  '42501', NULL, 'a share link attaches as itself, never as another link');
+SELECT throws_ok($$INSERT INTO connetto_file_principal_keys (share_link_namespace_id, share_link_id)
+    SELECT namespace_id, 'a0000000-0000-7000-8000-000000000004' FROM places$$, '42501', NULL, 'a share link takes no key for another link');
+SELECT lives_ok($$INSERT INTO connetto_file_principal_keys (share_link_namespace_id, share_link_id)
+    SELECT namespace_id, 'a0000000-0000-7000-8000-000000000003' FROM places$$, 'a share link takes its key');
+SELECT set_config('test.link_key', id::TEXT, false) FROM connetto_file_principal_keys;
 SELECT lives_ok($$INSERT INTO connetto_file_attachments (organization_namespace_id, organization_id, resource_namespace_id, resource_id,
-    file_id, attached_by_share_link_namespace_id, attached_by_share_link_id) SELECT namespace_id, '20000000-0000-7000-8000-000000000001',
-    namespace_id, '60000000-0000-7000-8000-000000000001', sha256('f4'), namespace_id, 'a0000000-0000-7000-8000-000000000003' FROM places$$,
-  'a share link writer attaches a file as itself');
+    file_id, attached_by_key) SELECT namespace_id, '20000000-0000-7000-8000-000000000001', namespace_id,
+    '60000000-0000-7000-8000-000000000001', sha256('f4'), current_setting('test.link_key')::UUID FROM places$$,
+  'a share link writer attaches a file under its key');
 RESET ROLE;
 
 SELECT pg_temp.act(NULL);
 SELECT set_config('app.app_namespace_id', namespace_id::TEXT, false), set_config('app.app_id', '70000000-0000-7000-8000-000000000001', false),
   set_config('app.installation_namespace_id', namespace_id::TEXT, false),
   set_config('app.installation_id', '90000000-0000-7000-8000-000000000001', false),
-  set_config('app.bot_list', 'resources:read,connetto_file_attachments:read,connetto_file_attachments:insert,connetto_file_manifests:read', false)
+  set_config('app.bot_list', 'resources:read,connetto_file_attachments:read,connetto_file_attachments:insert,connetto_file_manifests:read,'
+    || 'connetto_file_principal_keys:read,connetto_file_principal_keys:insert', false)
   FROM places;
 SET ROLE bot_installation;
+SELECT is_empty('SELECT FROM connetto_file_principal_keys', 'an installation reads no key of a share link');
+SELECT throws_ok($$INSERT INTO connetto_file_principal_keys (installation_namespace_id, installation_id)
+    SELECT namespace_id, '90000000-0000-7000-8000-000000000002' FROM places$$, '42501', NULL,
+  'an installation takes no key for another installation');
+SELECT lives_ok($$INSERT INTO connetto_file_principal_keys (installation_namespace_id, installation_id)
+    SELECT namespace_id, '90000000-0000-7000-8000-000000000001' FROM places$$, 'an installation takes its key');
+SELECT set_config('test.installation_key', id::TEXT, false) FROM connetto_file_principal_keys;
 SELECT throws_ok($$INSERT INTO connetto_file_attachments (organization_namespace_id, organization_id, resource_namespace_id, resource_id,
-    file_id, attached_by_installation_namespace_id, attached_by_installation_id) SELECT namespace_id, '20000000-0000-7000-8000-000000000001',
-    namespace_id, '60000000-0000-7000-8000-000000000001', sha256('f6'), namespace_id, '90000000-0000-7000-8000-000000000002' FROM places$$,
-  '42501', NULL, 'an installation attaches as itself, never as another installation');
+    file_id, attached_by_key) SELECT namespace_id, '20000000-0000-7000-8000-000000000001', namespace_id,
+    '60000000-0000-7000-8000-000000000001', sha256('f6'), current_setting('test.link_key')::UUID FROM places$$,
+  '42501', NULL, 'an installation attaches under no key but its own');
 SELECT lives_ok($$INSERT INTO connetto_file_attachments (organization_namespace_id, organization_id, resource_namespace_id, resource_id,
-    file_id, attached_by_installation_namespace_id, attached_by_installation_id) SELECT namespace_id, '20000000-0000-7000-8000-000000000001',
-    namespace_id, '60000000-0000-7000-8000-000000000001', sha256('f6'), namespace_id, '90000000-0000-7000-8000-000000000001' FROM places$$,
-  'an installation writer attaches a file as itself');
+    file_id, attached_by_key) SELECT namespace_id, '20000000-0000-7000-8000-000000000001', namespace_id,
+    '60000000-0000-7000-8000-000000000001', sha256('f6'), current_setting('test.installation_key')::UUID FROM places$$,
+  'an installation writer attaches a file under its key');
 RESET ROLE;
 
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000002');
@@ -194,13 +203,14 @@ RESET ROLE;
 SELECT pg_temp.act(NULL);
 
 SET ROLE connetto_file_service;
-INSERT INTO connetto_file_manifests (file_id, total_len, uploader_share_link_namespace_id, uploader_share_link_id)
-  SELECT sha256('f4'), 4, namespace_id, 'a0000000-0000-7000-8000-000000000003' FROM places;
-INSERT INTO connetto_file_manifests (file_id, total_len, uploader_installation_namespace_id, uploader_installation_id)
-  SELECT sha256('f6'), 6, namespace_id, '90000000-0000-7000-8000-000000000001' FROM places;
+INSERT INTO connetto_file_manifests (file_id, total_len, uploader_share_link_namespace_id, uploader_share_link_id, uploader_key)
+  SELECT sha256('f4'), 4, namespace_id, 'a0000000-0000-7000-8000-000000000003', current_setting('test.link_key')::UUID FROM places;
+INSERT INTO connetto_file_manifests (file_id, total_len, uploader_installation_namespace_id, uploader_installation_id, uploader_key)
+  SELECT sha256('f6'), 6, namespace_id, '90000000-0000-7000-8000-000000000001', current_setting('test.installation_key')::UUID FROM places;
 INSERT INTO connetto_file_manifests (file_id, total_len, uploader_user_id) VALUES (sha256('f7'), 7, '10000000-0000-7000-8000-000000000002'),
   (sha256('f4'), 10, '10000000-0000-7000-8000-000000000003'), (sha256('f6'), 10, '10000000-0000-7000-8000-000000000003'),
   (sha256('f7'), 10, '10000000-0000-7000-8000-000000000003');
+SELECT results_eq('SELECT count(*) FROM connetto_file_principal_keys', $$VALUES (2::BIGINT)$$, 'the file service reads every key');
 RESET ROLE;
 
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000001');
@@ -211,6 +221,7 @@ SELECT results_eq($$SELECT total_len FROM connetto_file_manifests WHERE file_id 
   'a reader sees the upload of the share link that attached the file and not that of a stranger');
 SELECT results_eq($$SELECT total_len FROM connetto_file_manifests WHERE file_id = sha256('f6')$$, $$VALUES (6::BIGINT)$$,
   'a reader sees the upload of the installation that attached the file and not that of a stranger');
+SELECT is_empty('SELECT FROM connetto_file_principal_keys', 'a reader learns no share link or installation behind a key');
 RESET ROLE;
 
 SET ROLE connetto_file_service;

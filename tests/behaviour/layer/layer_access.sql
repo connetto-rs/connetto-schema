@@ -14,7 +14,7 @@ INSERT INTO layer_relations (name, service) VALUES ('connetto_epoch', 'connetto_
   ('connetto_oplog_rules', 'connetto_log_service'), ('connetto_file_manifest_chunks', 'connetto_file_service'),
   ('connetto_file_chunks', 'connetto_file_service'), ('connetto_file_traffic_days', 'connetto_file_service');
 INSERT INTO layer_relations (name, service, callers) VALUES ('connetto_file_manifests', 'connetto_file_service', true),
-  ('connetto_file_attachments', NULL, true);
+  ('connetto_file_principal_keys', 'connetto_file_service', true), ('connetto_file_attachments', NULL, true);
 
 -- The roles that hold EXECUTE on each layer function.
 CREATE TEMP TABLE layer_functions (name TEXT PRIMARY KEY, executors TEXT[] NOT NULL);
@@ -37,7 +37,7 @@ WHERE namespace.nspname = 'public' AND function.proname LIKE 'connetto\_%';
 SELECT set_eq(
   $$SELECT relname::TEXT FROM pg_class JOIN pg_namespace ON pg_namespace.oid = relnamespace
     WHERE nspname = 'public' AND relname LIKE 'connetto\_%' AND relkind IN ('r', 'p')$$,
-  'SELECT name FROM layer_relations', 'the layer holds exactly its seventeen relations');
+  'SELECT name FROM layer_relations', 'the layer holds exactly its eighteen relations');
 SELECT set_eq(
   $$SELECT proname::TEXT FROM pg_proc JOIN pg_namespace ON pg_namespace.oid = pronamespace
     WHERE nspname = 'public' AND proname LIKE 'connetto\_%'$$,

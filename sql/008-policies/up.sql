@@ -167,10 +167,15 @@ CREATE POLICY resources_delete ON resources FOR DELETE TO authenticated, bot_ins
         AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('admin')))));
 
 -- Exposes readable, unarchived resources eligible for moves by users, installations and delegated agents.
+-- The index columns of both reader sets drive a bitmap scan, which the exact reader test then filters.
 CREATE VIEW resource_moves WITH (check_option = cascaded, security_barrier = true) AS
 SELECT namespace_id, id, kind, parent_namespace_id, parent_id, parent_kind
 FROM resources
-WHERE ((organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.organization_kinds_with('reader'))
+WHERE ((organization_namespace_id = ANY (ARRAY(SELECT organization.namespace_id FROM authz.organization_kinds_with('reader') organization))
+      AND organization_id = ANY (ARRAY(SELECT organization.id FROM authz.organization_kinds_with('reader') organization)))
+    OR (namespace_id = ANY (ARRAY(SELECT residual.namespace_id FROM authz.residual_read_resources('reader', true) residual))
+      AND id = ANY (ARRAY(SELECT residual.id FROM authz.residual_read_resources('reader', true) residual))))
+  AND ((organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.organization_kinds_with('reader'))
     OR (namespace_id, id) IN (SELECT * FROM authz.residual_read_resources('reader', true)))
   AND NOT archived AND NOT parent_archived
   AND (

@@ -2072,13 +2072,15 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog
       IN (SELECT * FROM authz_private.deactivated_organizations(caller_kind)))
 $$;
 
--- Traverses granted containers and their folder or project descendants for residual access checks.
+-- Traverses granted containers outside the organizations granted at min_role, which the organization arm covers, and their folder or project descendants for residual access checks.
 CREATE FUNCTION authz_private.residual_read_containers(caller_kind TEXT, min_role authz.role, audiences BOOLEAN) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
   WITH RECURSIVE containers (namespace_id, id) AS (
     SELECT resource.namespace_id, resource.id FROM public.resources resource
     WHERE (resource.namespace_id, resource.id) IN (SELECT * FROM authz_private.granted_resources(caller_kind, min_role, audiences))
       AND resource.kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind, 'ownable'::authz.resource_kind)
+      AND NOT ((resource.organization_namespace_id, resource.organization_id)
+        IN (SELECT * FROM authz_private.organization_grants(caller_kind, min_role, audiences)))
     UNION
     SELECT child.namespace_id, child.id FROM containers JOIN public.resources child
       ON child.parent_namespace_id = containers.namespace_id AND child.parent_id = containers.id
@@ -2834,10 +2836,15 @@ CREATE POLICY resources_delete ON resources FOR DELETE TO authenticated, bot_ins
         AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('admin')))));
 
 -- Exposes readable, unarchived resources eligible for moves by users, installations and delegated agents.
+-- The index columns of both reader sets drive a bitmap scan, which the exact reader test then filters.
 CREATE VIEW resource_moves WITH (check_option = cascaded, security_barrier = true) AS
 SELECT namespace_id, id, kind, parent_namespace_id, parent_id, parent_kind
 FROM resources
-WHERE ((organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.organization_kinds_with('reader'))
+WHERE ((organization_namespace_id = ANY (ARRAY(SELECT organization.namespace_id FROM authz.organization_kinds_with('reader') organization))
+      AND organization_id = ANY (ARRAY(SELECT organization.id FROM authz.organization_kinds_with('reader') organization)))
+    OR (namespace_id = ANY (ARRAY(SELECT residual.namespace_id FROM authz.residual_read_resources('reader', true) residual))
+      AND id = ANY (ARRAY(SELECT residual.id FROM authz.residual_read_resources('reader', true) residual))))
+  AND ((organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.organization_kinds_with('reader'))
     OR (namespace_id, id) IN (SELECT * FROM authz.residual_read_resources('reader', true)))
   AND NOT archived AND NOT parent_archived
   AND (

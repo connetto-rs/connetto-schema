@@ -49,7 +49,7 @@ impl Class {
     pub const fn forbids_sequential_scans(self) -> bool {
         matches!(
             self,
-            Self::PointRead | Self::SingleRowWrite | Self::BulkWrite
+            Self::PointRead | Self::ReachRead | Self::SingleRowWrite | Self::BulkWrite
         )
     }
 }

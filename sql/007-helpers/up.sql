@@ -417,6 +417,14 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
     AND NOT ((organization.namespace_id, organization.id) IN (SELECT * FROM authz_private.blocking_organizations(caller_kind)))
 $$;
 
+-- Finds the organizations holding every resource resources_select shows at min_role, for listings to join through the organization index.
+CREATE FUNCTION authz_private.resource_organizations(caller_kind TEXT, min_role authz.role) RETURNS TABLE (namespace_id UUID, id UUID)
+LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
+  SELECT * FROM authz_private.organizations_reaching(caller_kind, min_role)
+  UNION
+  SELECT * FROM authz_private.founded_organizations(caller_kind)
+$$;
+
 -- Finds live unaccepted email invitations within installation caps for the caller-kind wrapper.
 CREATE FUNCTION authz_private.pending_invitations(caller_kind TEXT)
 RETURNS TABLE (organization_namespace_id UUID, organization_id UUID, namespace_id UUID, id UUID)
@@ -489,6 +497,7 @@ ALTER FUNCTION authz_private.residual_read_containers(TEXT, authz.role, BOOLEAN)
 ALTER FUNCTION authz_private.residual_read_reached(TEXT, authz.role, BOOLEAN) OWNER TO authz_owner;
 ALTER FUNCTION authz_private.residual_read_resources(TEXT, authz.role, BOOLEAN) OWNER TO authz_owner;
 ALTER FUNCTION authz_private.organization_resources_with(TEXT, authz.resource_kind, authz.role) OWNER TO authz_owner;
+ALTER FUNCTION authz_private.resource_organizations(TEXT, authz.role) OWNER TO authz_owner;
 
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA authz_private FROM PUBLIC, anon, authenticated, bot_installation, bot, delegated, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA authz FROM PUBLIC, anon, authenticated, bot_installation, bot, delegated;

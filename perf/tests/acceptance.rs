@@ -11,7 +11,7 @@ use std::{
 use connetto_schema_perf::{
     assess::{Assertion, TupleGrowth},
     database::Server,
-    generate::{Core, Sizes},
+    generate::{Core, Pass, Sizes},
     report::{Finding, Report},
     run::{Phase, Settings, run},
     smith::Smith,
@@ -26,6 +26,16 @@ fn loading() -> MutexGuard<'static, ()> {
 
 /// Runs the known queries `queries` after `prepare` on smoke-sized data.
 fn check(prefix: &str, prepare: &str, queries: &[(&str, &str)]) -> Report {
+    check_large(prefix, prepare, queries, 10_000.0)
+}
+
+/// Runs [`check`] with tables of at least `large_table_rows` rows counted as large.
+fn check_large(
+    prefix: &str,
+    prepare: &str,
+    queries: &[(&str, &str)],
+    large_table_rows: f32,
+) -> Report {
     let url = std::env::var("PERF_DATABASE_URL")
         .expect("PERF_DATABASE_URL names the server perf/run.sh test starts");
     let directory = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(prefix);
@@ -53,7 +63,7 @@ fn check(prefix: &str, prepare: &str, queries: &[(&str, &str)]) -> Report {
         known_timeout: Duration::from_secs(60),
         phase: Phase::Known,
         queries: vec![directory],
-        large_table_rows: 10_000.0,
+        large_table_rows,
         reduce_budget: 0,
         prepare: prepare.to_owned(),
     };
@@ -585,6 +595,41 @@ fn organizations_reaching_building_the_residual_closure_fails_and_reading_grant_
         roots_reach < closure_tuples.base,
         "{closure_tuples:?} {:#?}",
         roots.findings
+    );
+}
+
+#[test]
+fn listing_every_resource_scans_and_joining_the_reach_does_not() {
+    const PLAIN: &str =
+        "-- persona: member\n-- class: reach read\nSELECT namespace_id, id, kind FROM resources\n";
+    const JOINED: &str = "-- persona: member\n-- class: reach read\nSELECT namespace_id, id, kind FROM resources WHERE (organization_namespace_id, organization_id) IN (SELECT * FROM authz.resource_organizations('reader'))\n";
+    let _loading = loading();
+    // Smoke data holds about 2,000 resources on base, which the default threshold leaves small.
+    // The planner rightly scans that base table, so only the ten times larger tenants table counts.
+    let report = check_large(
+        "perf_listing",
+        "",
+        &[("plain", PLAIN), ("joined", JOINED)],
+        1_000.0,
+    );
+    let scans_tenants = |source: &str| {
+        finding(&report, source).is_some_and(|finding| {
+            finding.failures.iter().any(|failure| {
+                failure.assertion == Assertion::NoSequentialScan
+                    && failure.pass == Pass::Tenants
+                    && failure.subject == "public.resources"
+            })
+        })
+    };
+    assert!(
+        scans_tenants("known query plain (single)"),
+        "{:#?}",
+        report.findings
+    );
+    assert!(
+        !scans_tenants("known query joined (single)"),
+        "{:#?}",
+        report.findings
     );
 }
 

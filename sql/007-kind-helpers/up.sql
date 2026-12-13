@@ -54,6 +54,14 @@ $$;
 ALTER FUNCTION authz.residual_read_resources(authz.role, BOOLEAN) OWNER TO authz_owner;
 GRANT EXECUTE ON FUNCTION authz.residual_read_resources(authz.role, BOOLEAN) TO authenticated, anon, bot_installation, delegated;
 
+-- Supplies the organizations holding the resources the active role reads at the requested level, for listings to join.
+CREATE FUNCTION authz.resource_organizations(min_role authz.role) RETURNS TABLE (namespace_id UUID, id UUID)
+LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
+  SELECT * FROM authz_private.resource_organizations(authz.caller_kind(), min_role)
+$$;
+ALTER FUNCTION authz.resource_organizations(authz.role) OWNER TO authz_owner;
+GRANT EXECUTE ON FUNCTION authz.resource_organizations(authz.role) TO authenticated, anon, bot_installation, delegated;
+
 -- Supplies organization grants usable for the requested resource kind under the active role.
 CREATE FUNCTION authz.organization_resources_with(resource_kind authz.resource_kind, min_role authz.role) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$

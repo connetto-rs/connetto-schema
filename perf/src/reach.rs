@@ -105,11 +105,12 @@ impl Table {
     }
 }
 
-/// A view whose owner bypasses row security, so it filters rows itself.
+/// A view its callers read with its owner's rights.
 #[derive(Clone, Debug)]
 pub struct View {
     pub schema: String,
     pub name: String,
+    pub owner: String,
     pub options: Vec<String>,
     pub columns: Vec<String>,
     pub definition: String,
@@ -159,10 +160,9 @@ SELECT namespace.nspname::text, class.relname::text, coalesce(class.reloptions, 
     WHERE attribute.attrelid = class.oid AND attribute.attnum > 0 AND NOT attribute.attisdropped),
   (SELECT array_agg(format('%s.%s', usage.table_schema, usage.table_name)) FROM information_schema.view_table_usage usage
     WHERE usage.view_schema = namespace.nspname AND usage.view_name = class.relname),
-  pg_get_viewdef(class.oid)
+  pg_get_viewdef(class.oid), pg_get_userbyid(class.relowner)::text
 FROM pg_class class JOIN pg_namespace namespace ON namespace.oid = class.relnamespace
-  JOIN pg_roles owner ON owner.oid = class.relowner
-WHERE class.relkind = 'v' AND (owner.rolbypassrls OR owner.rolsuper)
+WHERE class.relkind = 'v'
   AND namespace.nspname NOT IN ('pg_catalog', 'information_schema')
   AND EXISTS (SELECT 1 FROM unnest(ARRAY['anon', 'authenticated', 'bot_installation', 'bot', 'delegated']) caller(role)
     WHERE has_table_privilege(caller.role, class.oid, 'SELECT'))
@@ -170,8 +170,8 @@ WHERE class.relkind = 'v' AND (owner.rolbypassrls OR owner.rolsuper)
 ORDER BY 1, 2";
 
 impl Catalog {
-    /// Reads the tables under row security and the views that filter rows
-    /// themselves.
+    /// Reads the tables under row security and the views read with their
+    /// owner's rights.
     ///
     /// # Errors
     ///
@@ -204,6 +204,7 @@ impl Catalog {
             catalog.views.push(View {
                 schema,
                 name,
+                owner: row.get(6),
                 options: row.get(2),
                 columns,
                 definition: row.get(5),
@@ -603,15 +604,14 @@ fn swap_view(view: &View) -> String {
     } else {
         format!(" WITH ({})", view.options.join(", "))
     };
+    let reach = reach_table(&view.schema, &view.name, Command::Select);
     format!(
-        "CREATE OR REPLACE VIEW {}.{}{options} AS SELECT {columns} FROM {} WHERE {}",
+        "GRANT USAGE ON SCHEMA reach TO {owner}; GRANT SELECT ON {reach} TO {owner}; CREATE OR REPLACE VIEW {}.{}{options} AS SELECT {columns} FROM {} WHERE {}",
         quote(&view.schema),
         quote(&view.name),
         view.table.quoted(),
-        member(
-            &view.table.key,
-            &reach_table(&view.schema, &view.name, Command::Select)
-        ),
+        member(&view.table.key, &reach),
+        owner = quote(&view.owner),
     )
 }
 

@@ -9,7 +9,7 @@ use std::{
 };
 
 use connetto_schema_perf::{
-    assess::Assertion,
+    assess::{Assertion, TupleGrowth},
     database::Server,
     generate::{Core, Sizes},
     report::{Finding, Report},
@@ -74,6 +74,15 @@ fn broken(finding: Option<&Finding>, assertion: Assertion, mentioning: &str) -> 
             .iter()
             .any(|failure| failure.assertion == assertion && failure.detail.contains(mentioning))
     })
+}
+
+/// The tuples `relation` touched on base and on reach where it broke `ReachBounded`.
+fn reach_tuples(finding: Option<&Finding>, relation: &str) -> Option<TupleGrowth> {
+    finding?
+        .failures
+        .iter()
+        .find(|failure| failure.assertion == Assertion::ReachBounded && failure.subject == relation)
+        .and_then(|failure| failure.tuples)
 }
 
 const POINT_READ: &str = "-- persona: broad_admin\n-- class: point read\nSELECT namespace_id, id, kind FROM resources WHERE namespace_id = {ownable_namespace} AND id = {ownable}\n";
@@ -540,6 +549,42 @@ fn resource_moves_scanning_every_resource_fails_and_index_driven_passes() {
         ),
         "{:#?}",
         index_driven.findings
+    );
+}
+
+#[test]
+fn organizations_reaching_building_the_residual_closure_fails_and_reading_grant_roots_passes() {
+    const ORGANIZATION: &str = "-- persona: team_wide\n-- class: point read\nSELECT namespace_id, id, founded_at FROM organizations WHERE namespace_id = {organization_namespace} AND id = {organization}\n";
+    let _loading = loading();
+    let closure = "CREATE OR REPLACE FUNCTION authz_private.organizations_reaching(caller_kind TEXT, min_role authz.role)
+        RETURNS TABLE (namespace_id UUID, id UUID)
+        LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
+          SELECT organization.namespace_id, organization.id FROM authz_private.organization_kinds_with(caller_kind, min_role) organization
+          WHERE EXISTS (
+            SELECT 1 FROM public.resources resource
+            WHERE resource.organization_namespace_id = organization.namespace_id AND resource.organization_id = organization.id
+              AND resource.kind = organization.kind
+          )
+          UNION
+          SELECT resource.organization_namespace_id, resource.organization_id FROM public.resources resource
+          WHERE (resource.namespace_id, resource.id) IN (SELECT * FROM authz_private.residual_read_resources(caller_kind, min_role, true))
+        $$";
+    let source = "known query organization (reachable)";
+    let walked = check(
+        "perf_reaching_closure",
+        closure,
+        &[("organization", ORGANIZATION)],
+    );
+    let closure_tuples = reach_tuples(finding(&walked, source), "public.resources")
+        .unwrap_or_else(|| panic!("{:#?}", walked.findings));
+    let roots = check("perf_reaching_roots", "", &[("organization", ORGANIZATION)]);
+    // Grant roots still grow with the caller's grants, so the bound is the closure's base count.
+    let roots_reach =
+        reach_tuples(finding(&roots, source), "public.resources").map_or(0, |tuples| tuples.grown);
+    assert!(
+        roots_reach < closure_tuples.base,
+        "{closure_tuples:?} {:#?}",
+        roots.findings
     );
 }
 

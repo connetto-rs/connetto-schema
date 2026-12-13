@@ -2190,6 +2190,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 $$;
 
 -- Finds organizations containing accessible resources at the requested role for policy wrappers.
+-- Without an acting installation the residual resources keep the grant roots residual_read_containers starts from, and a subtree stays in one organization, so the roots name the same organizations.
 CREATE FUNCTION authz_private.organizations_reaching(caller_kind TEXT, min_role authz.role) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
   SELECT organization.namespace_id, organization.id FROM authz_private.organization_kinds_with(caller_kind, min_role) organization
@@ -2200,7 +2201,15 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog
   )
   UNION
   SELECT resource.organization_namespace_id, resource.organization_id FROM public.resources resource
-  WHERE (resource.namespace_id, resource.id) IN (SELECT * FROM authz_private.residual_read_resources(caller_kind, min_role, true))
+  WHERE (SELECT authz.acting_installation_id()) IS NULL
+    AND (resource.namespace_id, resource.id) IN (SELECT * FROM authz_private.granted_resources(caller_kind, min_role, true))
+    AND resource.kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind, 'ownable'::authz.resource_kind)
+    AND NOT ((resource.organization_namespace_id, resource.organization_id)
+      IN (SELECT * FROM authz_private.organization_grants(caller_kind, min_role, true)))
+  UNION
+  SELECT resource.organization_namespace_id, resource.organization_id FROM public.resources resource
+  WHERE (SELECT authz.acting_installation_id()) IS NOT NULL
+    AND (resource.namespace_id, resource.id) IN (SELECT * FROM authz_private.residual_read_resources(caller_kind, min_role, true))
 $$;
 
 -- Finds organization-level grants within installation caps for the per-kind policy helpers.

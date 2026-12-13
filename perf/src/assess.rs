@@ -110,9 +110,20 @@ pub struct Failure {
     /// The relation, function or helper call it concerns.
     pub subject: String,
     pub detail: String,
+    /// The tuples a growth failure's relation touched over its snapshot form.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tuples: Option<TupleGrowth>,
     /// The policies and views whose snapshot form alone clears it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub cleared_by: Vec<String>,
+}
+
+/// The tuples a relation touched over its snapshot form on base and on the
+/// grown database.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct TupleGrowth {
+    pub base: u64,
+    pub grown: u64,
 }
 
 impl Failure {
@@ -123,6 +134,7 @@ impl Failure {
             pass,
             subject: subject.to_owned(),
             detail,
+            tuples: None,
             cleared_by: Vec::new(),
         }
     }
@@ -216,12 +228,18 @@ pub fn assess(observation: &Observation, limits: &Limits) -> (Vec<Failure>, Vec<
                 } else {
                     (Assertion::ReachBounded, "unchanged")
                 };
-                failures.push(Failure::new(
-                    assertion,
-                    pass,
-                    relation,
-                    format!("{change}, expected {bound}"),
-                ));
+                failures.push(Failure {
+                    tuples: Some(TupleGrowth {
+                        base: before,
+                        grown: after,
+                    }),
+                    ..Failure::new(
+                        assertion,
+                        pass,
+                        relation,
+                        format!("{change}, expected {bound}"),
+                    )
+                });
             } else if after < before {
                 notes.push(format!("{change}, a plan change"));
             }

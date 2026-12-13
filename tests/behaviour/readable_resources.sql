@@ -2,7 +2,8 @@
 SET search_path = public, test_tools;
 BEGIN;
 \ir ../fixture.sql
-SELECT plan(4);
+SELECT plan(9);
+\set listing 'SELECT id FROM resources WHERE (organization_namespace_id, organization_id) IN (SELECT * FROM authz.resource_organizations(''reader''))'
 
 SELECT pg_temp.provision('10000000-0000-7000-8000-000000000001', '10000000-0000-7000-8000-000000000002',
   '10000000-0000-7000-8000-000000000003', '10000000-0000-7000-8000-000000000004');
@@ -52,6 +53,7 @@ SELECT set_eq($query$SELECT reader.id FROM pg_temp.resources_with('reader') read
     ('50000000-0000-7000-8000-000000000001'::uuid), ('50000000-0000-7000-8000-000000000002'::uuid),
     ('60000000-0000-7000-8000-000000000001'::uuid), ('60000000-0000-7000-8000-000000000002'::uuid)$$,
   'an organization reader reads every resource it holds reader on');
+SELECT set_eq(:'listing', 'SELECT id FROM resources', 'an organization reader lists every resource it reads');
 RESET ROLE;
 
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000003');
@@ -60,6 +62,7 @@ SELECT set_eq($query$SELECT reader.id FROM pg_temp.resources_with('reader') read
   $$VALUES ('40000000-0000-7000-8000-000000000001'::uuid), ('50000000-0000-7000-8000-000000000001'::uuid),
     ('60000000-0000-7000-8000-000000000001'::uuid)$$,
   'a folder reader reads every resource it holds reader on');
+SELECT set_eq(:'listing', 'SELECT id FROM resources', 'a folder reader lists every resource it reads');
 RESET ROLE;
 
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000004');
@@ -67,6 +70,21 @@ SET ROLE authenticated;
 SELECT set_eq($query$SELECT reader.id FROM pg_temp.resources_with('reader') reader JOIN resources USING (namespace_id, id)$query$,
   $$VALUES ('60000000-0000-7000-8000-000000000002'::uuid)$$,
   'an ownable reader reads every resource it holds reader on');
+SELECT set_eq(:'listing', 'SELECT id FROM resources', 'an ownable reader lists every resource it reads');
+RESET ROLE;
+
+-- An organization its creator has not founded yet holds only its own resource.
+SELECT pg_temp.act('10000000-0000-7000-8000-000000000003');
+SET ROLE authenticated;
+INSERT INTO organizations (namespace_id, id, created_by_id)
+  VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000003'), '20000000-0000-7000-8000-000000000002', authz.caller_id());
+INSERT INTO resources (namespace_id, id, kind, organization_namespace_id, organization_id)
+  VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000003'), '20000000-0000-7000-8000-000000000002', 'organization',
+    pg_temp.namespace_of('10000000-0000-7000-8000-000000000003'), '20000000-0000-7000-8000-000000000002');
+SELECT set_eq(:'listing',
+  $$VALUES ('20000000-0000-7000-8000-000000000002'::uuid), ('40000000-0000-7000-8000-000000000001'::uuid),
+    ('50000000-0000-7000-8000-000000000001'::uuid), ('60000000-0000-7000-8000-000000000001'::uuid)$$,
+  'the creator of an unfounded organization lists it with the resources it reads');
 RESET ROLE;
 
 -- The installation caps the founder's organization admin to the organization and its ownables.
@@ -82,6 +100,7 @@ SELECT set_eq($query$SELECT reader.id FROM pg_temp.resources_with('reader') read
   $$VALUES ('20000000-0000-7000-8000-000000000001'::uuid), ('60000000-0000-7000-8000-000000000001'::uuid),
     ('60000000-0000-7000-8000-000000000002'::uuid)$$,
   'an installation-capped caller reads every resource it holds reader on');
+SELECT set_eq(:'listing', 'SELECT id FROM resources', 'an installation-capped caller lists every resource it reads');
 
 RESET ROLE;
 SELECT * FROM finish();

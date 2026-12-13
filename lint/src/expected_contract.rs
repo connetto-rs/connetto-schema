@@ -21,6 +21,7 @@ const CALLER_HELPERS: &[&str] = &[
     "publish_list_version",
     "redeem_registration_code",
     "residual_read_resources",
+    "resource_organizations",
     "scope_allows",
     "team_admin_organizations",
     "visible_apps",

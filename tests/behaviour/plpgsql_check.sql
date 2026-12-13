@@ -5,14 +5,14 @@ SELECT plan(1);
 
 SELECT is_empty($query$
   WITH targets AS (
-    SELECT function.oid AS function_id, 0::oid AS relation_id
+    SELECT function.oid AS function_id, 0::oid AS relation_id, NULL::name AS old_table, NULL::name AS new_table
     FROM pg_proc function
     JOIN pg_language language ON language.oid = function.prolang AND language.lanname = 'plpgsql'
     JOIN pg_namespace namespace ON namespace.oid = function.pronamespace
     WHERE namespace.nspname NOT IN ('pg_catalog', 'information_schema', 'test_tools')
       AND function.prorettype <> 'trigger'::regtype
     UNION ALL
-    SELECT trigger.tgfoid, trigger.tgrelid
+    SELECT trigger.tgfoid, trigger.tgrelid, trigger.tgoldtable, trigger.tgnewtable
     FROM pg_trigger trigger
     JOIN pg_proc function ON function.oid = trigger.tgfoid
     JOIN pg_language language ON language.oid = function.prolang AND language.lanname = 'plpgsql'
@@ -23,6 +23,8 @@ SELECT is_empty($query$
     LATERAL plpgsql_check_function_tb(
       targets.function_id,
       targets.relation_id,
+      oldtable => targets.old_table,
+      newtable => targets.new_table,
       performance_warnings => true,
       extra_warnings => true,
       security_warnings => true

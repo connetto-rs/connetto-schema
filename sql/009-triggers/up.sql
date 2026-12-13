@@ -707,10 +707,36 @@ CREATE TRIGGER teams_update_audit AFTER UPDATE ON teams
 -- After resource insertion or deletion, records an organization audit event.
 CREATE TRIGGER resources_audit AFTER INSERT OR DELETE ON resources
   FOR EACH ROW EXECUTE FUNCTION authz_write.record_audit_event();
--- After resource updates beyond derived archive state, records an organization audit event.
+-- Records one organization audit event per resource row a statement changes beyond its derived archive state.
+CREATE FUNCTION authz_write.record_resource_update_audit_events() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  INSERT INTO public.audit_events
+    (at, organization_namespace_id, organization_id, actor_id,
+      installation_namespace_id, installation_id,
+      table_name, operation, old_row, new_row)
+  SELECT now(), changed.organization_namespace_id, changed.organization_id, caller.actor_id,
+    caller.installation_namespace_id, caller.installation_id,
+    TG_TABLE_NAME, 'UPDATE'::authz.audit_operation, to_jsonb(previous), to_jsonb(changed)
+  FROM old_rows previous JOIN new_rows changed USING (namespace_id, id)
+  CROSS JOIN (SELECT authz.caller_id() AS actor_id,
+    authz.acting_installation_namespace_id() AS installation_namespace_id,
+    authz.acting_installation_id() AS installation_id) caller
+  WHERE (previous.namespace_id, previous.id, previous.kind, previous.organization_namespace_id, previous.organization_id,
+      previous.parent_namespace_id, previous.parent_id, previous.parent_kind, previous.created_by_id,
+      previous.created_by_installation_namespace_id, previous.created_by_installation_id,
+      previous.archived_at, previous.writers_can_share)
+    IS DISTINCT FROM (changed.namespace_id, changed.id, changed.kind, changed.organization_namespace_id, changed.organization_id,
+      changed.parent_namespace_id, changed.parent_id, changed.parent_kind, changed.created_by_id,
+      changed.created_by_installation_namespace_id, changed.created_by_installation_id,
+      changed.archived_at, changed.writers_can_share);
+  RETURN NULL;
+END
+$$;
+-- After resource updates, records the rows changed beyond derived archive state in one statement.
 CREATE TRIGGER resources_update_audit AFTER UPDATE ON resources
-  FOR EACH ROW WHEN (to_jsonb(OLD) - ARRAY['parent_archived', 'inherits_archive', 'archived'] IS DISTINCT FROM to_jsonb(NEW) - ARRAY['parent_archived', 'inherits_archive', 'archived'])
-  EXECUTE FUNCTION authz_write.record_audit_event();
+  REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows
+  FOR EACH STATEMENT EXECUTE FUNCTION authz_write.record_resource_update_audit_events();
 -- After app insertion or deletion, records an organization audit event.
 CREATE TRIGGER apps_audit AFTER INSERT OR DELETE ON apps
   FOR EACH ROW EXECUTE FUNCTION authz_write.record_audit_event();
@@ -776,6 +802,7 @@ ALTER FUNCTION authz_write.stamp_founded_at() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.grant_founder_admin() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.record_audit_event() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.record_platform_audit_event() OWNER TO authz_writer;
+ALTER FUNCTION authz_write.record_resource_update_audit_events() OWNER TO authz_writer;
 
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA authz_write FROM PUBLIC, authenticated;
 

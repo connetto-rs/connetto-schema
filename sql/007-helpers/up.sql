@@ -255,13 +255,15 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog
       IN (SELECT * FROM authz_private.deactivated_organizations(caller_kind)))
 $$;
 
--- Traverses granted containers and their folder or project descendants for residual access checks.
+-- Traverses granted containers outside the organizations granted at min_role, which the organization arm covers, and their folder or project descendants for residual access checks.
 CREATE FUNCTION authz_private.residual_read_containers(caller_kind TEXT, min_role authz.role, audiences BOOLEAN) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
   WITH RECURSIVE containers (namespace_id, id) AS (
     SELECT resource.namespace_id, resource.id FROM public.resources resource
     WHERE (resource.namespace_id, resource.id) IN (SELECT * FROM authz_private.granted_resources(caller_kind, min_role, audiences))
       AND resource.kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind, 'ownable'::authz.resource_kind)
+      AND NOT ((resource.organization_namespace_id, resource.organization_id)
+        IN (SELECT * FROM authz_private.organization_grants(caller_kind, min_role, audiences)))
     UNION
     SELECT child.namespace_id, child.id FROM containers JOIN public.resources child
       ON child.parent_namespace_id = containers.namespace_id AND child.parent_id = containers.id

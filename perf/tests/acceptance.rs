@@ -507,24 +507,10 @@ fn resource_moves_scanning_every_resource_fails_and_index_driven_passes() {
     const MOVES: &str = "-- persona: member\n-- class: reach read\nSELECT namespace_id, id, parent_namespace_id, parent_id FROM resource_moves\n";
     let _loading = loading();
     let source = "known query moves (single)";
-    let scanned = check("perf_moves_scanned", "", &[("moves", MOVES)]);
-    assert!(
-        broken(
-            finding(&scanned, source),
-            Assertion::TenantsFlat,
-            "public.resources"
-        ),
-        "{:#?}",
-        scanned.findings
-    );
-    let driven = "CREATE OR REPLACE VIEW resource_moves WITH (check_option = cascaded, security_barrier = true) AS
+    let scanning = "CREATE OR REPLACE VIEW resource_moves WITH (check_option = cascaded, security_barrier = true) AS
         SELECT namespace_id, id, kind, parent_namespace_id, parent_id, parent_kind
         FROM resources
-        WHERE ((organization_namespace_id = ANY (ARRAY(SELECT organization.namespace_id FROM authz.organization_kinds_with('reader') organization))
-              AND organization_id = ANY (ARRAY(SELECT organization.id FROM authz.organization_kinds_with('reader') organization)))
-            OR (namespace_id = ANY (ARRAY(SELECT residual.namespace_id FROM authz.residual_read_resources('reader', true) residual))
-              AND id = ANY (ARRAY(SELECT residual.id FROM authz.residual_read_resources('reader', true) residual))))
-          AND ((organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.organization_kinds_with('reader'))
+        WHERE ((organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.organization_kinds_with('reader'))
             OR (namespace_id, id) IN (SELECT * FROM authz.residual_read_resources('reader', true)))
           AND NOT archived AND NOT parent_archived
           AND ((kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind)
@@ -535,7 +521,17 @@ fn resource_moves_scanning_every_resource_fails_and_index_driven_passes() {
                 OR (namespace_id, id) IN (SELECT * FROM authz.residual_read_resources('admin', true)))
               AND ((organization_namespace_id, organization_id, parent_kind) IN (SELECT * FROM authz.organization_kinds_with('writer'))
                 OR (parent_namespace_id, parent_id) IN (SELECT * FROM authz.residual_read_resources('writer', true)))))";
-    let index_driven = check("perf_moves_driven", driven, &[("moves", MOVES)]);
+    let scanned = check("perf_moves_scanned", scanning, &[("moves", MOVES)]);
+    assert!(
+        broken(
+            finding(&scanned, source),
+            Assertion::TenantsFlat,
+            "public.resources"
+        ),
+        "{:#?}",
+        scanned.findings
+    );
+    let index_driven = check("perf_moves_driven", "", &[("moves", MOVES)]);
     assert!(
         !broken(
             finding(&index_driven, source),

@@ -2,7 +2,7 @@
 SET search_path = public, test_tools;
 BEGIN;
 \ir ../fixture.sql
-SELECT plan(8);
+SELECT plan(11);
 
 SELECT pg_temp.provision('10000000-0000-7000-8000-000000000001', '10000000-0000-7000-8000-000000000002');
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000001');
@@ -21,6 +21,21 @@ SELECT max(id) AS move_audit_mark FROM audit_events \gset
 UPDATE resource_moves SET parent_namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), parent_id = '40000000-0000-7000-8000-000000000002' WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AND id = '40000000-0000-7000-8000-000000000001';
 SELECT results_eq(format($query$SELECT table_name, operation::text, old_row ->> 'parent_id', new_row ->> 'parent_id' FROM audit_events WHERE id > %s ORDER BY id$query$, :move_audit_mark), $expected$VALUES ('resources'::text, 'UPDATE'::text, '20000000-0000-7000-8000-000000000001'::text, '40000000-0000-7000-8000-000000000002'::text)$expected$, 'resource move writes one entity audit row');
 UPDATE resource_moves SET parent_namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), parent_id = '20000000-0000-7000-8000-000000000001' WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AND id = '40000000-0000-7000-8000-000000000001';
+SELECT max(id) AS share_audit_mark FROM audit_events \gset
+UPDATE resources SET writers_can_share = TRUE WHERE parent_namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AND parent_id = '20000000-0000-7000-8000-000000000001';
+SELECT set_eq(format($query$SELECT table_name, operation::text, old_row ->> 'id' AS id, old_row ->> 'writers_can_share' AS shared_before, new_row ->> 'writers_can_share' AS shared_after FROM audit_events WHERE id > %s$query$, :share_audit_mark),
+  $expected$VALUES ('resources'::text, 'UPDATE'::text, '40000000-0000-7000-8000-000000000001'::text, 'false'::text, 'true'::text),
+    ('resources'::text, 'UPDATE'::text, '40000000-0000-7000-8000-000000000002'::text, 'false'::text, 'true'::text)$expected$,
+  'a bulk resource update writes one audit row per changed resource');
+SELECT max(id) AS repeat_audit_mark FROM audit_events \gset
+UPDATE resources SET writers_can_share = TRUE WHERE parent_namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AND parent_id = '20000000-0000-7000-8000-000000000001';
+SELECT is_empty(format($query$SELECT id FROM audit_events WHERE id > %s$query$, :repeat_audit_mark), 'a resource update that changes nothing writes no audit row');
+RESET ROLE;
+SELECT set_eq($query$SELECT (regexp_matches(pg_get_functiondef('authz_write.record_resource_update_audit_events()'::regprocedure), 'previous\.(\w+)', 'g'))[1]$query$,
+  $query$SELECT attname::text FROM pg_attribute WHERE attrelid = 'public.resources'::regclass AND attnum > 0 AND NOT attisdropped
+    AND attname NOT IN ('parent_archived', 'inherits_archive', 'archived')$query$,
+  'the resource update audit compares every column outside the derived archive state');
+SET ROLE authenticated;
 DELETE FROM resources WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AND id = '40000000-0000-7000-8000-000000000002';
 INSERT INTO teams (namespace_id, id, organization_namespace_id, organization_id) VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '30000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001');
 SELECT max(id) AS team_audit_mark FROM audit_events \gset

@@ -21,9 +21,9 @@ thiserror = "2"
 uuid = { version = "1", features = ["v4"] }
 
 [patch.crates-io]
-# pg2sqlite registers the schema's helpers as table-valued functions through diesel#5396, stacked on diesel#5395.
-diesel = { git = "https://github.com/diesel-rs/diesel", branch = "upstream/sqlite-table-valued-functions-dynamic" }
-sqlstate = { git = "https://github.com/diesel-rs/diesel", branch = "upstream/sqlite-table-valued-functions-dynamic" }
+# pg2sqlite registers the schema's helpers as table-valued functions through diesel#5441, with their run-time columns on diesel#5445 and diesel#5448 stacked on it.
+diesel = { git = "https://github.com/diesel-rs/diesel", branch = "upstream/sqlite-table-function-registration" }
+sqlstate = { git = "https://github.com/diesel-rs/diesel", branch = "upstream/sqlite-table-function-registration" }
 sqlparser = { git = "https://github.com/apache/datafusion-sqlparser-rs", branch = "main" }
 sql-values = { git = "https://github.com/connetto-rs/sql-values", branch = "main" }
 

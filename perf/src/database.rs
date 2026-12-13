@@ -251,7 +251,7 @@ fn write(
         .query(
             "SELECT trigger.tgrelid::regclass::text, quote_ident(trigger.tgname)
              FROM pg_trigger trigger JOIN pg_proc function ON function.oid = trigger.tgfoid
-             WHERE function.proname IN ('record_audit_event', 'record_platform_audit_event') AND NOT trigger.tgisinternal",
+             WHERE function.proname IN ('record_audit_event', 'record_resource_update_audit_events', 'record_platform_audit_event') AND NOT trigger.tgisinternal",
             &[],
         )?
         .iter()

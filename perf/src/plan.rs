@@ -131,6 +131,31 @@ pub fn array_walks(plan: &Value) -> Vec<(String, f64)> {
         .collect()
 }
 
+/// Every transition table `plan` rescans once per row of a nested loop's
+/// outer side, by name, with the rows it returned over all its loops.
+#[must_use]
+pub fn transition_loops(plan: &Value) -> Vec<(String, f64)> {
+    nodes(plan)
+        .into_iter()
+        .filter(|node| node.get("Node Type").and_then(Value::as_str) == Some("Nested Loop"))
+        .filter_map(|node| node.get("Plans")?.as_array())
+        .flatten()
+        .filter_map(Value::as_object)
+        .filter(|child| {
+            child.get("Parent Relationship").and_then(Value::as_str) == Some("Inner")
+                && child.get("Node Type").and_then(Value::as_str) == Some("Named Tuplestore Scan")
+                && count(child, "Actual Loops") > 1.0
+        })
+        .map(|child| {
+            let name = child
+                .get("Tuplestore Name")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            (name.to_owned(), rows(child))
+        })
+        .collect()
+}
+
 /// The operation, the unqualified target table and the rows fed to it of a
 /// plan topped by `ModifyTable`.
 #[must_use]
@@ -155,7 +180,10 @@ pub fn written(plan: &Value) -> Option<(&str, &str, f64)> {
 
 #[cfg(test)]
 mod tests {
-    use super::{array_walks, buffers, heaviest_scan, scanned, shape, skipped_subplans, written};
+    use super::{
+        array_walks, buffers, heaviest_scan, scanned, shape, skipped_subplans, transition_loops,
+        written,
+    };
 
     #[test]
     fn plans_are_read_for_relations_skipped_subplans_and_the_heaviest_scan() {
@@ -232,5 +260,25 @@ mod tests {
             "Node Type": "Seq Scan", "Relation Name": "resources", "Actual Rows": 3.0, "Actual Loops": 1.0
         }}]);
         assert_eq!(written(&read), None);
+    }
+
+    #[test]
+    fn transition_tables_rescanned_per_outer_row_are_found() {
+        let joined = |loops: f64| {
+            serde_json::json!({"Query Text": "INSERT INTO audit_events SELECT ...", "Plan": {
+                "Node Type": "Nested Loop", "Actual Rows": 0.0, "Actual Loops": 1.0,
+                "Plans": [
+                    {"Node Type": "Named Tuplestore Scan", "Tuplestore Name": "old_rows",
+                      "Parent Relationship": "Outer", "Actual Rows": loops, "Actual Loops": 1.0},
+                    {"Node Type": "Named Tuplestore Scan", "Tuplestore Name": "new_rows",
+                      "Parent Relationship": "Inner", "Actual Rows": loops, "Actual Loops": loops}
+                ]
+            }})
+        };
+        assert_eq!(
+            transition_loops(&joined(200.0)),
+            [("new_rows".to_owned(), 40_000.0)]
+        );
+        assert_eq!(transition_loops(&joined(1.0)), []);
     }
 }

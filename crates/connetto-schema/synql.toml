@@ -3766,8 +3766,9 @@ CREATE TRIGGER teams_update_audit AFTER UPDATE ON teams
 CREATE TRIGGER resources_audit AFTER INSERT OR DELETE ON resources
   FOR EACH ROW EXECUTE FUNCTION authz_write.record_audit_event();
 -- Records one organization audit event per resource row a statement changes beyond its derived archive state.
+-- Nested loops are off since the plan cached from a session's first, possibly one-row, statement would rescan one transition table per row of the other.
 CREATE FUNCTION authz_write.record_resource_update_audit_events() RETURNS TRIGGER
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET enable_nestloop = off AS $$
 BEGIN
   INSERT INTO public.audit_events
     (at, organization_namespace_id, organization_id, actor_id,

@@ -710,3 +710,27 @@ fn sharing_reads_bulk_writes_and_moves_hash_the_sets_they_test() {
         .collect();
     assert!(walks.is_empty(), "{walks:#?}");
 }
+
+#[test]
+fn an_audit_plan_cached_from_a_one_row_update_fails_and_a_hashed_one_passes() {
+    let _loading = loading();
+    let queries = [(
+        "share",
+        include_str!("../queries/broad_admin_share_wide_folder_children.sql"),
+    )];
+    let rescanned = |report: &Report| {
+        broken(
+            finding(report, "known query share (reachable)"),
+            Assertion::NoTransitionLoop,
+            "by rescanning it per row",
+        )
+    };
+    let cached = check(
+        "perf_transition_loop",
+        "ALTER FUNCTION authz_write.record_resource_update_audit_events() RESET enable_nestloop",
+        &queries,
+    );
+    assert!(rescanned(&cached), "{:#?}", cached.findings);
+    let head = check("perf_transition_hash", "", &queries);
+    assert!(!rescanned(&head), "{:#?}", head.findings);
+}

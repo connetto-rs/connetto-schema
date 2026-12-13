@@ -128,13 +128,18 @@ impl Databases<'_> {
     }
 
     /// Runs one known query in one variant on `passes`, after the setup each
-    /// pass is given, and with every policy and view in snapshot form when
-    /// `baseline` asks for it.
+    /// pass is given and the warm-up statement `warm`, and with every policy
+    /// and view in snapshot form when `baseline` asks for it.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "each argument is one independent part of the run"
+    )]
     fn observe(
         &mut self,
         query: &Query,
         variant: Variant,
         statement: &str,
+        warm: Option<&str>,
         passes: &[Pass],
         setups: &BTreeMap<Pass, Vec<String>>,
         baseline: bool,
@@ -154,6 +159,7 @@ impl Databases<'_> {
                 &Options {
                     setup,
                     timeout,
+                    warm,
                     ..Options::default()
                 },
             )?;
@@ -170,17 +176,27 @@ impl Databases<'_> {
                     setup,
                     timeout,
                     builds: true,
-                    nested: false,
+                    nested: warm.is_some(),
+                    warm,
                 },
             )?;
             observation.runs.insert(*pass, counted.measurement);
             observation.builds.insert(*pass, built.builds);
+            observation.nested.insert(
+                *pass,
+                built
+                    .nested
+                    .iter()
+                    .filter_map(|notice| logged_plan(notice))
+                    .collect(),
+            );
             if baseline {
                 let catalog = self.catalog(*pass)?;
                 let swapped = catalog.swap(&catalog.units());
                 let options = Options {
                     setup: &swapped,
                     timeout,
+                    warm,
                     ..Options::default()
                 };
                 let inherent = self.measure(*pass, &query.persona, statement, &options)?;
@@ -190,6 +206,11 @@ impl Databases<'_> {
         }
         Ok(observation)
     }
+}
+
+/// The plan of an `auto_explain` notice, which follows its duration line.
+fn logged_plan(notice: &str) -> Option<serde_json::Value> {
+    serde_json::from_str(&notice[notice.find('{')?..]).ok()
 }
 
 /// Fails a run of a known query that raised an error other than the refusal
@@ -409,12 +430,14 @@ fn known(databases: &mut Databases<'_>, report: &mut Report) -> Result<(), Error
     };
     for query in &queries {
         let mut admitted: Option<Observation> = None;
+        let warm = query.warm_statement(&anchors)?;
         for variant in query.variants() {
             let statement = query.statement(*variant, &anchors)?;
             let observation = match databases.observe(
                 query,
                 *variant,
                 &statement,
+                warm.as_deref(),
                 &Pass::ALL,
                 &BTreeMap::new(),
                 true,
@@ -460,6 +483,7 @@ fn known(databases: &mut Databases<'_>, report: &mut Report) -> Result<(), Error
                     variant: *variant,
                     source,
                     statement: &statement,
+                    warm: warm.as_deref(),
                     observation: &observation,
                     admitted: compared,
                 };
@@ -510,6 +534,8 @@ struct Measured<'a> {
     variant: Variant,
     source: String,
     statement: &'a str,
+    /// The statement run uncounted before the measured one.
+    warm: Option<&'a str>,
     observation: &'a Observation,
     /// The admitted variant a refused point read is compared with.
     admitted: Option<&'a Observation>,
@@ -562,6 +588,7 @@ fn localize_known(
             measured.query,
             measured.variant,
             measured.statement,
+            measured.warm,
             &passes,
             &setups,
             false,
@@ -583,14 +610,14 @@ fn localize_known(
             blamed.push(unit);
         }
     }
-    let timeout = Some(databases.settings.known_timeout);
     let nested = databases.run_once(
         worst,
         &measured.query.persona,
         measured.statement,
         &Options {
             nested: true,
-            timeout,
+            timeout: Some(databases.settings.known_timeout),
+            warm: measured.warm,
             ..Options::default()
         },
     )?;

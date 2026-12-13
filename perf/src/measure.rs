@@ -82,6 +82,8 @@ pub struct Options<'a> {
     /// Records the plans of every nested statement through `auto_explain`.
     pub nested: bool,
     pub timeout: Option<Duration>,
+    /// A statement the persona runs uncounted before the measured one.
+    pub warm: Option<&'a str>,
 }
 
 /// What a run returned besides the measurement.
@@ -203,6 +205,11 @@ impl Session {
                     statements
                 });
         transaction.batch_execute(&settings)?;
+        if let Some(warm) = options.warm {
+            transaction.batch_execute(persona.set_role_statement())?;
+            transaction.batch_execute(warm)?;
+            transaction.batch_execute("RESET ROLE")?;
+        }
         let before = snapshot(&mut transaction)?;
         transaction.batch_execute(persona.set_role_statement())?;
         transaction.batch_execute("SAVEPOINT measured")?;

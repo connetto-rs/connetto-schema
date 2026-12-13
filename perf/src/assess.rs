@@ -32,6 +32,9 @@ pub enum Assertion {
     /// No row filter and no policy check of a write compares several rows
     /// with a subquery's array element by element.
     NoArrayWalk,
+    /// No nested statement rescans a transition table once per row of the
+    /// other side of a nested loop.
+    NoTransitionLoop,
 }
 
 impl Assertion {
@@ -46,6 +49,7 @@ impl Assertion {
             Self::NoRepeatedReachBuild => "5",
             Self::RefusalNoDearer => "2b",
             Self::NoArrayWalk => "6",
+            Self::NoTransitionLoop => "7",
         }
     }
 }
@@ -59,6 +63,8 @@ pub struct Observation {
     /// The runs with every policy and view in snapshot form.
     pub baselines: BTreeMap<Pass, Measurement>,
     pub builds: BTreeMap<Pass, Vec<Build>>,
+    /// The plans of the statements the run nested, as `auto_explain` logs them.
+    pub nested: BTreeMap<Pass, Vec<serde_json::Value>>,
 }
 
 impl Observation {
@@ -262,6 +268,7 @@ pub fn assess(observation: &Observation, limits: &Limits) -> (Vec<Failure>, Vec<
     calls(observation, &mut failures, &mut notes);
     notes.extend(repeated_builds(observation, &mut failures));
     array_walks(observation, limits, &mut failures);
+    transition_loops(observation, &mut failures);
     (failures, notes)
 }
 
@@ -399,6 +406,37 @@ fn array_walks(observation: &Observation, limits: &Limits, failures: &mut Vec<Fa
                     pass.name()
                 ),
             ));
+        }
+    }
+}
+
+/// Fails every nested statement that rescans a transition table once per
+/// row of the other side of a nested loop, on each database where it did.
+fn transition_loops(observation: &Observation, failures: &mut Vec<Failure>) {
+    for (pass, plans) in &observation.nested {
+        for nested in plans {
+            let text = nested
+                .get("Query Text")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default();
+            let statement: String = text
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .chars()
+                .take(120)
+                .collect();
+            for (table, rows) in plan::transition_loops(nested) {
+                failures.push(Failure::new(
+                    Assertion::NoTransitionLoop,
+                    *pass,
+                    &format!("transition table {table}"),
+                    format!(
+                        "{statement} read {rows:.0} rows of {table} by rescanning it per row on {}",
+                        pass.name()
+                    ),
+                ));
+            }
         }
     }
 }

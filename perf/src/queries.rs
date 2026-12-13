@@ -6,6 +6,10 @@
 //! -- class: point read
 //! SELECT * FROM resources WHERE namespace_id = {ownable_namespace} AND id = {ownable}
 //! ```
+//!
+//! A `-- warm:` line names a statement the persona runs first in the same
+//! transaction, uncounted and with the reachable anchors, so the plans
+//! PL/pgSQL caches from it carry over to the measured statement.
 
 use std::{
     fs,
@@ -80,6 +84,8 @@ pub struct Query {
     pub persona: String,
     pub class: Class,
     pub template: String,
+    /// The statement run uncounted before the measured one.
+    pub warm: Option<String>,
 }
 
 impl Query {
@@ -107,6 +113,7 @@ impl Query {
     fn parse(name: &str, text: &str) -> Result<Self, String> {
         let mut persona = None;
         let mut class = None;
+        let mut warm = None;
         let mut body = Vec::new();
         for line in text.lines() {
             if let Some(value) = line.strip_prefix("-- persona:") {
@@ -116,6 +123,8 @@ impl Query {
                     Class::parse(value.trim())
                         .ok_or_else(|| format!("unknown class {}", value.trim()))?,
                 );
+            } else if let Some(value) = line.strip_prefix("-- warm:") {
+                warm = Some(value.trim().trim_end_matches(';').trim().to_owned());
             } else {
                 body.push(line);
             }
@@ -134,6 +143,7 @@ impl Query {
             persona: persona.ok_or("no `-- persona:` line")?,
             class: class.ok_or("no `-- class:` line")?,
             template,
+            warm,
         })
     }
 
@@ -155,8 +165,29 @@ impl Query {
     ///
     /// Returns the first placeholder with no anchor for the persona.
     pub fn statement(&self, variant: Variant, anchors: &[Anchor]) -> Result<String, Error> {
-        let mut statement = String::with_capacity(self.template.len());
-        let mut rest = self.template.as_str();
+        self.render(&self.template, variant, anchors)
+    }
+
+    /// The warm-up statement with the reachable anchor values.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first placeholder with no anchor for the persona.
+    pub fn warm_statement(&self, anchors: &[Anchor]) -> Result<Option<String>, Error> {
+        self.warm
+            .as_deref()
+            .map(|warm| self.render(warm, Variant::Reachable, anchors))
+            .transpose()
+    }
+
+    fn render(
+        &self,
+        template: &str,
+        variant: Variant,
+        anchors: &[Anchor],
+    ) -> Result<String, Error> {
+        let mut statement = String::with_capacity(template.len());
+        let mut rest = template;
         while let Some(start) = rest.find('{') {
             statement.push_str(&rest[..start]);
             let end = rest[start..]

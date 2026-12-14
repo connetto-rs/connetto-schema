@@ -1,26 +1,10 @@
--- Installs one schema major's publication and reconnect-log partitions, and the policy-change event trigger once.
+-- Installs one schema major's publication and reconnect-log partitions.
 -- Run as superuser in one transaction, as `psql -1 -v publication=NAME -v major=N -f install.sql`.
 \set ON_ERROR_STOP 1
 
--- Flips the policy marker after a DDL command that can change the rules connetto follows.
-CREATE OR REPLACE FUNCTION public.connetto_policy_changes_trigger() RETURNS event_trigger
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-BEGIN
-  IF to_regprocedure('public.connetto_mark_policy_changes()') IS NOT NULL THEN
-    PERFORM public.connetto_mark_policy_changes();
-  END IF;
-END
-$$;
-REVOKE ALL ON FUNCTION public.connetto_policy_changes_trigger() FROM PUBLIC;
-DO $$
-BEGIN
-  IF NOT EXISTS (SELECT FROM pg_catalog.pg_event_trigger WHERE evtname = 'connetto_policy_changes_trigger') THEN
-    CREATE EVENT TRIGGER connetto_policy_changes_trigger ON ddl_command_end
-      WHEN TAG IN ('CREATE FUNCTION', 'ALTER FUNCTION', 'DROP FUNCTION', 'ALTER ROUTINE', 'DROP ROUTINE', 'GRANT', 'REVOKE')
-      EXECUTE FUNCTION public.connetto_policy_changes_trigger();
-  END IF;
-END
-$$;
+-- No event trigger survives the install, so only the deployment migration flips the marker.
+DROP EVENT TRIGGER IF EXISTS connetto_policy_changes_trigger;
+DROP FUNCTION IF EXISTS public.connetto_policy_changes_trigger();
 
 ALTER TABLE public.namespaces REPLICA IDENTITY FULL;
 ALTER TABLE public.grantees REPLICA IDENTITY FULL;

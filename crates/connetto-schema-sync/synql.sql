@@ -46,7 +46,7 @@ CREATE POLICY connetto_policy_changes_owner_select ON connetto_policy_changes FO
 CREATE POLICY connetto_policy_changes_owner_update ON connetto_policy_changes FOR UPDATE TO connetto_layer_owner
   USING (true) WITH CHECK (true);
 
--- Flips the policy marker for a deployment migration granted `EXECUTE` and for the privileged event trigger.
+-- Flips the policy marker for a deployment migration granted `EXECUTE`.
 CREATE FUNCTION public.connetto_mark_policy_changes() RETURNS VOID
 LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   UPDATE public.connetto_policy_changes SET changed = NOT changed WHERE singleton

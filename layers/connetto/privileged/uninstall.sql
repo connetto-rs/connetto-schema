@@ -1,5 +1,5 @@
--- Removes one schema major's publication and reconnect-log partitions, and, once no major remains, the event trigger
--- and the full replica identity of the core tables and the file attachments.
+-- Removes one schema major's publication and reconnect-log partitions, and, once no major remains, the full replica
+-- identity of the core tables and the file attachments.
 -- Run as superuser in one transaction, as `psql -1 -v publication=NAME -v major=N -f uninstall.sql`.
 \set ON_ERROR_STOP 1
 
@@ -8,8 +8,6 @@ SELECT public.connetto_oplog_drop_major(:'major'::BIGINT);
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT FROM pg_catalog.pg_inherits WHERE inhparent = 'public.connetto_oplog_entries'::regclass) THEN
-    DROP EVENT TRIGGER IF EXISTS connetto_policy_changes_trigger;
-    DROP FUNCTION IF EXISTS public.connetto_policy_changes_trigger();
     ALTER TABLE public.namespaces REPLICA IDENTITY DEFAULT;
     ALTER TABLE public.grantees REPLICA IDENTITY DEFAULT;
     ALTER TABLE public.users REPLICA IDENTITY DEFAULT;

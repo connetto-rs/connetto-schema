@@ -1,4 +1,4 @@
--- Installs one schema major's publication and reconnect-log partitions.
+-- Installs one schema major's publication and reconnect-log and waking-query partitions.
 -- Run as superuser in one transaction, as `psql -1 -v publication=NAME -v major=N -f install.sql`.
 \set ON_ERROR_STOP 1
 

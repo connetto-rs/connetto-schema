@@ -291,6 +291,159 @@ pub mod public_connetto_chunk_state {
     }
 }
 #[cfg(feature = "models")]
+pub mod public_connetto_retirement_cause {
+    pub mod sql_types {
+        #[derive(
+            Debug,
+            Clone,
+            Copy,
+            ::diesel::query_builder::QueryId,
+            ::diesel::sql_types::SqlType
+        )]
+        #[diesel(postgres_type(name = "connetto_retirement_cause"))]
+        #[cfg_attr(feature = "sqlite", diesel(sqlite_type(name = "Text")))]
+        pub struct ConnettoRetirementCause;
+    }
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    #[derive(::diesel::AsExpression, ::diesel::FromSqlRow)]
+    #[diesel(sql_type = self::sql_types::ConnettoRetirementCause)]
+    pub enum ConnettoRetirementCause {
+        #[serde(rename = "context")]
+        Context,
+        #[serde(rename = "feed_gap")]
+        FeedGap,
+        #[serde(rename = "denied")]
+        Denied,
+        #[serde(rename = "operator")]
+        Operator,
+        #[serde(rename = "engine")]
+        Engine,
+        #[serde(rename = "table_refused")]
+        TableRefused,
+        #[serde(rename = "policies_changed")]
+        PoliciesChanged,
+        #[serde(rename = "released")]
+        Released,
+        #[serde(rename = "replaced")]
+        Replaced,
+        #[serde(rename = "kept")]
+        Kept,
+    }
+    impl ::diesel::serialize::ToSql<
+        self::sql_types::ConnettoRetirementCause,
+        ::diesel::pg::Pg,
+    > for ConnettoRetirementCause {
+        fn to_sql<'b>(
+            &'b self,
+            out: &mut ::diesel::serialize::Output<'b, '_, ::diesel::pg::Pg>,
+        ) -> ::diesel::serialize::Result {
+            let label: &[u8] = match *self {
+                Self::Context => b"context",
+                Self::FeedGap => b"feed_gap",
+                Self::Denied => b"denied",
+                Self::Operator => b"operator",
+                Self::Engine => b"engine",
+                Self::TableRefused => b"table_refused",
+                Self::PoliciesChanged => b"policies_changed",
+                Self::Released => b"released",
+                Self::Replaced => b"replaced",
+                Self::Kept => b"kept",
+            };
+            ::std::io::Write::write_all(out, label)?;
+            Ok(::diesel::serialize::IsNull::No)
+        }
+    }
+    impl ::diesel::deserialize::FromSql<
+        self::sql_types::ConnettoRetirementCause,
+        ::diesel::pg::Pg,
+    > for ConnettoRetirementCause {
+        fn from_sql(
+            value: ::diesel::pg::PgValue<'_>,
+        ) -> ::diesel::deserialize::Result<Self> {
+            match value.as_bytes() {
+                b"context" => Ok(Self::Context),
+                b"feed_gap" => Ok(Self::FeedGap),
+                b"denied" => Ok(Self::Denied),
+                b"operator" => Ok(Self::Operator),
+                b"engine" => Ok(Self::Engine),
+                b"table_refused" => Ok(Self::TableRefused),
+                b"policies_changed" => Ok(Self::PoliciesChanged),
+                b"released" => Ok(Self::Released),
+                b"replaced" => Ok(Self::Replaced),
+                b"kept" => Ok(Self::Kept),
+                unknown => {
+                    Err(
+                        format!(
+                            "Unrecognized label of the `{}` enum type: {}",
+                            "public.connetto_retirement_cause",
+                            String::from_utf8_lossy(unknown)
+                        )
+                            .into(),
+                    )
+                }
+            }
+        }
+    }
+    #[cfg(feature = "sqlite")]
+    impl ::diesel::serialize::ToSql<
+        self::sql_types::ConnettoRetirementCause,
+        ::diesel::sqlite::Sqlite,
+    > for ConnettoRetirementCause {
+        fn to_sql<'b>(
+            &'b self,
+            out: &mut ::diesel::serialize::Output<'b, '_, ::diesel::sqlite::Sqlite>,
+        ) -> ::diesel::serialize::Result {
+            out.set_value(
+                match *self {
+                    Self::Context => "context",
+                    Self::FeedGap => "feed_gap",
+                    Self::Denied => "denied",
+                    Self::Operator => "operator",
+                    Self::Engine => "engine",
+                    Self::TableRefused => "table_refused",
+                    Self::PoliciesChanged => "policies_changed",
+                    Self::Released => "released",
+                    Self::Replaced => "replaced",
+                    Self::Kept => "kept",
+                },
+            );
+            Ok(::diesel::serialize::IsNull::No)
+        }
+    }
+    #[cfg(feature = "sqlite")]
+    impl ::diesel::deserialize::FromSql<
+        self::sql_types::ConnettoRetirementCause,
+        ::diesel::sqlite::Sqlite,
+    > for ConnettoRetirementCause {
+        fn from_sql(
+            mut value: ::diesel::sqlite::SqliteValue<'_, '_, '_>,
+        ) -> ::diesel::deserialize::Result<Self> {
+            match value.read_text() {
+                "context" => Ok(Self::Context),
+                "feed_gap" => Ok(Self::FeedGap),
+                "denied" => Ok(Self::Denied),
+                "operator" => Ok(Self::Operator),
+                "engine" => Ok(Self::Engine),
+                "table_refused" => Ok(Self::TableRefused),
+                "policies_changed" => Ok(Self::PoliciesChanged),
+                "released" => Ok(Self::Released),
+                "replaced" => Ok(Self::Replaced),
+                "kept" => Ok(Self::Kept),
+                unknown => {
+                    Err(
+                        format!(
+                            "Unrecognized label of the `{}` enum type: {unknown}",
+                            "public.connetto_retirement_cause"
+                        )
+                            .into(),
+                    )
+                }
+            }
+        }
+    }
+}
+#[cfg(feature = "models")]
 pub mod public_connetto_settle_outcome {
     pub mod sql_types {
         #[derive(
@@ -777,6 +930,821 @@ pub mod connetto_courier_notices_model {
 }
 #[cfg(feature = "models")]
 pub use connetto_courier_notices_model::*;
+#[cfg(feature = "models")]
+pub mod connetto_durable_failures_model {
+    #[derive(Clone, Debug, Hash, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    #[derive(
+        ::diesel::Queryable,
+        ::diesel::Selectable,
+        ::diesel::Identifiable,
+        ::diesel_builders::prelude::TableModel
+    )]
+    ///Failure that ended a waking query's wake guarantee.
+    #[table_model(ancestors(connetto_schema_sync::connetto_durable_instances))]
+    #[table_model(error = ::validation_errors::ValidationError)]
+    #[diesel(primary_key(major, instance))]
+    #[table_model(
+        foreign_key(
+            (major, instance),
+            (
+                ::connetto_schema_sync::connetto_durable_instances::major,
+                ::connetto_schema_sync::connetto_durable_instances::instance
+            )
+        )
+    )]
+    #[diesel(table_name = connetto_durable_failures)]
+    pub struct ConnettoDurableFailure {
+        ///Schema major whose engine recorded the failure.
+        major: i64,
+        ///Engine instance identifier.
+        #[infallible]
+        instance: i64,
+        ///Commit position of the failing transaction.
+        #[infallible]
+        at_lsn: i64,
+        ///Transaction identifier of the failing transaction.
+        #[infallible]
+        at_xid: i64,
+        ///Commit position of the last boundary the query answered exactly.
+        #[infallible]
+        last_valid_lsn: i64,
+        ///Transaction identifier of the last boundary the query answered exactly.
+        #[infallible]
+        last_valid_xid: i64,
+        ///Encoded failure cause.
+        #[infallible]
+        #[diesel(sql_type = ::diesel::sql_types::Jsonb)]
+        cause: ::serde_json::Value,
+    }
+    impl ::diesel_builders::ValidateColumn<connetto_durable_failures::major>
+    for <connetto_durable_failures::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(major: &i64) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if major <= &0i64 {
+                return Err(
+                    ::validation_errors::ValidationError::strictly_greater_than_value(
+                        <crate::connetto_durable_failures::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::connetto_durable_failures::major::NAME,
+                        0f64,
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::GetColumn<
+        connetto_schema_sync::connetto_durable_instances::major,
+    > for ConnettoDurableFailure {
+        fn get_column_ref(
+            &self,
+        ) -> &<connetto_durable_failures::major as ::diesel_builders::ColumnTyped>::ColumnType {
+            &self.major
+        }
+    }
+    impl ::diesel_builders::GetColumn<
+        connetto_schema_sync::connetto_durable_instances::instance,
+    > for ConnettoDurableFailure {
+        fn get_column_ref(
+            &self,
+        ) -> &<connetto_durable_failures::instance as ::diesel_builders::ColumnTyped>::ColumnType {
+            &self.instance
+        }
+    }
+    impl ConnettoDurableFailure {
+        /// Returns the primary key of this row.
+        #[inline]
+        #[must_use]
+        pub fn key(&self) -> ConnettoDurableFailureKey {
+            ConnettoDurableFailureKey {
+                major: self.major,
+                instance: self.instance,
+            }
+        }
+    }
+    ///The primary key of a row of `connetto_durable_failures`.
+    #[derive(Copy, Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    pub struct ConnettoDurableFailureKey {
+        ///The `major` column of the key.
+        pub major: i64,
+        ///The `instance` column of the key.
+        pub instance: i64,
+    }
+    ///Sets the primary key of a `connetto_durable_failures` row from one key on its builder.
+    pub trait SetConnettoDurableFailureKey: Sized {
+        ///Sets every column of the primary key from `key`.
+        fn key_ref(&mut self, key: ConnettoDurableFailureKey) -> &mut Self;
+        ///Sets every column of the primary key from `key`.
+        #[inline]
+        #[must_use]
+        fn key(mut self, key: ConnettoDurableFailureKey) -> Self {
+            self.key_ref(key);
+            self
+        }
+    }
+    impl<T> SetConnettoDurableFailureKey for T
+    where
+        T: ::diesel::associations::HasTable<Table = connetto_durable_failures::table>
+            + ::diesel_builders::SetColumn<connetto_durable_failures::major>
+            + ::diesel_builders::SetColumn<connetto_durable_failures::instance>
+            + ::diesel_builders::SetColumn<
+                ::connetto_schema_sync::connetto_durable_instances::major,
+            >
+            + ::diesel_builders::SetColumn<
+                ::connetto_schema_sync::connetto_durable_instances::instance,
+            >,
+    {
+        #[inline]
+        fn key_ref(&mut self, key: ConnettoDurableFailureKey) -> &mut Self {
+            ::diesel_builders::SetColumn::<
+                connetto_durable_failures::major,
+            >::set_column(self, key.major);
+            ::diesel_builders::SetColumn::<
+                connetto_durable_failures::instance,
+            >::set_column(self, key.instance);
+            ::diesel_builders::SetColumn::<
+                ::connetto_schema_sync::connetto_durable_instances::major,
+            >::set_column(self, key.major);
+            ::diesel_builders::SetColumn::<
+                ::connetto_schema_sync::connetto_durable_instances::instance,
+            >::set_column(self, key.instance);
+            self
+        }
+    }
+    ///Checks and sets the primary key of a `connetto_durable_failures` row from one key on its builder.
+    pub trait TrySetConnettoDurableFailureKey: Sized {
+        ///Checks and sets every column of the primary key from `key`.
+        ///
+        ///# Errors
+        ///
+        ///Returns a validation error if a column or a propagated value is rejected.
+        fn try_key_ref(
+            &mut self,
+            key: ConnettoDurableFailureKey,
+        ) -> Result<&mut Self, ::validation_errors::ValidationError>;
+        ///Checks and sets every column of the primary key from `key`.
+        ///
+        ///# Errors
+        ///
+        ///Returns a validation error if a column or a propagated value is rejected.
+        #[inline]
+        fn try_key(
+            mut self,
+            key: ConnettoDurableFailureKey,
+        ) -> Result<Self, ::validation_errors::ValidationError> {
+            self.try_key_ref(key)?;
+            Ok(self)
+        }
+    }
+    impl<T> TrySetConnettoDurableFailureKey for T
+    where
+        T: ::diesel::associations::HasTable<Table = connetto_durable_failures::table>
+            + ::diesel_builders::TrySetColumn<connetto_durable_failures::major>
+            + ::diesel_builders::TrySetColumn<connetto_durable_failures::instance>
+            + ::diesel_builders::TrySetColumn<
+                ::connetto_schema_sync::connetto_durable_instances::major,
+            >
+            + ::diesel_builders::TrySetColumn<
+                ::connetto_schema_sync::connetto_durable_instances::instance,
+            >,
+        ::validation_errors::ValidationError: From<
+            <T as ::diesel_builders::ValidateColumn<
+                connetto_durable_failures::major,
+            >>::Error,
+        >,
+        ::validation_errors::ValidationError: From<
+            <T as ::diesel_builders::ValidateColumn<
+                connetto_durable_failures::instance,
+            >>::Error,
+        >,
+        ::validation_errors::ValidationError: From<
+            <T as ::diesel_builders::ValidateColumn<
+                ::connetto_schema_sync::connetto_durable_instances::major,
+            >>::Error,
+        >,
+        ::validation_errors::ValidationError: From<
+            <T as ::diesel_builders::ValidateColumn<
+                ::connetto_schema_sync::connetto_durable_instances::instance,
+            >>::Error,
+        >,
+    {
+        #[inline]
+        fn try_key_ref(
+            &mut self,
+            key: ConnettoDurableFailureKey,
+        ) -> Result<&mut Self, ::validation_errors::ValidationError> {
+            ::diesel_builders::TrySetColumn::<
+                connetto_durable_failures::major,
+            >::try_set_column(self, key.major)?;
+            ::diesel_builders::TrySetColumn::<
+                connetto_durable_failures::instance,
+            >::try_set_column(self, key.instance)?;
+            ::diesel_builders::TrySetColumn::<
+                ::connetto_schema_sync::connetto_durable_instances::major,
+            >::try_set_column(self, key.major)?;
+            ::diesel_builders::TrySetColumn::<
+                ::connetto_schema_sync::connetto_durable_instances::instance,
+            >::try_set_column(self, key.instance)?;
+            Ok(self)
+        }
+    }
+    impl From<ConnettoDurableFailureKey>
+    for ::connetto_schema_sync::ConnettoDurableInstanceKey {
+        #[inline]
+        fn from(key: ConnettoDurableFailureKey) -> Self {
+            Self {
+                major: key.major,
+                instance: key.instance,
+            }
+        }
+    }
+    impl ::diesel::expression_methods::EqAll<ConnettoDurableFailureKey>
+    for (connetto_durable_failures::major, connetto_durable_failures::instance) {
+        type Output = <(
+            connetto_durable_failures::major,
+            connetto_durable_failures::instance,
+        ) as ::diesel::expression_methods::EqAll<(i64, i64)>>::Output;
+        #[inline]
+        fn eq_all(self, key: ConnettoDurableFailureKey) -> Self::Output {
+            ::diesel::expression_methods::EqAll::eq_all(self, (key.major, key.instance))
+        }
+    }
+    ::diesel::allow_tables_to_appear_in_same_query!(
+        connetto_durable_failures, ::connetto_schema_sync::connetto_durable_instances
+    );
+}
+#[cfg(feature = "models")]
+pub use connetto_durable_failures_model::*;
+#[cfg(feature = "models")]
+pub mod connetto_durable_instances_model {
+    #[derive(Clone, Debug, Hash, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    #[derive(
+        ::diesel::Queryable,
+        ::diesel::Selectable,
+        ::diesel::Identifiable,
+        ::diesel_builders::prelude::TableModel
+    )]
+    ///Waking queries each major's engine admitted, live or retired.
+    #[table_model(error = ::validation_errors::ValidationError)]
+    #[diesel(primary_key(major, instance))]
+    #[diesel(table_name = connetto_durable_instances)]
+    pub struct ConnettoDurableInstance {
+        ///Schema major whose engine admitted the query.
+        major: i64,
+        ///Engine instance identifier.
+        #[infallible]
+        instance: i64,
+        ///Session that registered the query.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        owner: ::rosetta_uuid::Uuid,
+        ///Declared name of the query.
+        name: String,
+        ///Declared SQL of the query.
+        query: String,
+        ///Declared bind values of the query.
+        #[infallible]
+        #[diesel(sql_type = ::diesel::sql_types::Jsonb)]
+        binds: ::serde_json::Value,
+        ///Declared alert of the query.
+        #[infallible]
+        #[diesel(sql_type = ::diesel::sql_types::Jsonb)]
+        alert: ::serde_json::Value,
+        ///Tables the query reads under its owner's policies.
+        #[infallible]
+        tables: Vec<String>,
+        ///Admission time, defaulting to the current transaction time.
+        #[table_model(database_default)]
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_utc::diesel_impls::TimestampUTC)]
+        registered_at: ::rosetta_utc::TimestampUTC,
+        ///Retirement time, stamped by the database, or `NULL` while the query is live.
+        #[table_model(generated)]
+        #[diesel(sql_type = ::rosetta_utc::diesel_impls::TimestampUTC)]
+        retired_at: Option<::rosetta_utc::TimestampUTC>,
+        ///Retirement cause, or `NULL` while the query is live.
+        #[infallible]
+        #[diesel(
+            sql_type = ::connetto_schema_sync::public_connetto_retirement_cause::sql_types::ConnettoRetirementCause
+        )]
+        retired_cause: Option<
+            ::connetto_schema_sync::public_connetto_retirement_cause::ConnettoRetirementCause,
+        >,
+    }
+    impl ::diesel_builders::ValidateColumn<connetto_durable_instances::major>
+    for <connetto_durable_instances::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(major: &i64) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if major <= &0i64 {
+                return Err(
+                    ::validation_errors::ValidationError::strictly_greater_than_value(
+                        <crate::connetto_durable_instances::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::connetto_durable_instances::major::NAME,
+                        0f64,
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::ValidateColumn<connetto_durable_instances::name>
+    for <connetto_durable_instances::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(name: &String) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if name.is_empty() {
+                return Err(
+                    ::validation_errors::ValidationError::empty(
+                        <crate::connetto_durable_instances::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::connetto_durable_instances::name::NAME,
+                    ),
+                );
+            }
+            if name.chars().count() > 256usize {
+                return Err(
+                    ::validation_errors::ValidationError::exceeds_max_length(
+                        <crate::connetto_durable_instances::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::connetto_durable_instances::name::NAME,
+                        256usize,
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::ValidateColumn<connetto_durable_instances::query>
+    for <connetto_durable_instances::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(query: &String) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if query.is_empty() {
+                return Err(
+                    ::validation_errors::ValidationError::empty(
+                        <crate::connetto_durable_instances::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::connetto_durable_instances::query::NAME,
+                    ),
+                );
+            }
+            if query.chars().count() > 65536usize {
+                return Err(
+                    ::validation_errors::ValidationError::exceeds_max_length(
+                        <crate::connetto_durable_instances::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::connetto_durable_instances::query::NAME,
+                        65536usize,
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ConnettoDurableInstance {
+        /// Returns the primary key of this row.
+        #[inline]
+        #[must_use]
+        pub fn key(&self) -> ConnettoDurableInstanceKey {
+            ConnettoDurableInstanceKey {
+                major: self.major,
+                instance: self.instance,
+            }
+        }
+    }
+    ///The primary key of a row of `connetto_durable_instances`.
+    #[derive(Copy, Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    pub struct ConnettoDurableInstanceKey {
+        ///The `major` column of the key.
+        pub major: i64,
+        ///The `instance` column of the key.
+        pub instance: i64,
+    }
+    ///Sets the primary key of a `connetto_durable_instances` row from one key on its builder.
+    pub trait SetConnettoDurableInstanceKey: Sized {
+        ///Sets every column of the primary key from `key`.
+        fn key_ref(&mut self, key: ConnettoDurableInstanceKey) -> &mut Self;
+        ///Sets every column of the primary key from `key`.
+        #[inline]
+        #[must_use]
+        fn key(mut self, key: ConnettoDurableInstanceKey) -> Self {
+            self.key_ref(key);
+            self
+        }
+    }
+    impl<T> SetConnettoDurableInstanceKey for T
+    where
+        T: ::diesel::associations::HasTable<Table = connetto_durable_instances::table>
+            + ::diesel_builders::SetColumn<connetto_durable_instances::major>
+            + ::diesel_builders::SetColumn<connetto_durable_instances::instance>,
+    {
+        #[inline]
+        fn key_ref(&mut self, key: ConnettoDurableInstanceKey) -> &mut Self {
+            ::diesel_builders::SetColumn::<
+                connetto_durable_instances::major,
+            >::set_column(self, key.major);
+            ::diesel_builders::SetColumn::<
+                connetto_durable_instances::instance,
+            >::set_column(self, key.instance);
+            self
+        }
+    }
+    ///Checks and sets the primary key of a `connetto_durable_instances` row from one key on its builder.
+    pub trait TrySetConnettoDurableInstanceKey: Sized {
+        ///Checks and sets every column of the primary key from `key`.
+        ///
+        ///# Errors
+        ///
+        ///Returns a validation error if a column or a propagated value is rejected.
+        fn try_key_ref(
+            &mut self,
+            key: ConnettoDurableInstanceKey,
+        ) -> Result<&mut Self, ::validation_errors::ValidationError>;
+        ///Checks and sets every column of the primary key from `key`.
+        ///
+        ///# Errors
+        ///
+        ///Returns a validation error if a column or a propagated value is rejected.
+        #[inline]
+        fn try_key(
+            mut self,
+            key: ConnettoDurableInstanceKey,
+        ) -> Result<Self, ::validation_errors::ValidationError> {
+            self.try_key_ref(key)?;
+            Ok(self)
+        }
+    }
+    impl<T> TrySetConnettoDurableInstanceKey for T
+    where
+        T: ::diesel::associations::HasTable<Table = connetto_durable_instances::table>
+            + ::diesel_builders::TrySetColumn<connetto_durable_instances::major>
+            + ::diesel_builders::TrySetColumn<connetto_durable_instances::instance>,
+        ::validation_errors::ValidationError: From<
+            <T as ::diesel_builders::ValidateColumn<
+                connetto_durable_instances::major,
+            >>::Error,
+        >,
+        ::validation_errors::ValidationError: From<
+            <T as ::diesel_builders::ValidateColumn<
+                connetto_durable_instances::instance,
+            >>::Error,
+        >,
+    {
+        #[inline]
+        fn try_key_ref(
+            &mut self,
+            key: ConnettoDurableInstanceKey,
+        ) -> Result<&mut Self, ::validation_errors::ValidationError> {
+            ::diesel_builders::TrySetColumn::<
+                connetto_durable_instances::major,
+            >::try_set_column(self, key.major)?;
+            ::diesel_builders::TrySetColumn::<
+                connetto_durable_instances::instance,
+            >::try_set_column(self, key.instance)?;
+            Ok(self)
+        }
+    }
+    impl ::diesel::expression_methods::EqAll<ConnettoDurableInstanceKey>
+    for (connetto_durable_instances::major, connetto_durable_instances::instance) {
+        type Output = <(
+            connetto_durable_instances::major,
+            connetto_durable_instances::instance,
+        ) as ::diesel::expression_methods::EqAll<(i64, i64)>>::Output;
+        #[inline]
+        fn eq_all(self, key: ConnettoDurableInstanceKey) -> Self::Output {
+            ::diesel::expression_methods::EqAll::eq_all(self, (key.major, key.instance))
+        }
+    }
+}
+#[cfg(feature = "models")]
+pub use connetto_durable_instances_model::*;
+#[cfg(feature = "models")]
+pub mod connetto_durable_receipts_model {
+    #[derive(Clone, Debug, Hash, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    #[derive(
+        ::diesel::Queryable,
+        ::diesel::Selectable,
+        ::diesel::Identifiable,
+        ::diesel_builders::prelude::TableModel
+    )]
+    ///Current receipt of each major's waking-query engine, one row per major.
+    #[table_model(error = ::validation_errors::ValidationError)]
+    #[diesel(primary_key(major))]
+    #[diesel(table_name = connetto_durable_receipts)]
+    pub struct ConnettoDurableReceipt {
+        ///Schema major whose engine stored the receipt.
+        major: i64,
+        ///Revision the next receipt replaces.
+        revision: i64,
+        ///Commit position of the receipt's boundary.
+        #[infallible]
+        commit_lsn: i64,
+        ///Transaction identifier of the receipt's boundary, zero before a commit.
+        #[infallible]
+        xid: i64,
+        ///Encoded engine state.
+        #[infallible]
+        checkpoint: Vec<u8>,
+        ///Operation the receipt stored, or `NULL` for an installed engine.
+        #[infallible]
+        #[diesel(sql_type = ::diesel::sql_types::Jsonb)]
+        operation: Option<::serde_json::Value>,
+        ///Source generation the engine follows.
+        #[infallible]
+        source: Vec<u8>,
+        ///Authority revision the engine judges by.
+        #[infallible]
+        authority: Vec<u8>,
+    }
+    impl ::diesel_builders::ValidateColumn<connetto_durable_receipts::major>
+    for <connetto_durable_receipts::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(major: &i64) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if major <= &0i64 {
+                return Err(
+                    ::validation_errors::ValidationError::strictly_greater_than_value(
+                        <crate::connetto_durable_receipts::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::connetto_durable_receipts::major::NAME,
+                        0f64,
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::ValidateColumn<connetto_durable_receipts::revision>
+    for <connetto_durable_receipts::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(revision: &i64) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if revision < &0i64 {
+                return Err(
+                    ::validation_errors::ValidationError::greater_than_value(
+                        <crate::connetto_durable_receipts::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::connetto_durable_receipts::revision::NAME,
+                        0f64,
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+}
+#[cfg(feature = "models")]
+pub use connetto_durable_receipts_model::*;
+#[cfg(feature = "models")]
+pub mod connetto_durable_unread_changes_model {
+    #[derive(Copy, Clone, Default, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    #[derive(
+        ::diesel::Queryable,
+        ::diesel::Selectable,
+        ::diesel::Identifiable,
+        ::diesel_builders::prelude::TableModel
+    )]
+    ///Newest unacknowledged answer change of each live waking query.
+    #[table_model(ancestors(connetto_schema_sync::connetto_durable_instances))]
+    #[table_model(error = ::validation_errors::ValidationError)]
+    #[diesel(primary_key(major, instance))]
+    #[table_model(
+        foreign_key(
+            (major, instance),
+            (
+                ::connetto_schema_sync::connetto_durable_instances::major,
+                ::connetto_schema_sync::connetto_durable_instances::instance
+            )
+        )
+    )]
+    #[diesel(table_name = connetto_durable_unread_changes)]
+    pub struct ConnettoDurableUnreadChange {
+        ///Schema major whose engine recorded the change.
+        major: i64,
+        ///Engine instance identifier.
+        #[infallible]
+        instance: i64,
+        ///Commit position of the change.
+        #[infallible]
+        commit_lsn: i64,
+        ///Transaction identifier of the change.
+        #[infallible]
+        xid: i64,
+    }
+    impl ::diesel_builders::ValidateColumn<connetto_durable_unread_changes::major>
+    for <connetto_durable_unread_changes::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(major: &i64) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if major <= &0i64 {
+                return Err(
+                    ::validation_errors::ValidationError::strictly_greater_than_value(
+                        <crate::connetto_durable_unread_changes::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::connetto_durable_unread_changes::major::NAME,
+                        0f64,
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::GetColumn<
+        connetto_schema_sync::connetto_durable_instances::major,
+    > for ConnettoDurableUnreadChange {
+        fn get_column_ref(
+            &self,
+        ) -> &<connetto_durable_unread_changes::major as ::diesel_builders::ColumnTyped>::ColumnType {
+            &self.major
+        }
+    }
+    impl ::diesel_builders::GetColumn<
+        connetto_schema_sync::connetto_durable_instances::instance,
+    > for ConnettoDurableUnreadChange {
+        fn get_column_ref(
+            &self,
+        ) -> &<connetto_durable_unread_changes::instance as ::diesel_builders::ColumnTyped>::ColumnType {
+            &self.instance
+        }
+    }
+    impl ConnettoDurableUnreadChange {
+        /// Returns the primary key of this row.
+        #[inline]
+        #[must_use]
+        pub fn key(&self) -> ConnettoDurableUnreadChangeKey {
+            ConnettoDurableUnreadChangeKey {
+                major: self.major,
+                instance: self.instance,
+            }
+        }
+    }
+    ///The primary key of a row of `connetto_durable_unread_changes`.
+    #[derive(Copy, Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    pub struct ConnettoDurableUnreadChangeKey {
+        ///The `major` column of the key.
+        pub major: i64,
+        ///The `instance` column of the key.
+        pub instance: i64,
+    }
+    ///Sets the primary key of a `connetto_durable_unread_changes` row from one key on its builder.
+    pub trait SetConnettoDurableUnreadChangeKey: Sized {
+        ///Sets every column of the primary key from `key`.
+        fn key_ref(&mut self, key: ConnettoDurableUnreadChangeKey) -> &mut Self;
+        ///Sets every column of the primary key from `key`.
+        #[inline]
+        #[must_use]
+        fn key(mut self, key: ConnettoDurableUnreadChangeKey) -> Self {
+            self.key_ref(key);
+            self
+        }
+    }
+    impl<T> SetConnettoDurableUnreadChangeKey for T
+    where
+        T: ::diesel::associations::HasTable<
+                Table = connetto_durable_unread_changes::table,
+            > + ::diesel_builders::SetColumn<connetto_durable_unread_changes::major>
+            + ::diesel_builders::SetColumn<connetto_durable_unread_changes::instance>
+            + ::diesel_builders::SetColumn<
+                ::connetto_schema_sync::connetto_durable_instances::major,
+            >
+            + ::diesel_builders::SetColumn<
+                ::connetto_schema_sync::connetto_durable_instances::instance,
+            >,
+    {
+        #[inline]
+        fn key_ref(&mut self, key: ConnettoDurableUnreadChangeKey) -> &mut Self {
+            ::diesel_builders::SetColumn::<
+                connetto_durable_unread_changes::major,
+            >::set_column(self, key.major);
+            ::diesel_builders::SetColumn::<
+                connetto_durable_unread_changes::instance,
+            >::set_column(self, key.instance);
+            ::diesel_builders::SetColumn::<
+                ::connetto_schema_sync::connetto_durable_instances::major,
+            >::set_column(self, key.major);
+            ::diesel_builders::SetColumn::<
+                ::connetto_schema_sync::connetto_durable_instances::instance,
+            >::set_column(self, key.instance);
+            self
+        }
+    }
+    ///Checks and sets the primary key of a `connetto_durable_unread_changes` row from one key on its builder.
+    pub trait TrySetConnettoDurableUnreadChangeKey: Sized {
+        ///Checks and sets every column of the primary key from `key`.
+        ///
+        ///# Errors
+        ///
+        ///Returns a validation error if a column or a propagated value is rejected.
+        fn try_key_ref(
+            &mut self,
+            key: ConnettoDurableUnreadChangeKey,
+        ) -> Result<&mut Self, ::validation_errors::ValidationError>;
+        ///Checks and sets every column of the primary key from `key`.
+        ///
+        ///# Errors
+        ///
+        ///Returns a validation error if a column or a propagated value is rejected.
+        #[inline]
+        fn try_key(
+            mut self,
+            key: ConnettoDurableUnreadChangeKey,
+        ) -> Result<Self, ::validation_errors::ValidationError> {
+            self.try_key_ref(key)?;
+            Ok(self)
+        }
+    }
+    impl<T> TrySetConnettoDurableUnreadChangeKey for T
+    where
+        T: ::diesel::associations::HasTable<
+                Table = connetto_durable_unread_changes::table,
+            > + ::diesel_builders::TrySetColumn<connetto_durable_unread_changes::major>
+            + ::diesel_builders::TrySetColumn<connetto_durable_unread_changes::instance>
+            + ::diesel_builders::TrySetColumn<
+                ::connetto_schema_sync::connetto_durable_instances::major,
+            >
+            + ::diesel_builders::TrySetColumn<
+                ::connetto_schema_sync::connetto_durable_instances::instance,
+            >,
+        ::validation_errors::ValidationError: From<
+            <T as ::diesel_builders::ValidateColumn<
+                connetto_durable_unread_changes::major,
+            >>::Error,
+        >,
+        ::validation_errors::ValidationError: From<
+            <T as ::diesel_builders::ValidateColumn<
+                connetto_durable_unread_changes::instance,
+            >>::Error,
+        >,
+        ::validation_errors::ValidationError: From<
+            <T as ::diesel_builders::ValidateColumn<
+                ::connetto_schema_sync::connetto_durable_instances::major,
+            >>::Error,
+        >,
+        ::validation_errors::ValidationError: From<
+            <T as ::diesel_builders::ValidateColumn<
+                ::connetto_schema_sync::connetto_durable_instances::instance,
+            >>::Error,
+        >,
+    {
+        #[inline]
+        fn try_key_ref(
+            &mut self,
+            key: ConnettoDurableUnreadChangeKey,
+        ) -> Result<&mut Self, ::validation_errors::ValidationError> {
+            ::diesel_builders::TrySetColumn::<
+                connetto_durable_unread_changes::major,
+            >::try_set_column(self, key.major)?;
+            ::diesel_builders::TrySetColumn::<
+                connetto_durable_unread_changes::instance,
+            >::try_set_column(self, key.instance)?;
+            ::diesel_builders::TrySetColumn::<
+                ::connetto_schema_sync::connetto_durable_instances::major,
+            >::try_set_column(self, key.major)?;
+            ::diesel_builders::TrySetColumn::<
+                ::connetto_schema_sync::connetto_durable_instances::instance,
+            >::try_set_column(self, key.instance)?;
+            Ok(self)
+        }
+    }
+    impl From<ConnettoDurableUnreadChangeKey>
+    for ::connetto_schema_sync::ConnettoDurableInstanceKey {
+        #[inline]
+        fn from(key: ConnettoDurableUnreadChangeKey) -> Self {
+            Self {
+                major: key.major,
+                instance: key.instance,
+            }
+        }
+    }
+    impl ::diesel::expression_methods::EqAll<ConnettoDurableUnreadChangeKey>
+    for (
+        connetto_durable_unread_changes::major,
+        connetto_durable_unread_changes::instance,
+    ) {
+        type Output = <(
+            connetto_durable_unread_changes::major,
+            connetto_durable_unread_changes::instance,
+        ) as ::diesel::expression_methods::EqAll<(i64, i64)>>::Output;
+        #[inline]
+        fn eq_all(self, key: ConnettoDurableUnreadChangeKey) -> Self::Output {
+            ::diesel::expression_methods::EqAll::eq_all(self, (key.major, key.instance))
+        }
+    }
+    ::diesel::allow_tables_to_appear_in_same_query!(
+        connetto_durable_unread_changes,
+        ::connetto_schema_sync::connetto_durable_instances
+    );
+}
+#[cfg(feature = "models")]
+pub use connetto_durable_unread_changes_model::*;
 #[cfg(feature = "models")]
 pub mod connetto_epoch_model {
     #[derive(Clone, Default, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
@@ -1764,6 +2732,10 @@ pub mod connetto_oplog_commits_model {
         ///Transaction identifier below which the transaction index is truncated.
         #[infallible]
         xid_horizon: Option<i64>,
+        ///Whether the waking-query engine has stored its first receipt for the major.
+        #[table_model(database_default)]
+        #[infallible]
+        first_receipt: bool,
     }
     impl ::diesel_builders::ValidateColumn<connetto_oplog_commits::major>
     for <connetto_oplog_commits::table as ::diesel_builders::TableExt>::NewValues {

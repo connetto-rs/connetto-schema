@@ -13,15 +13,15 @@ diesel = { workspace = true, features = ["postgres_backend"], optional = true }
 validation-errors = { workspace = true, optional = true }
 rosetta-uuid = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
+rosetta-utc = { workspace = true, optional = true }
 regex = { workspace = true, optional = true }
 connetto-schema = { workspace = true, optional = true }
-rosetta-utc = { workspace = true, optional = true }
 rosetta-time = { workspace = true, optional = true }
 
 [features]
 default = ["models", "sqlite"]
-models = ["dep:serde", "dep:diesel-builders", "dep:diesel", "dep:validation-errors", "dep:rosetta-uuid", "dep:serde_json", "dep:regex", "dep:connetto-schema", "connetto-schema/models", "dep:rosetta-utc", "dep:rosetta-time"]
-sqlite = ["models", "diesel/sqlite", "diesel-builders/sqlite", "rosetta-uuid/sqlite", "connetto-schema/sqlite", "rosetta-utc/sqlite", "rosetta-time/sqlite"]
+models = ["dep:serde", "dep:diesel-builders", "dep:diesel", "dep:validation-errors", "dep:rosetta-uuid", "dep:serde_json", "dep:rosetta-utc", "dep:regex", "dep:connetto-schema", "connetto-schema/models", "dep:rosetta-time"]
+sqlite = ["models", "diesel/sqlite", "diesel-builders/sqlite", "rosetta-uuid/sqlite", "rosetta-utc/sqlite", "connetto-schema/sqlite", "rosetta-time/sqlite"]
 
 [lints]
 workspace = true

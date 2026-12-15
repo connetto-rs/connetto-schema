@@ -11,7 +11,9 @@ INSERT INTO layer_relations (name, service) VALUES ('connetto_epoch', 'connetto_
   ('connetto_courier_notices', 'connetto_sync_service'), ('connetto_sync_events', 'connetto_sync_service'),
   ('connetto_oplog_entries', 'connetto_log_service'), ('connetto_oplog_commits', 'connetto_log_service'),
   ('connetto_oplog_xids', 'connetto_log_service'), ('connetto_oplog_refusals', 'connetto_log_service'),
-  ('connetto_oplog_rules', 'connetto_log_service'), ('connetto_file_manifest_chunks', 'connetto_file_service'),
+  ('connetto_oplog_rules', 'connetto_log_service'), ('connetto_durable_receipts', 'connetto_log_service'),
+  ('connetto_durable_instances', 'connetto_log_service'), ('connetto_durable_unread_changes', 'connetto_log_service'),
+  ('connetto_durable_failures', 'connetto_log_service'), ('connetto_file_manifest_chunks', 'connetto_file_service'),
   ('connetto_file_chunks', 'connetto_file_service'), ('connetto_file_traffic_days', 'connetto_file_service');
 INSERT INTO layer_relations (name, service, callers) VALUES ('connetto_file_manifests', 'connetto_file_service', true),
   ('connetto_file_principal_keys', 'connetto_file_service', true), ('connetto_file_attachments', NULL, true);
@@ -20,7 +22,7 @@ INSERT INTO layer_relations (name, service, callers) VALUES ('connetto_file_mani
 CREATE TEMP TABLE layer_functions (name TEXT PRIMARY KEY, executors TEXT[] NOT NULL);
 INSERT INTO layer_functions VALUES ('connetto_mark_policy_changes', '{}'), ('connetto_writers_stamp_retirement', '{}'),
   ('connetto_oplog_add_major', '{connetto_log_service}'), ('connetto_oplog_drop_major', '{connetto_log_service}'),
-  ('connetto_file_owner', '{authenticated,delegated}');
+  ('connetto_durable_instances_stamp_retirement', '{}'), ('connetto_file_owner', '{authenticated,delegated}');
 
 CREATE TEMP TABLE checked_roles (name TEXT PRIMARY KEY, kind BOOLEAN NOT NULL);
 INSERT INTO checked_roles SELECT role, true FROM unnest(ARRAY['anon', 'authenticated', 'bot', 'bot_installation', 'delegated']) AS roles(role);
@@ -37,11 +39,11 @@ WHERE namespace.nspname = 'public' AND function.proname LIKE 'connetto\_%';
 SELECT set_eq(
   $$SELECT relname::TEXT FROM pg_class JOIN pg_namespace ON pg_namespace.oid = relnamespace
     WHERE nspname = 'public' AND relname LIKE 'connetto\_%' AND relkind IN ('r', 'p')$$,
-  'SELECT name FROM layer_relations', 'the layer holds exactly its eighteen relations');
+  'SELECT name FROM layer_relations', 'the layer holds exactly its twenty-two relations');
 SELECT set_eq(
   $$SELECT proname::TEXT FROM pg_proc JOIN pg_namespace ON pg_namespace.oid = pronamespace
     WHERE nspname = 'public' AND proname LIKE 'connetto\_%'$$,
-  'SELECT name FROM layer_functions', 'the layer holds exactly its five functions');
+  'SELECT name FROM layer_functions', 'the layer holds exactly its six functions');
 
 SELECT ok(relation.relrowsecurity AND relation.relforcerowsecurity, 'row security is forced on ' || relation.relname)
 FROM layer_relations JOIN pg_class relation ON relation.oid = ('public.' || name)::regclass;

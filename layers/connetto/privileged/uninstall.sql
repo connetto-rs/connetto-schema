@@ -1,4 +1,4 @@
--- Removes one schema major's publication and reconnect-log partitions, and, once no major remains, the full replica
+-- Removes one schema major's publication and reconnect-log and waking-query partitions, and, once no major remains, the full replica
 -- identity of the core tables and the file attachments.
 -- Run as superuser in one transaction, as `psql -1 -v publication=NAME -v major=N -f uninstall.sql`.
 \set ON_ERROR_STOP 1

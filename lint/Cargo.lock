@@ -564,7 +564,7 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 [[package]]
 name = "sql-traits"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/sql-traits?branch=main#d518015281ecf48ccf24cff79a57cbd881c9029e"
+source = "git+https://github.com/connetto-rs/sql-traits?branch=main#09b35ad00978d49cb7d857c7d70b277ba0073fb1"
 dependencies = [
  "geometric-traits",
  "once_cell",
@@ -576,6 +576,7 @@ dependencies = [
  "sqlparser-expr-eval",
  "sqlparser-plpgsql",
  "sqlparser-plpgsql-dataflow",
+ "sqlparser-walk",
  "sqlstate",
  "stacker",
  "thiserror",
@@ -586,16 +587,17 @@ dependencies = [
 [[package]]
 name = "sql-values"
 version = "0.9.0"
-source = "git+https://github.com/connetto-rs/sql-values?branch=main#9f7607310fa5d2907c48bd2dfa8af51e3322de58"
+source = "git+https://github.com/connetto-rs/sql-values?branch=main#57cd9f3c96c3b95a5c2189ec14e57b95e7a1b0c6"
 dependencies = [
  "jiff",
+ "sqlstate",
  "thiserror",
 ]
 
 [[package]]
 name = "sqlippy"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/SQLippy?branch=main#e89e29b9b5fc8c6b029cf9a170f65eb093c404b2"
+source = "git+https://github.com/connetto-rs/SQLippy?branch=main#94a7958ef5477ce18443e02c628dc9231373244f"
 dependencies = [
  "heck",
  "inflection-rs",
@@ -611,7 +613,7 @@ dependencies = [
 [[package]]
 name = "sqlparser"
 version = "0.64.0"
-source = "git+https://github.com/apache/datafusion-sqlparser-rs?branch=main#2883117f7c199c8b4dddfc5484337687770dc1ce"
+source = "git+https://github.com/apache/datafusion-sqlparser-rs?branch=main#c397e87769ae53d14d3f38fd995a7007c2255815"
 dependencies = [
  "log",
  "recursive",
@@ -620,35 +622,39 @@ dependencies = [
 
 [[package]]
 name = "sqlparser-canonicalize"
-version = "0.2.1"
-source = "git+https://github.com/connetto-rs/sqlparser-canonicalize?branch=main#9ff2a0bcb9b5e579faf541f4463aa70b0e8a8730"
+version = "0.3.0"
+source = "git+https://github.com/connetto-rs/sqlparser-canonicalize?branch=main#43091f4251e7c47e3e468f9224c2b563c93e31e9"
 dependencies = [
  "recursive",
  "seahash",
  "sql-values",
  "sqlparser",
  "sqlparser-expr-eval",
+ "sqlparser-walk",
  "thiserror",
 ]
 
 [[package]]
 name = "sqlparser-expr-eval"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/sqlparser-expr-eval?branch=main#118b8c403139f4bc7e2cf6491902c64ab63dfeb5"
+source = "git+https://github.com/connetto-rs/sqlparser-expr-eval?branch=main#ab4d8a027c63d5c7ecf2d835ece8051cd95941ff"
 dependencies = [
  "quine-mc_cluskey",
  "recursive",
  "rpds",
  "sql-values",
  "sqlparser",
+ "sqlparser-walk",
+ "sqlstate",
 ]
 
 [[package]]
 name = "sqlparser-plpgsql"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/sqlparser-plpgsql?branch=main#6b1c998713848831ba2c85909d202601bc89dbe8"
+source = "git+https://github.com/connetto-rs/sqlparser-plpgsql?branch=main#83a285db4bdbbc05bbf46d700431fd48c86acda0"
 dependencies = [
  "sqlparser",
+ "sqlparser-walk",
  "sqlstate",
  "thiserror",
 ]
@@ -656,19 +662,28 @@ dependencies = [
 [[package]]
 name = "sqlparser-plpgsql-dataflow"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/sqlparser-plpgsql-dataflow?branch=main#eeeb233ad41261e5034cd1952c9aa3cf7f986af0"
+source = "git+https://github.com/connetto-rs/sqlparser-plpgsql-dataflow?branch=main#57db5fb071920092c0ff532e0ec534b1ce5c1db5"
 dependencies = [
  "sqlparser",
  "sqlparser-expr-eval",
  "sqlparser-plpgsql",
+ "sqlparser-walk",
  "sqlstate",
  "thiserror",
 ]
 
 [[package]]
+name = "sqlparser-walk"
+version = "0.1.0"
+source = "git+https://github.com/connetto-rs/sqlparser-walk?branch=main#29424188e8bebc2a510acd5919fdbbd725ac428b"
+dependencies = [
+ "sqlparser",
+]
+
+[[package]]
 name = "sqlparser_derive"
 version = "0.7.0"
-source = "git+https://github.com/apache/datafusion-sqlparser-rs?branch=main#2883117f7c199c8b4dddfc5484337687770dc1ce"
+source = "git+https://github.com/apache/datafusion-sqlparser-rs?branch=main#c397e87769ae53d14d3f38fd995a7007c2255815"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -821,4 +836,4 @@ checksum = "0ec05a11813ea801ff6d75110ad09cd0824ddba17dfe17128ea0d5f68e6c5272"
 [[patch.unused]]
 name = "diesel"
 version = "2.4.1"
-source = "git+https://github.com/diesel-rs/diesel?branch=main#89a07d683b50cae9b437e707da16f2e01dc15b29"
+source = "git+https://github.com/diesel-rs/diesel?branch=main#07ae7f46c14180bf90a840b236cf43c9c70b4afc"

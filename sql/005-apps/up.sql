@@ -166,12 +166,10 @@ CREATE TABLE installation_permissions (
   kind authz.resource_kind NOT NULL,
   -- Highest permitted access level, one of `reader`, `writer` or `admin`.
   max_role authz.role NOT NULL,
-  PRIMARY KEY (organization_namespace_id, organization_id, installation_namespace_id, installation_id, kind),
+  PRIMARY KEY (installation_namespace_id, installation_id, kind),
   FOREIGN KEY (organization_namespace_id, organization_id, installation_namespace_id, installation_id)
     REFERENCES app_installations (organization_namespace_id, organization_id, namespace_id, id) ON DELETE CASCADE
 );
--- Supports role-ceiling checks and permission visibility for the acting installation.
-CREATE INDEX ON installation_permissions (installation_namespace_id, installation_id);
 ALTER TABLE installation_permissions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE installation_permissions FORCE ROW LEVEL SECURITY;
 
@@ -187,12 +185,10 @@ CREATE TABLE installation_blocks (
   installation_id UUID NOT NULL,
   -- Installation block expiration time, absent for an indefinite block.
   expires_at TIMESTAMPTZ,
-  PRIMARY KEY (organization_namespace_id, organization_id, installation_namespace_id, installation_id),
+  PRIMARY KEY (installation_namespace_id, installation_id),
   FOREIGN KEY (organization_namespace_id, organization_id, installation_namespace_id, installation_id)
     REFERENCES app_installations (organization_namespace_id, organization_id, namespace_id, id) ON DELETE CASCADE
 );
--- Supports block checks and block visibility for the acting installation.
-CREATE INDEX ON installation_blocks (installation_namespace_id, installation_id);
 ALTER TABLE installation_blocks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE installation_blocks FORCE ROW LEVEL SECURITY;
 
@@ -208,12 +204,10 @@ CREATE TABLE installation_optional_tables (
   organization_id UUID NOT NULL,
   -- Accepted optional table identifier from the installation's access-list version.
   table_name TEXT NOT NULL CHECK ((table_name ~ '^[a-z_][a-z0-9_]*$') AND length(table_name) <= 63),
-  PRIMARY KEY (organization_namespace_id, organization_id, installation_namespace_id, installation_id, table_name),
+  PRIMARY KEY (installation_namespace_id, installation_id, table_name),
   FOREIGN KEY (organization_namespace_id, organization_id, installation_namespace_id, installation_id)
     REFERENCES app_installations (organization_namespace_id, organization_id, namespace_id, id) ON DELETE CASCADE
 );
--- Supports optional-table visibility and acceptance lookups for the acting installation.
-CREATE INDEX ON installation_optional_tables (installation_namespace_id, installation_id);
 ALTER TABLE installation_optional_tables ENABLE ROW LEVEL SECURITY;
 ALTER TABLE installation_optional_tables FORCE ROW LEVEL SECURITY;
 

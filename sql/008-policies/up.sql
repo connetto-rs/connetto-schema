@@ -361,6 +361,9 @@ CREATE POLICY installation_permissions_select ON installation_permissions FOR SE
     OR (organization_namespace_id, organization_id) IN (SELECT * FROM authz.member_organizations()));
 CREATE POLICY installation_permissions_insert ON installation_permissions FOR INSERT TO authenticated
   WITH CHECK ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('admin'))
+    AND (organization_namespace_id, organization_id, installation_namespace_id, installation_id) IN (
+      SELECT installation.organization_namespace_id, installation.organization_id, installation.namespace_id, installation.id
+      FROM app_installations installation)
     AND (SELECT authz.acting_installation_id()) IS NULL);
 CREATE POLICY installation_permissions_delete ON installation_permissions FOR DELETE TO authenticated
   USING ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('admin')));

@@ -119,7 +119,7 @@ CREATE TABLE team_members (
   user_id UUID NOT NULL,
   -- Team privilege level, either `member` or `admin`.
   team_role authz.team_role NOT NULL,
-  PRIMARY KEY (organization_namespace_id, organization_id, team_namespace_id, team_id, user_id),
+  PRIMARY KEY (team_namespace_id, team_id, user_id),
   FOREIGN KEY (organization_namespace_id, organization_id, team_namespace_id, team_id)
     REFERENCES teams (organization_namespace_id, organization_id, namespace_id, id) ON DELETE CASCADE,
   FOREIGN KEY (organization_namespace_id, organization_id, user_id)

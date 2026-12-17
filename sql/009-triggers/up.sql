@@ -261,6 +261,21 @@ BEGIN
 END
 $$;
 
+-- Refuses a grant whose resource the writer cannot read in the grant's organization under its kind, before any key of
+-- the grant is checked. It reads with the writer's rights, so a hidden resource and a missing one fail alike.
+CREATE FUNCTION authz_write.check_grant_resource() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.resources resource
+    WHERE resource.namespace_id = NEW.resource_namespace_id AND resource.id = NEW.resource_id
+      AND resource.organization_namespace_id = NEW.organization_namespace_id AND resource.organization_id = NEW.organization_id
+      AND resource.kind = NEW.resource_kind) THEN
+    RAISE EXCEPTION 'a grant names no resource of its organization and kind' USING ERRCODE = 'foreign_key_violation';
+  END IF;
+  RETURN NEW;
+END
+$$;
+
 -- Mirrors parent archive state into inherited archive state during resource updates.
 CREATE FUNCTION authz_write.inherit_resource_archive() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -281,6 +296,9 @@ CREATE TRIGGER resources_move_copy_archive BEFORE UPDATE ON resources
 CREATE TRIGGER resources_update_inherit_archive BEFORE UPDATE OF parent_archived ON resources
   FOR EACH ROW WHEN (OLD.parent_archived IS DISTINCT FROM NEW.parent_archived)
   EXECUTE FUNCTION authz_write.inherit_resource_archive();
+-- Before grant insertion, checks the resource belongs to the grant's organization and kind.
+CREATE TRIGGER grants_check_resource BEFORE INSERT ON grants
+  FOR EACH ROW EXECUTE FUNCTION authz_write.check_grant_resource();
 -- Before grant insertion, copies the resource's archive state.
 CREATE TRIGGER grants_copy_archive BEFORE INSERT ON grants
   FOR EACH ROW EXECUTE FUNCTION authz_write.copy_grant_archive();
@@ -289,6 +307,9 @@ CREATE TRIGGER grants_move_copy_archive BEFORE UPDATE ON grants
   FOR EACH ROW WHEN ((OLD.resource_namespace_id, OLD.resource_id) IS DISTINCT FROM (NEW.resource_namespace_id, NEW.resource_id))
   EXECUTE FUNCTION authz_write.copy_grant_archive();
 
+-- Before user grant insertion, checks the resource belongs to the grant's organization and kind.
+CREATE TRIGGER user_grants_check_resource BEFORE INSERT ON user_grants
+  FOR EACH ROW EXECUTE FUNCTION authz_write.check_grant_resource();
 -- Before user grant insertion, copies the resource's archive state.
 CREATE TRIGGER user_grants_copy_archive BEFORE INSERT ON user_grants
   FOR EACH ROW EXECUTE FUNCTION authz_write.copy_grant_archive();
@@ -296,6 +317,23 @@ CREATE TRIGGER user_grants_copy_archive BEFORE INSERT ON user_grants
 CREATE TRIGGER user_grants_move_copy_archive BEFORE UPDATE ON user_grants
   FOR EACH ROW WHEN ((OLD.resource_namespace_id, OLD.resource_id) IS DISTINCT FROM (NEW.resource_namespace_id, NEW.resource_id))
   EXECUTE FUNCTION authz_write.copy_grant_archive();
+
+-- Refuses a team member whose team the writer cannot read in the member's organization, before any key of the member is
+-- checked. It reads with the writer's rights, so a hidden team and a missing one fail alike.
+CREATE FUNCTION authz_write.check_team_member_organization() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.teams team
+    WHERE team.namespace_id = NEW.team_namespace_id AND team.id = NEW.team_id
+      AND team.organization_namespace_id = NEW.organization_namespace_id AND team.organization_id = NEW.organization_id) THEN
+    RAISE EXCEPTION 'a team member names no team of its organization' USING ERRCODE = 'foreign_key_violation';
+  END IF;
+  RETURN NEW;
+END
+$$;
+-- Before team member insertion, checks the team belongs to the member's organization.
+CREATE TRIGGER team_members_check_organization BEFORE INSERT ON team_members
+  FOR EACH ROW EXECUTE FUNCTION authz_write.check_team_member_organization();
 
 -- Locks an existing organization to serialize tree and administrator checks.
 CREATE FUNCTION authz_write.lock_organization(target_namespace UUID, target_organization UUID) RETURNS BOOLEAN
@@ -786,6 +824,8 @@ ALTER FUNCTION authz.stamp_archived_at() OWNER TO authz_writer;
 ALTER FUNCTION authz.stamp_revoked_at() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.copy_resource_archive() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.copy_grant_archive() OWNER TO authz_writer;
+ALTER FUNCTION authz_write.check_grant_resource() OWNER TO authz_writer;
+ALTER FUNCTION authz_write.check_team_member_organization() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.inherit_resource_archive() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.lock_organization(UUID, UUID) OWNER TO authz_writer;
 ALTER FUNCTION authz_write.check_team_parent() OWNER TO authz_writer;

@@ -22,7 +22,7 @@ CREATE TABLE grants (
   expires_at TIMESTAMPTZ,
   -- Resource archive state maintained through cascading updates.
   resource_archived BOOLEAN NOT NULL DEFAULT FALSE,
-  PRIMARY KEY (resource_namespace_id, resource_id, resource_kind, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id),
+  PRIMARY KEY (resource_namespace_id, resource_id, grantee_namespace_id, grantee_id),
   CONSTRAINT grants_resource_fkey
     FOREIGN KEY (organization_namespace_id, organization_id, resource_namespace_id, resource_id, resource_kind)
     REFERENCES resources (organization_namespace_id, organization_id, namespace_id, id, kind) ON DELETE CASCADE,
@@ -59,7 +59,7 @@ CREATE TABLE user_grants (
   expires_at TIMESTAMPTZ,
   -- Resource archive state maintained through cascading updates.
   resource_archived BOOLEAN NOT NULL DEFAULT FALSE,
-  PRIMARY KEY (resource_namespace_id, resource_id, resource_kind, organization_namespace_id, organization_id, user_id),
+  PRIMARY KEY (resource_namespace_id, resource_id, user_id),
   CONSTRAINT user_grants_resource_fkey
     FOREIGN KEY (organization_namespace_id, organization_id, resource_namespace_id, resource_id, resource_kind)
     REFERENCES resources (organization_namespace_id, organization_id, namespace_id, id, kind) ON DELETE CASCADE,

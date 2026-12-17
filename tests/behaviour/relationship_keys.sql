@@ -42,19 +42,19 @@ SELECT is_empty($query$SELECT 1 FROM team_members WHERE team_namespace_id = pg_t
 SELECT throws_ok($statement$INSERT INTO team_members (team_namespace_id, team_id, organization_namespace_id, organization_id, user_id, team_role) VALUES
   (pg_temp.namespace_of('10000000-0000-7000-8000-000000000002'), '30000000-0000-7000-8000-000000000002', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', '10000000-0000-7000-8000-000000000003', 'member');
   SET CONSTRAINTS ALL IMMEDIATE$statement$,
-  '23503', NULL, 'a hidden team member of another organization fails as a missing team does');
+  '23503', 'a team member names no team of its organization', 'a hidden team member of another organization fails as a missing team does');
 SELECT throws_ok($statement$INSERT INTO team_members (team_namespace_id, team_id, organization_namespace_id, organization_id, user_id, team_role) VALUES
   (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '30000000-0000-7000-8000-000000000009', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', '10000000-0000-7000-8000-000000000003', 'member');
   SET CONSTRAINTS ALL IMMEDIATE$statement$,
-  '23503', NULL, 'a member of a missing team fails on the team');
+  '23503', 'a team member names no team of its organization', 'a member of a missing team fails on the team');
 SELECT throws_ok($statement$INSERT INTO installation_permissions (installation_namespace_id, installation_id, organization_namespace_id, organization_id, kind, max_role) VALUES
   (pg_temp.namespace_of('10000000-0000-7000-8000-000000000002'), '90000000-0000-7000-8000-000000000002', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', 'project', 'writer');
   SET CONSTRAINTS ALL IMMEDIATE$statement$,
-  '23503', NULL, 'a hidden installation permission of another organization fails as a missing installation does');
+  '42501', NULL, 'a hidden installation permission of another organization fails as a missing installation does');
 SELECT throws_ok($statement$INSERT INTO installation_permissions (installation_namespace_id, installation_id, organization_namespace_id, organization_id, kind, max_role) VALUES
   (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '90000000-0000-7000-8000-000000000009', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', 'project', 'writer');
   SET CONSTRAINTS ALL IMMEDIATE$statement$,
-  '23503', NULL, 'a permission of a missing installation fails on the installation');
+  '42501', NULL, 'a permission of a missing installation fails on the installation');
 RESET ROLE;
 SELECT results_eq($query$SELECT organization_namespace_id, organization_id, team_namespace_id, team_id, user_id FROM team_members$query$,
   $values$VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000002'), '20000000-0000-7000-8000-000000000002'::UUID, pg_temp.namespace_of('10000000-0000-7000-8000-000000000002'), '30000000-0000-7000-8000-000000000002'::UUID, '10000000-0000-7000-8000-000000000003'::UUID)$values$,

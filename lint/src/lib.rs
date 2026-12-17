@@ -452,13 +452,6 @@ fn allow(constrainer: &mut DefaultConstrainer<ParserDB>) {
             ReferentialEvent::Delete,
         );
     }
-    // A grant names only a resource the sharing policies let its writer share, which the writer reads with its organization
-    for (key_table, key) in [
-        ("grants", "grants_resource_fkey"),
-        ("user_grants", "user_grants_resource_fkey"),
-    ] {
-        constrainer.allow_foreign_key("foreign_key_existence_oracle", table(key_table), key);
-    }
     // A bearer reads back only the link ids it presented, kept while unrevoked and unexpired, which share_links_select hides from it
     constrainer.allow_function(
         "exposed_definer_over_protected_table",

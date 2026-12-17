@@ -13,6 +13,6 @@ INSERT INTO resources (id, kind, organization_namespace_id, organization_id, nam
 INSERT INTO memberships (organization_namespace_id, organization_id, user_id, state) VALUES (X'C0000000000070008000000000000001', X'20000000000070008000000000000006', X'10000000000070008000000000000001', 'active');
 
 -- Only the founder takes the founding grant.
---! client kind=authenticated user=10000000-0000-7000-8000-000000000002 expect=42501
+--! client kind=authenticated user=10000000-0000-7000-8000-000000000002 expect=23503
 INSERT INTO user_grants (resource_id, resource_kind, organization_namespace_id, organization_id, role, user_id, resource_namespace_id) VALUES (X'20000000000070008000000000000006', 'organization', X'C0000000000070008000000000000001', X'20000000000070008000000000000006', 'admin', X'10000000000070008000000000000002', X'C0000000000070008000000000000001');
 

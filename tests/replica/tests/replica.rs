@@ -211,7 +211,7 @@ fn sqlippy_reports_nothing() {
             writeln!(script, "{statement};").expect("writing to a String succeeds");
         }
         let database = ParseOptions::default()
-            .parse::<SQLiteDialect>(&script)
+            .parse(&SQLiteDialect {}, &script)
             .expect("the replica parses as SQLite");
         let mut constrainer = DefaultConstrainer::<ParserDB>::default();
         constrainer.set_deployment(replica_deployment(translation));

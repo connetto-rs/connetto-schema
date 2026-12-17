@@ -38,7 +38,10 @@ CREATE POLICY installation_optional_tables_select ON installation_optional_table
   USING ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('admin'))
     OR (organization_namespace_id, organization_id) IN (SELECT * FROM authz.member_organizations()));
 CREATE POLICY installation_optional_tables_insert ON installation_optional_tables FOR INSERT TO authenticated
-  WITH CHECK ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('admin')));
+  WITH CHECK ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('admin'))
+    AND (organization_namespace_id, organization_id, installation_namespace_id, installation_id) IN (
+      SELECT installation.organization_namespace_id, installation.organization_id, installation.namespace_id, installation.id
+      FROM app_installations installation));
 CREATE POLICY installation_optional_tables_delete ON installation_optional_tables FOR DELETE TO authenticated
   USING ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('admin')));
 CREATE POLICY installation_optional_tables_installation_select ON installation_optional_tables FOR SELECT TO bot_installation

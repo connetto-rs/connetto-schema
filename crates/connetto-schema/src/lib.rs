@@ -4301,15 +4301,7 @@ pub mod grants_model {
     #[table_model(error = ::validation_errors::ValidationError)]
     #[table_model(record_error = ::validation_errors::ValidationError)]
     #[diesel(
-        primary_key(
-            resource_namespace_id,
-            resource_id,
-            resource_kind,
-            organization_namespace_id,
-            organization_id,
-            grantee_namespace_id,
-            grantee_id
-        )
+        primary_key(resource_namespace_id, resource_id, grantee_namespace_id, grantee_id)
     )]
     #[table_model(
         foreign_key(
@@ -4439,9 +4431,6 @@ pub mod grants_model {
             GrantKey {
                 resource_namespace_id: self.resource_namespace_id,
                 resource_id: self.resource_id,
-                resource_kind: self.resource_kind,
-                organization_namespace_id: self.organization_namespace_id,
-                organization_id: self.organization_id,
                 grantee_namespace_id: self.grantee_namespace_id,
                 grantee_id: self.grantee_id,
             }
@@ -4455,12 +4444,6 @@ pub mod grants_model {
         pub resource_namespace_id: ::rosetta_uuid::Uuid,
         ///The `resource_id` column of the key.
         pub resource_id: ::rosetta_uuid::Uuid,
-        ///The `resource_kind` column of the key.
-        pub resource_kind: ::connetto_schema::authz_resource_kind::ResourceKind,
-        ///The `organization_namespace_id` column of the key.
-        pub organization_namespace_id: ::rosetta_uuid::Uuid,
-        ///The `organization_id` column of the key.
-        pub organization_id: ::rosetta_uuid::Uuid,
         ///The `grantee_namespace_id` column of the key.
         pub grantee_namespace_id: ::rosetta_uuid::Uuid,
         ///The `grantee_id` column of the key.
@@ -4483,9 +4466,6 @@ pub mod grants_model {
         T: ::diesel::associations::HasTable<Table = grants::table>
             + ::diesel_builders::SetColumn<grants::resource_namespace_id>
             + ::diesel_builders::SetColumn<grants::resource_id>
-            + ::diesel_builders::SetColumn<grants::resource_kind>
-            + ::diesel_builders::SetColumn<grants::organization_namespace_id>
-            + ::diesel_builders::SetColumn<grants::organization_id>
             + ::diesel_builders::SetColumn<grants::grantee_namespace_id>
             + ::diesel_builders::SetColumn<grants::grantee_id>,
     {
@@ -4497,15 +4477,6 @@ pub mod grants_model {
             ::diesel_builders::SetColumn::<
                 grants::resource_id,
             >::set_column(self, key.resource_id);
-            ::diesel_builders::SetColumn::<
-                grants::resource_kind,
-            >::set_column(self, key.resource_kind);
-            ::diesel_builders::SetColumn::<
-                grants::organization_namespace_id,
-            >::set_column(self, key.organization_namespace_id);
-            ::diesel_builders::SetColumn::<
-                grants::organization_id,
-            >::set_column(self, key.organization_id);
             ::diesel_builders::SetColumn::<
                 grants::grantee_namespace_id,
             >::set_column(self, key.grantee_namespace_id);
@@ -4545,9 +4516,6 @@ pub mod grants_model {
         T: ::diesel::associations::HasTable<Table = grants::table>
             + ::diesel_builders::TrySetColumn<grants::resource_namespace_id>
             + ::diesel_builders::TrySetColumn<grants::resource_id>
-            + ::diesel_builders::TrySetColumn<grants::resource_kind>
-            + ::diesel_builders::TrySetColumn<grants::organization_namespace_id>
-            + ::diesel_builders::TrySetColumn<grants::organization_id>
             + ::diesel_builders::TrySetColumn<grants::grantee_namespace_id>
             + ::diesel_builders::TrySetColumn<grants::grantee_id>,
         ::validation_errors::ValidationError: From<
@@ -4557,17 +4525,6 @@ pub mod grants_model {
         >,
         ::validation_errors::ValidationError: From<
             <T as ::diesel_builders::ValidateColumn<grants::resource_id>>::Error,
-        >,
-        ::validation_errors::ValidationError: From<
-            <T as ::diesel_builders::ValidateColumn<grants::resource_kind>>::Error,
-        >,
-        ::validation_errors::ValidationError: From<
-            <T as ::diesel_builders::ValidateColumn<
-                grants::organization_namespace_id,
-            >>::Error,
-        >,
-        ::validation_errors::ValidationError: From<
-            <T as ::diesel_builders::ValidateColumn<grants::organization_id>>::Error,
         >,
         ::validation_errors::ValidationError: From<
             <T as ::diesel_builders::ValidateColumn<grants::grantee_namespace_id>>::Error,
@@ -4588,15 +4545,6 @@ pub mod grants_model {
                 grants::resource_id,
             >::try_set_column(self, key.resource_id)?;
             ::diesel_builders::TrySetColumn::<
-                grants::resource_kind,
-            >::try_set_column(self, key.resource_kind)?;
-            ::diesel_builders::TrySetColumn::<
-                grants::organization_namespace_id,
-            >::try_set_column(self, key.organization_namespace_id)?;
-            ::diesel_builders::TrySetColumn::<
-                grants::organization_id,
-            >::try_set_column(self, key.organization_id)?;
-            ::diesel_builders::TrySetColumn::<
                 grants::grantee_namespace_id,
             >::try_set_column(self, key.grantee_namespace_id)?;
             ::diesel_builders::TrySetColumn::<
@@ -4609,25 +4557,16 @@ pub mod grants_model {
     for (
         grants::resource_namespace_id,
         grants::resource_id,
-        grants::resource_kind,
-        grants::organization_namespace_id,
-        grants::organization_id,
         grants::grantee_namespace_id,
         grants::grantee_id,
     ) {
         type Output = <(
             grants::resource_namespace_id,
             grants::resource_id,
-            grants::resource_kind,
-            grants::organization_namespace_id,
-            grants::organization_id,
             grants::grantee_namespace_id,
             grants::grantee_id,
         ) as ::diesel::expression_methods::EqAll<
             (
-                ::rosetta_uuid::Uuid,
-                ::rosetta_uuid::Uuid,
-                ::connetto_schema::authz_resource_kind::ResourceKind,
                 ::rosetta_uuid::Uuid,
                 ::rosetta_uuid::Uuid,
                 ::rosetta_uuid::Uuid,
@@ -4641,9 +4580,6 @@ pub mod grants_model {
                 (
                     key.resource_namespace_id,
                     key.resource_id,
-                    key.resource_kind,
-                    key.organization_namespace_id,
-                    key.organization_id,
                     key.grantee_namespace_id,
                     key.grantee_id,
                 ),
@@ -4668,14 +4604,7 @@ pub mod installation_blocks_model {
         ::diesel_builders::prelude::TableModel
     )]
     ///Organization access blocks for installed applications.
-    #[diesel(
-        primary_key(
-            organization_namespace_id,
-            organization_id,
-            installation_namespace_id,
-            installation_id
-        )
-    )]
+    #[diesel(primary_key(installation_namespace_id, installation_id))]
     #[table_model(
         foreign_key(
             (
@@ -4716,8 +4645,6 @@ pub mod installation_blocks_model {
         #[must_use]
         pub fn key(&self) -> InstallationBlockKey {
             InstallationBlockKey {
-                organization_namespace_id: self.organization_namespace_id,
-                organization_id: self.organization_id,
                 installation_namespace_id: self.installation_namespace_id,
                 installation_id: self.installation_id,
             }
@@ -4727,10 +4654,6 @@ pub mod installation_blocks_model {
     #[derive(Copy, Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
     #[derive(::serde::Serialize, ::serde::Deserialize)]
     pub struct InstallationBlockKey {
-        ///The `organization_namespace_id` column of the key.
-        pub organization_namespace_id: ::rosetta_uuid::Uuid,
-        ///The `organization_id` column of the key.
-        pub organization_id: ::rosetta_uuid::Uuid,
         ///The `installation_namespace_id` column of the key.
         pub installation_namespace_id: ::rosetta_uuid::Uuid,
         ///The `installation_id` column of the key.
@@ -4752,20 +4675,11 @@ pub mod installation_blocks_model {
     where
         T: ::diesel::associations::HasTable<Table = installation_blocks::table>
             + ::diesel_builders::SetColumn<
-                installation_blocks::organization_namespace_id,
-            > + ::diesel_builders::SetColumn<installation_blocks::organization_id>
-            + ::diesel_builders::SetColumn<
                 installation_blocks::installation_namespace_id,
             > + ::diesel_builders::SetColumn<installation_blocks::installation_id>,
     {
         #[inline]
         fn key_ref(&mut self, key: InstallationBlockKey) -> &mut Self {
-            ::diesel_builders::SetColumn::<
-                installation_blocks::organization_namespace_id,
-            >::set_column(self, key.organization_namespace_id);
-            ::diesel_builders::SetColumn::<
-                installation_blocks::organization_id,
-            >::set_column(self, key.organization_id);
             ::diesel_builders::SetColumn::<
                 installation_blocks::installation_namespace_id,
             >::set_column(self, key.installation_namespace_id);
@@ -4777,34 +4691,20 @@ pub mod installation_blocks_model {
     }
     impl ::diesel::expression_methods::EqAll<InstallationBlockKey>
     for (
-        installation_blocks::organization_namespace_id,
-        installation_blocks::organization_id,
         installation_blocks::installation_namespace_id,
         installation_blocks::installation_id,
     ) {
         type Output = <(
-            installation_blocks::organization_namespace_id,
-            installation_blocks::organization_id,
             installation_blocks::installation_namespace_id,
             installation_blocks::installation_id,
         ) as ::diesel::expression_methods::EqAll<
-            (
-                ::rosetta_uuid::Uuid,
-                ::rosetta_uuid::Uuid,
-                ::rosetta_uuid::Uuid,
-                ::rosetta_uuid::Uuid,
-            ),
+            (::rosetta_uuid::Uuid, ::rosetta_uuid::Uuid),
         >>::Output;
         #[inline]
         fn eq_all(self, key: InstallationBlockKey) -> Self::Output {
             ::diesel::expression_methods::EqAll::eq_all(
                 self,
-                (
-                    key.organization_namespace_id,
-                    key.organization_id,
-                    key.installation_namespace_id,
-                    key.installation_id,
-                ),
+                (key.installation_namespace_id, key.installation_id),
             )
         }
     }
@@ -4826,15 +4726,7 @@ pub mod installation_optional_tables_model {
     )]
     ///Optional application tables explicitly accepted by an installation.
     #[table_model(error = ::validation_errors::ValidationError)]
-    #[diesel(
-        primary_key(
-            organization_namespace_id,
-            organization_id,
-            installation_namespace_id,
-            installation_id,
-            table_name
-        )
-    )]
+    #[diesel(primary_key(installation_namespace_id, installation_id, table_name))]
     #[table_model(
         foreign_key(
             (
@@ -4912,8 +4804,6 @@ pub mod installation_optional_tables_model {
         #[must_use]
         pub fn key(&self) -> InstallationOptionalTableKey {
             InstallationOptionalTableKey {
-                organization_namespace_id: self.organization_namespace_id,
-                organization_id: self.organization_id,
                 installation_namespace_id: self.installation_namespace_id,
                 installation_id: self.installation_id,
                 table_name: self.table_name.clone(),
@@ -4924,10 +4814,6 @@ pub mod installation_optional_tables_model {
     #[derive(Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
     #[derive(::serde::Serialize, ::serde::Deserialize)]
     pub struct InstallationOptionalTableKey {
-        ///The `organization_namespace_id` column of the key.
-        pub organization_namespace_id: ::rosetta_uuid::Uuid,
-        ///The `organization_id` column of the key.
-        pub organization_id: ::rosetta_uuid::Uuid,
         ///The `installation_namespace_id` column of the key.
         pub installation_namespace_id: ::rosetta_uuid::Uuid,
         ///The `installation_id` column of the key.
@@ -4951,10 +4837,6 @@ pub mod installation_optional_tables_model {
     where
         T: ::diesel::associations::HasTable<Table = installation_optional_tables::table>
             + ::diesel_builders::SetColumn<
-                installation_optional_tables::organization_namespace_id,
-            >
-            + ::diesel_builders::SetColumn<installation_optional_tables::organization_id>
-            + ::diesel_builders::SetColumn<
                 installation_optional_tables::installation_namespace_id,
             >
             + ::diesel_builders::SetColumn<installation_optional_tables::installation_id>
@@ -4962,12 +4844,6 @@ pub mod installation_optional_tables_model {
     {
         #[inline]
         fn key_ref(&mut self, key: InstallationOptionalTableKey) -> &mut Self {
-            ::diesel_builders::SetColumn::<
-                installation_optional_tables::organization_namespace_id,
-            >::set_column(self, key.organization_namespace_id);
-            ::diesel_builders::SetColumn::<
-                installation_optional_tables::organization_id,
-            >::set_column(self, key.organization_id);
             ::diesel_builders::SetColumn::<
                 installation_optional_tables::installation_namespace_id,
             >::set_column(self, key.installation_namespace_id);
@@ -5009,28 +4885,12 @@ pub mod installation_optional_tables_model {
     where
         T: ::diesel::associations::HasTable<Table = installation_optional_tables::table>
             + ::diesel_builders::TrySetColumn<
-                installation_optional_tables::organization_namespace_id,
-            >
-            + ::diesel_builders::TrySetColumn<
-                installation_optional_tables::organization_id,
-            >
-            + ::diesel_builders::TrySetColumn<
                 installation_optional_tables::installation_namespace_id,
             >
             + ::diesel_builders::TrySetColumn<
                 installation_optional_tables::installation_id,
             >
             + ::diesel_builders::TrySetColumn<installation_optional_tables::table_name>,
-        ::validation_errors::ValidationError: From<
-            <T as ::diesel_builders::ValidateColumn<
-                installation_optional_tables::organization_namespace_id,
-            >>::Error,
-        >,
-        ::validation_errors::ValidationError: From<
-            <T as ::diesel_builders::ValidateColumn<
-                installation_optional_tables::organization_id,
-            >>::Error,
-        >,
         ::validation_errors::ValidationError: From<
             <T as ::diesel_builders::ValidateColumn<
                 installation_optional_tables::installation_namespace_id,
@@ -5053,12 +4913,6 @@ pub mod installation_optional_tables_model {
             key: InstallationOptionalTableKey,
         ) -> Result<&mut Self, ::validation_errors::ValidationError> {
             ::diesel_builders::TrySetColumn::<
-                installation_optional_tables::organization_namespace_id,
-            >::try_set_column(self, key.organization_namespace_id)?;
-            ::diesel_builders::TrySetColumn::<
-                installation_optional_tables::organization_id,
-            >::try_set_column(self, key.organization_id)?;
-            ::diesel_builders::TrySetColumn::<
                 installation_optional_tables::installation_namespace_id,
             >::try_set_column(self, key.installation_namespace_id)?;
             ::diesel_builders::TrySetColumn::<
@@ -5072,38 +4926,22 @@ pub mod installation_optional_tables_model {
     }
     impl ::diesel::expression_methods::EqAll<InstallationOptionalTableKey>
     for (
-        installation_optional_tables::organization_namespace_id,
-        installation_optional_tables::organization_id,
         installation_optional_tables::installation_namespace_id,
         installation_optional_tables::installation_id,
         installation_optional_tables::table_name,
     ) {
         type Output = <(
-            installation_optional_tables::organization_namespace_id,
-            installation_optional_tables::organization_id,
             installation_optional_tables::installation_namespace_id,
             installation_optional_tables::installation_id,
             installation_optional_tables::table_name,
         ) as ::diesel::expression_methods::EqAll<
-            (
-                ::rosetta_uuid::Uuid,
-                ::rosetta_uuid::Uuid,
-                ::rosetta_uuid::Uuid,
-                ::rosetta_uuid::Uuid,
-                String,
-            ),
+            (::rosetta_uuid::Uuid, ::rosetta_uuid::Uuid, String),
         >>::Output;
         #[inline]
         fn eq_all(self, key: InstallationOptionalTableKey) -> Self::Output {
             ::diesel::expression_methods::EqAll::eq_all(
                 self,
-                (
-                    key.organization_namespace_id,
-                    key.organization_id,
-                    key.installation_namespace_id,
-                    key.installation_id,
-                    key.table_name,
-                ),
+                (key.installation_namespace_id, key.installation_id, key.table_name),
             )
         }
     }
@@ -5124,15 +4962,7 @@ pub mod installation_permissions_model {
         ::diesel_builders::prelude::TableModel
     )]
     ///Per-resource-category ceilings on installation access roles.
-    #[diesel(
-        primary_key(
-            organization_namespace_id,
-            organization_id,
-            installation_namespace_id,
-            installation_id,
-            kind
-        )
-    )]
+    #[diesel(primary_key(installation_namespace_id, installation_id, kind))]
     #[table_model(
         foreign_key(
             (
@@ -5178,8 +5008,6 @@ pub mod installation_permissions_model {
         #[must_use]
         pub fn key(&self) -> InstallationPermissionKey {
             InstallationPermissionKey {
-                organization_namespace_id: self.organization_namespace_id,
-                organization_id: self.organization_id,
                 installation_namespace_id: self.installation_namespace_id,
                 installation_id: self.installation_id,
                 kind: self.kind,
@@ -5190,10 +5018,6 @@ pub mod installation_permissions_model {
     #[derive(Copy, Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
     #[derive(::serde::Serialize, ::serde::Deserialize)]
     pub struct InstallationPermissionKey {
-        ///The `organization_namespace_id` column of the key.
-        pub organization_namespace_id: ::rosetta_uuid::Uuid,
-        ///The `organization_id` column of the key.
-        pub organization_id: ::rosetta_uuid::Uuid,
         ///The `installation_namespace_id` column of the key.
         pub installation_namespace_id: ::rosetta_uuid::Uuid,
         ///The `installation_id` column of the key.
@@ -5217,21 +5041,12 @@ pub mod installation_permissions_model {
     where
         T: ::diesel::associations::HasTable<Table = installation_permissions::table>
             + ::diesel_builders::SetColumn<
-                installation_permissions::organization_namespace_id,
-            > + ::diesel_builders::SetColumn<installation_permissions::organization_id>
-            + ::diesel_builders::SetColumn<
                 installation_permissions::installation_namespace_id,
             > + ::diesel_builders::SetColumn<installation_permissions::installation_id>
             + ::diesel_builders::SetColumn<installation_permissions::kind>,
     {
         #[inline]
         fn key_ref(&mut self, key: InstallationPermissionKey) -> &mut Self {
-            ::diesel_builders::SetColumn::<
-                installation_permissions::organization_namespace_id,
-            >::set_column(self, key.organization_namespace_id);
-            ::diesel_builders::SetColumn::<
-                installation_permissions::organization_id,
-            >::set_column(self, key.organization_id);
             ::diesel_builders::SetColumn::<
                 installation_permissions::installation_namespace_id,
             >::set_column(self, key.installation_namespace_id);
@@ -5246,22 +5061,16 @@ pub mod installation_permissions_model {
     }
     impl ::diesel::expression_methods::EqAll<InstallationPermissionKey>
     for (
-        installation_permissions::organization_namespace_id,
-        installation_permissions::organization_id,
         installation_permissions::installation_namespace_id,
         installation_permissions::installation_id,
         installation_permissions::kind,
     ) {
         type Output = <(
-            installation_permissions::organization_namespace_id,
-            installation_permissions::organization_id,
             installation_permissions::installation_namespace_id,
             installation_permissions::installation_id,
             installation_permissions::kind,
         ) as ::diesel::expression_methods::EqAll<
             (
-                ::rosetta_uuid::Uuid,
-                ::rosetta_uuid::Uuid,
                 ::rosetta_uuid::Uuid,
                 ::rosetta_uuid::Uuid,
                 ::connetto_schema::authz_resource_kind::ResourceKind,
@@ -5271,13 +5080,7 @@ pub mod installation_permissions_model {
         fn eq_all(self, key: InstallationPermissionKey) -> Self::Output {
             ::diesel::expression_methods::EqAll::eq_all(
                 self,
-                (
-                    key.organization_namespace_id,
-                    key.organization_id,
-                    key.installation_namespace_id,
-                    key.installation_id,
-                    key.kind,
-                ),
+                (key.installation_namespace_id, key.installation_id, key.kind),
             )
         }
     }
@@ -7890,15 +7693,7 @@ pub mod team_members_model {
         ::diesel_builders::prelude::TableModel
     )]
     ///Organization members assigned a role in a team.
-    #[diesel(
-        primary_key(
-            organization_namespace_id,
-            organization_id,
-            team_namespace_id,
-            team_id,
-            user_id
-        )
-    )]
+    #[diesel(primary_key(team_namespace_id, team_id, user_id))]
     #[table_model(
         foreign_key(
             (organization_namespace_id, organization_id, team_namespace_id, team_id),
@@ -7947,8 +7742,6 @@ pub mod team_members_model {
         #[must_use]
         pub fn key(&self) -> TeamMemberKey {
             TeamMemberKey {
-                organization_namespace_id: self.organization_namespace_id,
-                organization_id: self.organization_id,
                 team_namespace_id: self.team_namespace_id,
                 team_id: self.team_id,
                 user_id: self.user_id,
@@ -7969,10 +7762,6 @@ pub mod team_members_model {
     #[derive(Copy, Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
     #[derive(::serde::Serialize, ::serde::Deserialize)]
     pub struct TeamMemberKey {
-        ///The `organization_namespace_id` column of the key.
-        pub organization_namespace_id: ::rosetta_uuid::Uuid,
-        ///The `organization_id` column of the key.
-        pub organization_id: ::rosetta_uuid::Uuid,
         ///The `team_namespace_id` column of the key.
         pub team_namespace_id: ::rosetta_uuid::Uuid,
         ///The `team_id` column of the key.
@@ -7995,20 +7784,12 @@ pub mod team_members_model {
     impl<T> SetTeamMemberKey for T
     where
         T: ::diesel::associations::HasTable<Table = team_members::table>
-            + ::diesel_builders::SetColumn<team_members::organization_namespace_id>
-            + ::diesel_builders::SetColumn<team_members::organization_id>
             + ::diesel_builders::SetColumn<team_members::team_namespace_id>
             + ::diesel_builders::SetColumn<team_members::team_id>
             + ::diesel_builders::SetColumn<team_members::user_id>,
     {
         #[inline]
         fn key_ref(&mut self, key: TeamMemberKey) -> &mut Self {
-            ::diesel_builders::SetColumn::<
-                team_members::organization_namespace_id,
-            >::set_column(self, key.organization_namespace_id);
-            ::diesel_builders::SetColumn::<
-                team_members::organization_id,
-            >::set_column(self, key.organization_id);
             ::diesel_builders::SetColumn::<
                 team_members::team_namespace_id,
             >::set_column(self, key.team_namespace_id);
@@ -8022,39 +7803,19 @@ pub mod team_members_model {
         }
     }
     impl ::diesel::expression_methods::EqAll<TeamMemberKey>
-    for (
-        team_members::organization_namespace_id,
-        team_members::organization_id,
-        team_members::team_namespace_id,
-        team_members::team_id,
-        team_members::user_id,
-    ) {
+    for (team_members::team_namespace_id, team_members::team_id, team_members::user_id) {
         type Output = <(
-            team_members::organization_namespace_id,
-            team_members::organization_id,
             team_members::team_namespace_id,
             team_members::team_id,
             team_members::user_id,
         ) as ::diesel::expression_methods::EqAll<
-            (
-                ::rosetta_uuid::Uuid,
-                ::rosetta_uuid::Uuid,
-                ::rosetta_uuid::Uuid,
-                ::rosetta_uuid::Uuid,
-                ::rosetta_uuid::Uuid,
-            ),
+            (::rosetta_uuid::Uuid, ::rosetta_uuid::Uuid, ::rosetta_uuid::Uuid),
         >>::Output;
         #[inline]
         fn eq_all(self, key: TeamMemberKey) -> Self::Output {
             ::diesel::expression_methods::EqAll::eq_all(
                 self,
-                (
-                    key.organization_namespace_id,
-                    key.organization_id,
-                    key.team_namespace_id,
-                    key.team_id,
-                    key.user_id,
-                ),
+                (key.team_namespace_id, key.team_id, key.user_id),
             )
         }
     }
@@ -8655,16 +8416,7 @@ pub mod user_grants_model {
     )]
     ///Resource roles granted directly to individual users.
     #[diesel(belongs_to(connetto_schema::User, foreign_key = user_id))]
-    #[diesel(
-        primary_key(
-            resource_namespace_id,
-            resource_id,
-            resource_kind,
-            organization_namespace_id,
-            organization_id,
-            user_id
-        )
-    )]
+    #[diesel(primary_key(resource_namespace_id, resource_id, user_id))]
     #[table_model(foreign_key((user_id), (::connetto_schema::users::id)))]
     #[table_model(
         foreign_key(
@@ -8734,9 +8486,6 @@ pub mod user_grants_model {
             UserGrantKey {
                 resource_namespace_id: self.resource_namespace_id,
                 resource_id: self.resource_id,
-                resource_kind: self.resource_kind,
-                organization_namespace_id: self.organization_namespace_id,
-                organization_id: self.organization_id,
                 user_id: self.user_id,
             }
         }
@@ -8749,12 +8498,6 @@ pub mod user_grants_model {
         pub resource_namespace_id: ::rosetta_uuid::Uuid,
         ///The `resource_id` column of the key.
         pub resource_id: ::rosetta_uuid::Uuid,
-        ///The `resource_kind` column of the key.
-        pub resource_kind: ::connetto_schema::authz_resource_kind::ResourceKind,
-        ///The `organization_namespace_id` column of the key.
-        pub organization_namespace_id: ::rosetta_uuid::Uuid,
-        ///The `organization_id` column of the key.
-        pub organization_id: ::rosetta_uuid::Uuid,
         ///The `user_id` column of the key.
         pub user_id: ::rosetta_uuid::Uuid,
     }
@@ -8775,9 +8518,6 @@ pub mod user_grants_model {
         T: ::diesel::associations::HasTable<Table = user_grants::table>
             + ::diesel_builders::SetColumn<user_grants::resource_namespace_id>
             + ::diesel_builders::SetColumn<user_grants::resource_id>
-            + ::diesel_builders::SetColumn<user_grants::resource_kind>
-            + ::diesel_builders::SetColumn<user_grants::organization_namespace_id>
-            + ::diesel_builders::SetColumn<user_grants::organization_id>
             + ::diesel_builders::SetColumn<user_grants::user_id>,
     {
         #[inline]
@@ -8789,15 +8529,6 @@ pub mod user_grants_model {
                 user_grants::resource_id,
             >::set_column(self, key.resource_id);
             ::diesel_builders::SetColumn::<
-                user_grants::resource_kind,
-            >::set_column(self, key.resource_kind);
-            ::diesel_builders::SetColumn::<
-                user_grants::organization_namespace_id,
-            >::set_column(self, key.organization_namespace_id);
-            ::diesel_builders::SetColumn::<
-                user_grants::organization_id,
-            >::set_column(self, key.organization_id);
-            ::diesel_builders::SetColumn::<
                 user_grants::user_id,
             >::set_column(self, key.user_id);
             self
@@ -8807,40 +8538,20 @@ pub mod user_grants_model {
     for (
         user_grants::resource_namespace_id,
         user_grants::resource_id,
-        user_grants::resource_kind,
-        user_grants::organization_namespace_id,
-        user_grants::organization_id,
         user_grants::user_id,
     ) {
         type Output = <(
             user_grants::resource_namespace_id,
             user_grants::resource_id,
-            user_grants::resource_kind,
-            user_grants::organization_namespace_id,
-            user_grants::organization_id,
             user_grants::user_id,
         ) as ::diesel::expression_methods::EqAll<
-            (
-                ::rosetta_uuid::Uuid,
-                ::rosetta_uuid::Uuid,
-                ::connetto_schema::authz_resource_kind::ResourceKind,
-                ::rosetta_uuid::Uuid,
-                ::rosetta_uuid::Uuid,
-                ::rosetta_uuid::Uuid,
-            ),
+            (::rosetta_uuid::Uuid, ::rosetta_uuid::Uuid, ::rosetta_uuid::Uuid),
         >>::Output;
         #[inline]
         fn eq_all(self, key: UserGrantKey) -> Self::Output {
             ::diesel::expression_methods::EqAll::eq_all(
                 self,
-                (
-                    key.resource_namespace_id,
-                    key.resource_id,
-                    key.resource_kind,
-                    key.organization_namespace_id,
-                    key.organization_id,
-                    key.user_id,
-                ),
+                (key.resource_namespace_id, key.resource_id, key.user_id),
             )
         }
     }

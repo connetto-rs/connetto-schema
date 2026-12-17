@@ -43,9 +43,9 @@ dependencies = [
 
 [[package]]
 name = "autocfg"
-version = "1.5.1"
+version = "1.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
+checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 
 [[package]]
 name = "barnes-hut-tree"
@@ -225,7 +225,7 @@ checksum = "abd57806937c9cc163efc8ea3910e00a62e2aeb0b8119f1793a978088f8f6b04"
 [[package]]
 name = "diesel"
 version = "2.4.1"
-source = "git+https://github.com/diesel-rs/diesel?branch=upstream%2Fsqlite-table-function-registration#95423a2b055988838870b3cb2f9f717402682cc5"
+source = "git+https://github.com/diesel-rs/diesel?branch=upstream%2Fsqlite-table-function-registration#20551e446bcbdb0b615408d8f2d88000c686dd9d"
 dependencies = [
  "bitflags",
  "byteorder",
@@ -244,7 +244,7 @@ dependencies = [
 [[package]]
 name = "diesel-dynamic-schema"
 version = "0.3.0"
-source = "git+https://github.com/diesel-rs/diesel?branch=upstream%2Fsqlite-table-function-registration#95423a2b055988838870b3cb2f9f717402682cc5"
+source = "git+https://github.com/diesel-rs/diesel?branch=upstream%2Fsqlite-table-function-registration#20551e446bcbdb0b615408d8f2d88000c686dd9d"
 dependencies = [
  "diesel",
 ]
@@ -252,7 +252,7 @@ dependencies = [
 [[package]]
 name = "diesel_attribute_parser"
 version = "0.1.0"
-source = "git+https://github.com/diesel-rs/diesel?branch=upstream%2Fsqlite-table-function-registration#95423a2b055988838870b3cb2f9f717402682cc5"
+source = "git+https://github.com/diesel-rs/diesel?branch=upstream%2Fsqlite-table-function-registration#20551e446bcbdb0b615408d8f2d88000c686dd9d"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -262,7 +262,7 @@ dependencies = [
 [[package]]
 name = "diesel_derives"
 version = "2.4.1"
-source = "git+https://github.com/diesel-rs/diesel?branch=upstream%2Fsqlite-table-function-registration#95423a2b055988838870b3cb2f9f717402682cc5"
+source = "git+https://github.com/diesel-rs/diesel?branch=upstream%2Fsqlite-table-function-registration#20551e446bcbdb0b615408d8f2d88000c686dd9d"
 dependencies = [
  "diesel_attribute_parser",
  "diesel_table_macro_syntax",
@@ -275,7 +275,7 @@ dependencies = [
 [[package]]
 name = "diesel_table_macro_syntax"
 version = "0.4.0"
-source = "git+https://github.com/diesel-rs/diesel?branch=upstream%2Fsqlite-table-function-registration#95423a2b055988838870b3cb2f9f717402682cc5"
+source = "git+https://github.com/diesel-rs/diesel?branch=upstream%2Fsqlite-table-function-registration#20551e446bcbdb0b615408d8f2d88000c686dd9d"
 dependencies = [
  "syn 3.0.10",
 ]
@@ -299,7 +299,7 @@ checksum = "117240f60069e65410b3ae1bb213295bd828f707b5bec6596a1afc8793ce0cbc"
 [[package]]
 name = "dsl_auto_type"
 version = "0.3.0"
-source = "git+https://github.com/diesel-rs/diesel?branch=upstream%2Fsqlite-table-function-registration#95423a2b055988838870b3cb2f9f717402682cc5"
+source = "git+https://github.com/diesel-rs/diesel?branch=upstream%2Fsqlite-table-function-registration#20551e446bcbdb0b615408d8f2d88000c686dd9d"
 dependencies = [
  "darling",
  "either",
@@ -629,7 +629,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 [[package]]
 name = "pg2sqlite"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/pg2sqlite?branch=main#1825a10e101ac949a383760836c5d0591ede2170"
+source = "git+https://github.com/connetto-rs/pg2sqlite?branch=main#275541fa3f214dd02d6d423edb802a1ce8296b3b"
 dependencies = [
  "diesel",
  "pg2sqlite-runtime",
@@ -647,7 +647,7 @@ dependencies = [
 [[package]]
 name = "pg2sqlite-runtime"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/pg2sqlite?branch=main#1825a10e101ac949a383760836c5d0591ede2170"
+source = "git+https://github.com/connetto-rs/pg2sqlite?branch=main#275541fa3f214dd02d6d423edb802a1ce8296b3b"
 dependencies = [
  "diesel",
  "diesel-dynamic-schema",
@@ -943,7 +943,7 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 [[package]]
 name = "sql-traits"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/sql-traits?branch=main#d518015281ecf48ccf24cff79a57cbd881c9029e"
+source = "git+https://github.com/connetto-rs/sql-traits?branch=main#09b35ad00978d49cb7d857c7d70b277ba0073fb1"
 dependencies = [
  "geometric-traits",
  "once_cell",
@@ -955,6 +955,7 @@ dependencies = [
  "sqlparser-expr-eval",
  "sqlparser-plpgsql",
  "sqlparser-plpgsql-dataflow",
+ "sqlparser-walk",
  "sqlstate",
  "stacker",
  "thiserror",
@@ -965,16 +966,17 @@ dependencies = [
 [[package]]
 name = "sql-values"
 version = "0.9.0"
-source = "git+https://github.com/connetto-rs/sql-values?branch=main#9f7607310fa5d2907c48bd2dfa8af51e3322de58"
+source = "git+https://github.com/connetto-rs/sql-values?branch=main#57cd9f3c96c3b95a5c2189ec14e57b95e7a1b0c6"
 dependencies = [
  "jiff 0.2.46",
+ "sqlstate",
  "thiserror",
 ]
 
 [[package]]
 name = "sqlippy"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/SQLippy?branch=main#e89e29b9b5fc8c6b029cf9a170f65eb093c404b2"
+source = "git+https://github.com/connetto-rs/SQLippy?branch=main#94a7958ef5477ce18443e02c628dc9231373244f"
 dependencies = [
  "heck",
  "inflection-rs",
@@ -989,9 +991,9 @@ dependencies = [
 
 [[package]]
 name = "sqlite-wasm-rs"
-version = "0.6.3"
+version = "0.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a6cd504cecbfe7eef649988840f9a6cb768d11085efec138f8e99f160632d867"
+checksum = "96a699020b511fe064f00451f05c8730f19da4d06a1c979e601737569e8ab468"
 dependencies = [
  "cc",
  "rsqlite-vfs",
@@ -1000,7 +1002,7 @@ dependencies = [
 [[package]]
 name = "sqlparser"
 version = "0.64.0"
-source = "git+https://github.com/apache/datafusion-sqlparser-rs?branch=main#2883117f7c199c8b4dddfc5484337687770dc1ce"
+source = "git+https://github.com/apache/datafusion-sqlparser-rs?branch=main#c397e87769ae53d14d3f38fd995a7007c2255815"
 dependencies = [
  "log",
  "recursive",
@@ -1009,35 +1011,39 @@ dependencies = [
 
 [[package]]
 name = "sqlparser-canonicalize"
-version = "0.2.1"
-source = "git+https://github.com/connetto-rs/sqlparser-canonicalize?branch=main#9ff2a0bcb9b5e579faf541f4463aa70b0e8a8730"
+version = "0.3.0"
+source = "git+https://github.com/connetto-rs/sqlparser-canonicalize?branch=main#43091f4251e7c47e3e468f9224c2b563c93e31e9"
 dependencies = [
  "recursive",
  "seahash",
  "sql-values",
  "sqlparser",
  "sqlparser-expr-eval",
+ "sqlparser-walk",
  "thiserror",
 ]
 
 [[package]]
 name = "sqlparser-expr-eval"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/sqlparser-expr-eval?branch=main#118b8c403139f4bc7e2cf6491902c64ab63dfeb5"
+source = "git+https://github.com/connetto-rs/sqlparser-expr-eval?branch=main#ab4d8a027c63d5c7ecf2d835ece8051cd95941ff"
 dependencies = [
  "quine-mc_cluskey",
  "recursive",
  "rpds",
  "sql-values",
  "sqlparser",
+ "sqlparser-walk",
+ "sqlstate",
 ]
 
 [[package]]
 name = "sqlparser-plpgsql"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/sqlparser-plpgsql?branch=main#6b1c998713848831ba2c85909d202601bc89dbe8"
+source = "git+https://github.com/connetto-rs/sqlparser-plpgsql?branch=main#83a285db4bdbbc05bbf46d700431fd48c86acda0"
 dependencies = [
  "sqlparser",
+ "sqlparser-walk",
  "sqlstate",
  "thiserror",
 ]
@@ -1045,19 +1051,28 @@ dependencies = [
 [[package]]
 name = "sqlparser-plpgsql-dataflow"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/sqlparser-plpgsql-dataflow?branch=main#eeeb233ad41261e5034cd1952c9aa3cf7f986af0"
+source = "git+https://github.com/connetto-rs/sqlparser-plpgsql-dataflow?branch=main#57db5fb071920092c0ff532e0ec534b1ce5c1db5"
 dependencies = [
  "sqlparser",
  "sqlparser-expr-eval",
  "sqlparser-plpgsql",
+ "sqlparser-walk",
  "sqlstate",
  "thiserror",
 ]
 
 [[package]]
+name = "sqlparser-walk"
+version = "0.1.0"
+source = "git+https://github.com/connetto-rs/sqlparser-walk?branch=main#29424188e8bebc2a510acd5919fdbbd725ac428b"
+dependencies = [
+ "sqlparser",
+]
+
+[[package]]
 name = "sqlparser_derive"
 version = "0.7.0"
-source = "git+https://github.com/apache/datafusion-sqlparser-rs?branch=main#2883117f7c199c8b4dddfc5484337687770dc1ce"
+source = "git+https://github.com/apache/datafusion-sqlparser-rs?branch=main#c397e87769ae53d14d3f38fd995a7007c2255815"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1067,7 +1082,7 @@ dependencies = [
 [[package]]
 name = "sqlstate"
 version = "0.2.0"
-source = "git+https://github.com/diesel-rs/diesel?branch=upstream%2Fsqlite-table-function-registration#95423a2b055988838870b3cb2f9f717402682cc5"
+source = "git+https://github.com/diesel-rs/diesel?branch=upstream%2Fsqlite-table-function-registration#20551e446bcbdb0b615408d8f2d88000c686dd9d"
 
 [[package]]
 name = "stable_deref_trait"

@@ -19,12 +19,12 @@ fn lint(
     constrainer: fn(Deployment) -> DefaultConstrainer<ParserDB>,
 ) -> usize {
     let cluster_database =
-        ParserDB::parse::<PostgreSqlDialect>(cluster).expect("cluster bootstrap parses");
+        ParserDB::parse(&PostgreSqlDialect {}, cluster).expect("cluster bootstrap parses");
     let schema = cluster.to_owned()
         + &connetto_schema_lint::reader_bootstrap()
         + slices
         + &connetto_schema_lint::reader_revokes();
-    let database = ParserDB::parse::<PostgreSqlDialect>(&schema).expect("schema parses");
+    let database = ParserDB::parse(&PostgreSqlDialect {}, &schema).expect("schema parses");
     let findings = constrainer(deployment(&cluster_database)).diagnostics(&database);
     for finding in &findings {
         println!("{name}: {finding}");

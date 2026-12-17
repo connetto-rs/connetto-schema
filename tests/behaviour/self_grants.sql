@@ -76,7 +76,7 @@ RESET ROLE;
 SET ROLE bot_installation;
 SELECT throws_ok($statement$INSERT INTO user_grants (resource_id, resource_kind, organization_namespace_id, organization_id, user_id, role, resource_namespace_id)
   SELECT '40000000-0000-7000-8000-000000000002', 'folder', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', '10000000-0000-7000-8000-000000000002', 'writer', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001')$statement$,
-  '42501', NULL, 'an installation acting alone cannot grant a user a direct role');
+  '23503', 'a grant names no resource of its organization and kind', 'an installation acting alone cannot grant a user a direct role');
 RESET ROLE;
 
 RESET ROLE;

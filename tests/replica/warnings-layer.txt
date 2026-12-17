@@ -406,6 +406,8 @@ dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothi
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
@@ -985,6 +987,8 @@ dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothi
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
@@ -1246,6 +1250,8 @@ kept POLICY apps_select on apps reads rows of app_installations through visible_
 kept POLICY apps_insert on apps reads rows of app_installations through caller_namespace() calling caller_namespace(), which TRIGGER installation_optional_tables_valid on installation_optional_tables changes on the server alone, so the replica decides on them as they were before
 kept POLICY grantees_select on grantees reads rows of app_installations, which TRIGGER installation_optional_tables_valid on installation_optional_tables changes on the server alone, so the replica decides on them as they were before
 kept POLICY installation_blocks_insert on installation_blocks reads rows of app_installations, which TRIGGER installation_optional_tables_valid on installation_optional_tables changes on the server alone, so the replica decides on them as they were before
+kept POLICY installation_optional_tables_insert on installation_optional_tables reads rows of app_installations, which TRIGGER installation_optional_tables_valid on installation_optional_tables changes on the server alone, so the replica decides on them as they were before
+kept POLICY installation_permissions_insert on installation_permissions reads rows of app_installations, which TRIGGER installation_optional_tables_valid on installation_optional_tables changes on the server alone, so the replica decides on them as they were before
 kept POLICY invitations_insert on invitations reads rows of app_installations through caller_namespace() calling caller_namespace(), which TRIGGER installation_optional_tables_valid on installation_optional_tables changes on the server alone, so the replica decides on them as they were before
 kept POLICY namespaces_select on namespaces reads rows of app_installations through caller_namespace() calling caller_namespace(), which TRIGGER installation_optional_tables_valid on installation_optional_tables changes on the server alone, so the replica decides on them as they were before
 kept POLICY organizations_insert on organizations reads rows of app_installations through caller_namespace() calling caller_namespace(), which TRIGGER installation_optional_tables_valid on installation_optional_tables changes on the server alone, so the replica decides on them as they were before
@@ -1277,6 +1283,8 @@ kept POLICY apps_select on apps reads rows of app_installations through visible_
 kept POLICY apps_insert on apps reads rows of app_installations through caller_namespace() calling caller_namespace(), which TRIGGER installation_optional_tables_valid_update on installation_optional_tables changes on the server alone, so the replica decides on them as they were before
 kept POLICY grantees_select on grantees reads rows of app_installations, which TRIGGER installation_optional_tables_valid_update on installation_optional_tables changes on the server alone, so the replica decides on them as they were before
 kept POLICY installation_blocks_insert on installation_blocks reads rows of app_installations, which TRIGGER installation_optional_tables_valid_update on installation_optional_tables changes on the server alone, so the replica decides on them as they were before
+kept POLICY installation_optional_tables_insert on installation_optional_tables reads rows of app_installations, which TRIGGER installation_optional_tables_valid_update on installation_optional_tables changes on the server alone, so the replica decides on them as they were before
+kept POLICY installation_permissions_insert on installation_permissions reads rows of app_installations, which TRIGGER installation_optional_tables_valid_update on installation_optional_tables changes on the server alone, so the replica decides on them as they were before
 kept POLICY invitations_insert on invitations reads rows of app_installations through caller_namespace() calling caller_namespace(), which TRIGGER installation_optional_tables_valid_update on installation_optional_tables changes on the server alone, so the replica decides on them as they were before
 kept POLICY namespaces_select on namespaces reads rows of app_installations through caller_namespace() calling caller_namespace(), which TRIGGER installation_optional_tables_valid_update on installation_optional_tables changes on the server alone, so the replica decides on them as they were before
 kept POLICY organizations_insert on organizations reads rows of app_installations through caller_namespace() calling caller_namespace(), which TRIGGER installation_optional_tables_valid_update on installation_optional_tables changes on the server alone, so the replica decides on them as they were before
@@ -1308,6 +1316,8 @@ kept POLICY apps_select on apps reads rows of app_installations through visible_
 kept POLICY apps_insert on apps reads rows of app_installations through caller_namespace() calling caller_namespace(), which TRIGGER app_installations_optional_acceptance on app_installations changes on the server alone, so the replica decides on them as they were before
 kept POLICY grantees_select on grantees reads rows of app_installations, which TRIGGER app_installations_optional_acceptance on app_installations changes on the server alone, so the replica decides on them as they were before
 kept POLICY installation_blocks_insert on installation_blocks reads rows of app_installations, which TRIGGER app_installations_optional_acceptance on app_installations changes on the server alone, so the replica decides on them as they were before
+kept POLICY installation_optional_tables_insert on installation_optional_tables reads rows of app_installations, which TRIGGER app_installations_optional_acceptance on app_installations changes on the server alone, so the replica decides on them as they were before
+kept POLICY installation_permissions_insert on installation_permissions reads rows of app_installations, which TRIGGER app_installations_optional_acceptance on app_installations changes on the server alone, so the replica decides on them as they were before
 kept POLICY invitations_insert on invitations reads rows of app_installations through caller_namespace() calling caller_namespace(), which TRIGGER app_installations_optional_acceptance on app_installations changes on the server alone, so the replica decides on them as they were before
 kept POLICY namespaces_select on namespaces reads rows of app_installations through caller_namespace() calling caller_namespace(), which TRIGGER app_installations_optional_acceptance on app_installations changes on the server alone, so the replica decides on them as they were before
 kept POLICY organizations_insert on organizations reads rows of app_installations through caller_namespace() calling caller_namespace(), which TRIGGER app_installations_optional_acceptance on app_installations changes on the server alone, so the replica decides on them as they were before
@@ -1732,6 +1742,8 @@ dropped empty trigger body: the translated trigger body has no statements left, 
 dropped empty trigger body: the translated trigger body has no statements left, so the trigger does nothing. SQLite rejects an empty BEGIN END, so it carries SELECT NULL instead.
 dropped empty trigger body: the translated trigger body has no statements left, so the trigger does nothing. SQLite rejects an empty BEGIN END, so it carries SELECT NULL instead.
 dropped empty trigger body: the translated trigger body has no statements left, so the trigger does nothing. SQLite rejects an empty BEGIN END, so it carries SELECT NULL instead.
+dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
@@ -2406,6 +2418,8 @@ dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothi
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
@@ -3005,6 +3019,8 @@ dropped empty trigger body: the translated trigger body has no statements left, 
 dropped empty trigger body: the translated trigger body has no statements left, so the trigger does nothing. SQLite rejects an empty BEGIN END, so it carries SELECT NULL instead.
 dropped empty trigger body: the translated trigger body has no statements left, so the trigger does nothing. SQLite rejects an empty BEGIN END, so it carries SELECT NULL instead.
 dropped empty trigger body: the translated trigger body has no statements left, so the trigger does nothing. SQLite rejects an empty BEGIN END, so it carries SELECT NULL instead.
+dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.

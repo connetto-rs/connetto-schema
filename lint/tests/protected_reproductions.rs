@@ -6,7 +6,7 @@ use connetto_schema_lint::{
 use connetto_schema_source::{bootstrap, slices};
 
 fn report(sql: &str, deployment: Deployment, rule: &str) -> Vec<String> {
-    let database = ParserDB::parse::<PostgreSqlDialect>(sql).expect("schema parses");
+    let database = ParserDB::parse(&PostgreSqlDialect {}, sql).expect("schema parses");
     let mut configured = constrainer(deployment);
     for group in connetto_schema_lint::sqlippy::prelude::LintGroup::ALL {
         configured.set_group_level(group, connetto_schema_lint::sqlippy::prelude::Level::Allow);
@@ -53,7 +53,7 @@ CREATE POLICY consent_required ON documents FOR SELECT TO delegated
 #[test]
 fn full_schema_revokes_default_privileges() {
     let bootstrap = bootstrap().unwrap();
-    let cluster = ParserDB::parse::<PostgreSqlDialect>(&bootstrap).unwrap();
+    let cluster = ParserDB::parse(&PostgreSqlDialect {}, &bootstrap).unwrap();
     let source = bootstrap + &reader_bootstrap() + &slices().unwrap();
     assert_eq!(
         report(

@@ -14,7 +14,7 @@ RESET ROLE;
 SELECT has_column('public','apps','listed','apps have explicit listing');
 SELECT hasnt_column('public','apps','wake_url','wake endpoint is private child data');
 SELECT has_table('public','app_wake_endpoints','wake endpoints have their own policy boundary');
-SELECT col_is_pk('public','installation_optional_tables',ARRAY['organization_namespace_id','organization_id','installation_namespace_id','installation_id','table_name'],'optional acceptance key starts with organization');
+SELECT col_is_pk('public','installation_optional_tables',ARRAY['installation_namespace_id','installation_id','table_name'],'optional acceptance key is the installation and table');
 INSERT INTO app_registration_codes(namespace_id,id,app_namespace_id,app_id,organization_namespace_id,organization_id,code_hash,created_by_id,expires_at) VALUES
 (:'namespace','70000000-0000-7000-8000-000000000001',:'namespace','80000000-0000-7000-8000-000000000001',:'namespace','20000000-0000-7000-8000-000000000001',sha256('secret'::bytea),'10000000-0000-7000-8000-000000000001',now()+interval '30 minutes');
 SELECT lives_ok(format($statement$INSERT INTO app_registration_codes(namespace_id,id,app_namespace_id,app_id,organization_namespace_id,organization_id,code_hash,created_by_id,expires_at) VALUES (%L,'70000000-0000-7000-8000-000000000002',%L,'80000000-0000-7000-8000-000000000002',%L,'20000000-0000-7000-8000-000000000001',sha256('secret'::bytea),'10000000-0000-7000-8000-000000000001',now()+interval '30 minutes')$statement$,:'namespace',:'namespace',:'namespace'),'code hashes are not globally unique');

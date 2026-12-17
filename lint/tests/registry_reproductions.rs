@@ -1,7 +1,7 @@
 use connetto_schema_lint::{sqlippy::prelude::*, sqlparser::dialect::PostgreSqlDialect};
 
 fn findings(schema: &str, deployment: Deployment, rule: &str) -> Vec<String> {
-    let database = ParserDB::parse::<PostgreSqlDialect>(schema).expect("schema parses");
+    let database = ParserDB::parse(&PostgreSqlDialect {}, schema).expect("schema parses");
     let mut constrainer = DefaultConstrainer::<ParserDB>::default();
     constrainer.set_deployment(deployment);
     constrainer.set_group_level(LintGroup::Pedantic, Level::Warn);
@@ -19,7 +19,7 @@ fn findings(schema: &str, deployment: Deployment, rule: &str) -> Vec<String> {
 fn separately_bootstrapped_roles_report_ungranted_timestamp_writes() {
     let bootstrap =
         "CREATE ROLE authenticated NOLOGIN; CREATE ROLE authz_writer NOLOGIN BYPASSRLS;";
-    let cluster = ParserDB::parse::<PostgreSqlDialect>(bootstrap).expect("bootstrap parses");
+    let cluster = ParserDB::parse(&PostgreSqlDialect {}, bootstrap).expect("bootstrap parses");
     let schema = r"
 CREATE TABLE organizations (id UUID PRIMARY KEY, founded_at TIMESTAMPTZ);
 REVOKE ALL ON organizations FROM PUBLIC;

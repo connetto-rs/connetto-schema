@@ -107,10 +107,6 @@ const PARENT_KEYS: &[(&str, &str)] = &[
     ),
     (
         "team_members",
-        "team_members_organization_namespace_id_organization_id_tea_fkey",
-    ),
-    (
-        "team_members",
         "team_members_organization_namespace_id_organization_id_use_fkey",
     ),
 ];

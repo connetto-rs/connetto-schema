@@ -39,7 +39,7 @@ INSERT INTO app_installations (namespace_id, id, app_namespace_id, app_id, organ
   (:'namespace', :'other_installation', :'namespace', :'other_app', :'namespace', :'other_organization', 1);
 INSERT INTO installation_permissions
 SELECT namespace_id, id, organization_namespace_id, organization_id, kinds.kind, 'admin'
-FROM app_installations CROSS JOIN unnest(enum_range(NULL::authz.resource_kind)) AS kinds(kind);
+FROM app_installations CROSS JOIN unnest('{organization,folder,project,ownable}'::authz.resource_kind[]) AS kinds(kind);
 INSERT INTO user_grants (resource_namespace_id, resource_id, resource_kind, organization_namespace_id, organization_id, user_id, role) VALUES
   (:'namespace', :'organization', 'organization', :'namespace', :'organization', :'subject', 'admin'),
   (:'namespace', :'other_organization', 'organization', :'namespace', :'other_organization', :'subject', 'admin');
@@ -70,12 +70,16 @@ SELECT is((SELECT count(*) FROM pg_temp.resources_with(required_role)), 4::bigin
 FROM unnest(enum_range(NULL::authz.role)) AS roles(required_role);
 SELECT set_eq($query$WITH changed AS (UPDATE resources SET writers_can_share = true RETURNING kind::text) SELECT kind FROM changed$query$,
   $expected$VALUES ('organization'::text), ('folder'), ('project'), ('ownable')$expected$, 'admin can update every inherited resource kind');
-SELECT lives_ok(format('INSERT INTO resources (namespace_id, id, kind, organization_namespace_id, organization_id, parent_namespace_id, parent_id, parent_kind, created_by_id) VALUES (%L, %L, ''ownable'', %L, %L, %L, %L, ''project'', %L)',
-  :'subject_namespace', '60000000-0000-7000-8000-000000000099', :'namespace', :'organization', :'namespace', :'project', :'subject'), 'delegated user creates an attributed ownable');
+SELECT lives_ok(format('INSERT INTO resources (namespace_id, id, kind, organization_namespace_id, organization_id, parent_namespace_id, parent_id, parent_kind, created_by_id, created_by_installation_namespace_id, created_by_installation_id) VALUES (%L, %L, ''ownable'', %L, %L, %L, %L, ''project'', %L, %L, %L)',
+  :'subject_namespace', '60000000-0000-7000-8000-000000000099', :'namespace', :'organization', :'namespace', :'project', :'subject', :'namespace', :'installation'), 'delegated user creates an ownable attributed to the user and the installation');
 SELECT results_eq($query$DELETE FROM resources WHERE id = '60000000-0000-7000-8000-000000000099' RETURNING id::text$query$,
   $expected$VALUES ('60000000-0000-7000-8000-000000000099'::text)$expected$, 'delegated admin deletes its created ownable');
 SELECT throws_ok(format('INSERT INTO resources (namespace_id, id, kind, organization_namespace_id, organization_id, parent_namespace_id, parent_id, parent_kind, created_by_id) VALUES (%L, %L, ''ownable'', %L, %L, %L, %L, ''project'', %L)',
   :'subject_namespace', '60000000-0000-7000-8000-000000000098', :'namespace', :'organization', :'namespace', :'project', :'founder'), '42501', NULL, 'delegated user cannot attribute creation to another user');
+SELECT throws_ok(format('INSERT INTO resources (namespace_id, id, kind, organization_namespace_id, organization_id, parent_namespace_id, parent_id, parent_kind, created_by_id) VALUES (%L, %L, ''ownable'', %L, %L, %L, %L, ''project'', %L)',
+  :'subject_namespace', '60000000-0000-7000-8000-000000000098', :'namespace', :'organization', :'namespace', :'project', :'subject'), '42501', NULL, 'delegated creation cannot omit the acting installation');
+SELECT throws_ok(format('INSERT INTO resources (namespace_id, id, kind, organization_namespace_id, organization_id, parent_namespace_id, parent_id, parent_kind, created_by_id, created_by_installation_namespace_id, created_by_installation_id) VALUES (%L, %L, ''ownable'', %L, %L, %L, %L, ''project'', %L, %L, %L)',
+  :'subject_namespace', '60000000-0000-7000-8000-000000000098', :'namespace', :'organization', :'namespace', :'project', :'subject', :'namespace', :'sibling'), '42501', NULL, 'delegated creation cannot name another installation');
 SELECT throws_ok(format('INSERT INTO resources (namespace_id, id, kind, organization_namespace_id, organization_id, parent_namespace_id, parent_id, parent_kind, created_by_installation_namespace_id, created_by_installation_id) VALUES (%L, %L, ''ownable'', %L, %L, %L, %L, ''project'', %L, %L)',
   :'subject_namespace', '60000000-0000-7000-8000-000000000098', :'namespace', :'organization', :'namespace', :'project', :'namespace', :'installation'), '42501', NULL, 'delegated user cannot claim installation creation');
 SELECT throws_ok(format('INSERT INTO grants (resource_namespace_id, resource_id, resource_kind, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id, grantee_kind, role) VALUES (%L, %L, ''project'', %L, %L, %L, %L, ''installation'', ''reader'')',
@@ -101,16 +105,16 @@ SET ROLE delegated;
 SELECT is((SELECT count(*) FROM resources), 4::bigint, 'reader maximum role retains reads');
 SELECT is_empty($query$SELECT * FROM pg_temp.resources_with('writer')$query$, 'reader maximum role removes writer reach');
 SELECT is_empty($query$UPDATE resources SET writers_can_share = false RETURNING id$query$, 'reader maximum role removes admin writes');
-SELECT throws_ok(format('INSERT INTO resources (namespace_id, id, kind, organization_namespace_id, organization_id, parent_namespace_id, parent_id, parent_kind, created_by_id) VALUES (%L, %L, ''ownable'', %L, %L, %L, %L, ''project'', %L)',
-  :'subject_namespace', '60000000-0000-7000-8000-000000000099', :'namespace', :'organization', :'namespace', :'project', :'subject'), '42501', NULL, 'reader maximum role denies ownable creation');
+SELECT throws_ok(format('INSERT INTO resources (namespace_id, id, kind, organization_namespace_id, organization_id, parent_namespace_id, parent_id, parent_kind, created_by_id, created_by_installation_namespace_id, created_by_installation_id) VALUES (%L, %L, ''ownable'', %L, %L, %L, %L, ''project'', %L, %L, %L)',
+  :'subject_namespace', '60000000-0000-7000-8000-000000000099', :'namespace', :'organization', :'namespace', :'project', :'subject', :'namespace', :'installation'), '42501', NULL, 'reader maximum role denies ownable creation');
 ROLLBACK TO reader_cap;
 SAVEPOINT writer_cap;
 UPDATE installation_permissions SET max_role = 'writer' WHERE installation_id = :'installation';
 SET ROLE delegated;
 SELECT is((SELECT count(*) FROM pg_temp.resources_with('writer')), 4::bigint, 'writer maximum role retains inherited writer reach');
 SELECT is_empty($query$UPDATE resources SET writers_can_share = false RETURNING id$query$, 'writer maximum role denies admin updates');
-SELECT lives_ok(format('INSERT INTO resources (namespace_id, id, kind, organization_namespace_id, organization_id, parent_namespace_id, parent_id, parent_kind, created_by_id) VALUES (%L, %L, ''ownable'', %L, %L, %L, %L, ''project'', %L)',
-  :'subject_namespace', '60000000-0000-7000-8000-000000000099', :'namespace', :'organization', :'namespace', :'project', :'subject'), 'writer maximum role permits ownable creation');
+SELECT lives_ok(format('INSERT INTO resources (namespace_id, id, kind, organization_namespace_id, organization_id, parent_namespace_id, parent_id, parent_kind, created_by_id, created_by_installation_namespace_id, created_by_installation_id) VALUES (%L, %L, ''ownable'', %L, %L, %L, %L, ''project'', %L, %L, %L)',
+  :'subject_namespace', '60000000-0000-7000-8000-000000000099', :'namespace', :'organization', :'namespace', :'project', :'subject', :'namespace', :'installation'), 'writer maximum role permits ownable creation');
 ROLLBACK TO writer_cap;
 SET ROLE delegated;
 SELECT set_config('app.bot_list', 'grants:read,grants:update', true);

@@ -52,7 +52,7 @@ erDiagram
     resources {
         uuid namespace_id PK
         uuid id PK
-        resource_kind kind "organization, folder, project, ownable"
+        resource_kind kind "organization, folder, project, ownable, fork, savepoint, submission, proposal, revision"
         uuid organization_id FK
         uuid parent_namespace_id FK
         uuid parent_id FK

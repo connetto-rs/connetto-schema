@@ -4,8 +4,8 @@ GRANT USAGE ON SCHEMA authz TO anon, authenticated, bot_installation, bot, deleg
 
 -- Ordered access levels for resource grants and installation role ceilings.
 CREATE TYPE authz.role AS ENUM ('reader', 'writer', 'admin');
--- Resource hierarchy categories used by resources and installation permissions.
-CREATE TYPE authz.resource_kind AS ENUM ('organization', 'folder', 'project', 'ownable');
+-- Resource hierarchy categories, the live kinds `organization` to `ownable` followed by the kinds of an ownable's copies.
+CREATE TYPE authz.resource_kind AS ENUM ('organization', 'folder', 'project', 'ownable', 'fork', 'savepoint', 'submission', 'proposal', 'revision');
 -- Principal categories used by grantee identities and resource grants.
 CREATE TYPE authz.grantee_kind AS ENUM ('user', 'installation', 'team', 'organization', 'everyone', 'signed_in', 'link');
 -- Activation states of user memberships in organizations.
@@ -15,7 +15,7 @@ CREATE TYPE authz.team_role AS ENUM ('member', 'admin');
 -- Row change operations recorded in organization and platform audit events.
 CREATE TYPE authz.audit_operation AS ENUM ('INSERT', 'UPDATE', 'DELETE');
 -- Table operations requested by application access lists and checked by scope helpers.
-CREATE TYPE authz.list_verb AS ENUM ('read', 'insert', 'update', 'delete');
+CREATE TYPE authz.list_verb AS ENUM ('read', 'insert', 'update', 'delete', 'propose');
 
 -- Holds no reference to its owner, which names it through `owned_namespace_id`, so a namespace outlives its owner.
 CREATE TABLE namespaces (

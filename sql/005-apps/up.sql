@@ -162,11 +162,12 @@ CREATE TABLE installation_permissions (
   organization_namespace_id UUID NOT NULL,
   -- Identifier of the organization hosting the capped installation.
   organization_id UUID NOT NULL,
-  -- Resource category to which the role ceiling applies.
+  -- Live resource category to which the role ceiling applies, which an ownable's copies share.
   kind authz.resource_kind NOT NULL,
   -- Highest permitted access level, one of `reader`, `writer` or `admin`.
   max_role authz.role NOT NULL,
   PRIMARY KEY (installation_namespace_id, installation_id, kind),
+  CHECK (kind IN ('organization'::authz.resource_kind, 'folder'::authz.resource_kind, 'project'::authz.resource_kind, 'ownable'::authz.resource_kind)),
   FOREIGN KEY (organization_namespace_id, organization_id, installation_namespace_id, installation_id)
     REFERENCES app_installations (organization_namespace_id, organization_id, namespace_id, id) ON DELETE CASCADE
 );

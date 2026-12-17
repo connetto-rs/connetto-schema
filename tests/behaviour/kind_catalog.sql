@@ -62,6 +62,8 @@ SELECT kinds.kind, relation, readable,
   CASE WHEN relation IN ('organizations', 'memberships') THEN '{}'::TEXT[]
     WHEN relation = 'resources' AND kinds.kind = 'bot_installation'
       THEN array_remove(insertable, 'created_by_id') || ARRAY['created_by_installation_namespace_id', 'created_by_installation_id']
+    WHEN relation = 'resources' AND kinds.kind = 'delegated'
+      THEN insertable || ARRAY['created_by_installation_namespace_id', 'created_by_installation_id']
     ELSE insertable END,
   CASE WHEN relation = 'users' THEN '{}'::TEXT[] ELSE updatable END,
   deletable

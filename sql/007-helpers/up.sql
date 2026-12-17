@@ -7,7 +7,7 @@ CREATE FUNCTION authz_private.list_allows(caller_kind TEXT, table_name TEXT, ver
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT caller_kind NOT IN ('bot', 'bot_installation', 'delegated')
     OR coalesce(
-      (current_setting('app.bot_list', true) ~ '^[a-z_][a-z0-9_]*:(read|insert|update|delete)(,[a-z_][a-z0-9_]*:(read|insert|update|delete))*$')
+      (current_setting('app.bot_list', true) ~ '^[a-z_][a-z0-9_]*:(read|insert|update|delete|propose)(,[a-z_][a-z0-9_]*:(read|insert|update|delete|propose))*$')
       AND (table_name || ':' || verb::TEXT) = ANY(string_to_array(current_setting('app.bot_list', true), ',')),
       FALSE)
 $$;

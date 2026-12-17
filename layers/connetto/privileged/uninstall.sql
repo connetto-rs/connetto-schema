@@ -4,7 +4,7 @@
 \set ON_ERROR_STOP 1
 
 DROP PUBLICATION :"publication";
-SELECT public.connetto_oplog_drop_major(:'major'::BIGINT);
+\ir drop-major.sql
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT FROM pg_catalog.pg_inherits WHERE inhparent = 'public.connetto_oplog_entries'::regclass) THEN

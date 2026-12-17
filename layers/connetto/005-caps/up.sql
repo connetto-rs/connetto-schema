@@ -152,6 +152,72 @@ CREATE POLICY connetto_sync_events_bot_block ON connetto_sync_events AS RESTRICT
 CREATE POLICY connetto_sync_events_delegated_consent ON connetto_sync_events AS RESTRICTIVE FOR ALL TO delegated
   USING ((SELECT authz.has_live_consent())) WITH CHECK ((SELECT authz.has_live_consent()));
 
+CREATE POLICY connetto_sync_event_writes_platform_user_block ON connetto_sync_event_writes AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked())) WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY connetto_sync_event_writes_bot_read ON connetto_sync_event_writes AS RESTRICTIVE FOR SELECT TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_sync_event_writes', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_sync_event_writes_bot_insert ON connetto_sync_event_writes AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
+  WITH CHECK ((SELECT authz.list_allows('connetto_sync_event_writes', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_sync_event_writes', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_sync_event_writes_bot_update ON connetto_sync_event_writes AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_sync_event_writes', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_sync_event_writes', 'read'::authz.list_verb)))
+  WITH CHECK ((SELECT authz.list_allows('connetto_sync_event_writes', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_sync_event_writes', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_sync_event_writes_bot_delete ON connetto_sync_event_writes AS RESTRICTIVE FOR DELETE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_sync_event_writes', 'delete'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_sync_event_writes', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_sync_event_writes_bot_block ON connetto_sync_event_writes AS RESTRICTIVE FOR ALL TO bot, bot_installation, delegated
+  USING ((SELECT authz.app_unblocked())) WITH CHECK ((SELECT authz.app_unblocked()));
+
+CREATE POLICY connetto_sync_event_writes_delegated_consent ON connetto_sync_event_writes AS RESTRICTIVE FOR ALL TO delegated
+  USING ((SELECT authz.has_live_consent())) WITH CHECK ((SELECT authz.has_live_consent()));
+
+CREATE POLICY connetto_sync_event_downloads_platform_user_block ON connetto_sync_event_downloads AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked())) WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY connetto_sync_event_downloads_bot_read ON connetto_sync_event_downloads AS RESTRICTIVE FOR SELECT TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_sync_event_downloads', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_sync_event_downloads_bot_insert ON connetto_sync_event_downloads AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
+  WITH CHECK ((SELECT authz.list_allows('connetto_sync_event_downloads', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_sync_event_downloads', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_sync_event_downloads_bot_update ON connetto_sync_event_downloads AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_sync_event_downloads', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_sync_event_downloads', 'read'::authz.list_verb)))
+  WITH CHECK ((SELECT authz.list_allows('connetto_sync_event_downloads', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_sync_event_downloads', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_sync_event_downloads_bot_delete ON connetto_sync_event_downloads AS RESTRICTIVE FOR DELETE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_sync_event_downloads', 'delete'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_sync_event_downloads', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_sync_event_downloads_bot_block ON connetto_sync_event_downloads AS RESTRICTIVE FOR ALL TO bot, bot_installation, delegated
+  USING ((SELECT authz.app_unblocked())) WITH CHECK ((SELECT authz.app_unblocked()));
+
+CREATE POLICY connetto_sync_event_downloads_delegated_consent ON connetto_sync_event_downloads AS RESTRICTIVE FOR ALL TO delegated
+  USING ((SELECT authz.has_live_consent())) WITH CHECK ((SELECT authz.has_live_consent()));
+
+CREATE POLICY connetto_durable_retirements_platform_user_block ON connetto_durable_retirements AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked())) WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY connetto_durable_retirements_bot_read ON connetto_durable_retirements AS RESTRICTIVE FOR SELECT TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_durable_retirements', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_durable_retirements_bot_insert ON connetto_durable_retirements AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
+  WITH CHECK ((SELECT authz.list_allows('connetto_durable_retirements', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_durable_retirements', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_durable_retirements_bot_update ON connetto_durable_retirements AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_durable_retirements', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_durable_retirements', 'read'::authz.list_verb)))
+  WITH CHECK ((SELECT authz.list_allows('connetto_durable_retirements', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_durable_retirements', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_durable_retirements_bot_delete ON connetto_durable_retirements AS RESTRICTIVE FOR DELETE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_durable_retirements', 'delete'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_durable_retirements', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_durable_retirements_bot_block ON connetto_durable_retirements AS RESTRICTIVE FOR ALL TO bot, bot_installation, delegated
+  USING ((SELECT authz.app_unblocked())) WITH CHECK ((SELECT authz.app_unblocked()));
+
+CREATE POLICY connetto_durable_retirements_delegated_consent ON connetto_durable_retirements AS RESTRICTIVE FOR ALL TO delegated
+  USING ((SELECT authz.has_live_consent())) WITH CHECK ((SELECT authz.has_live_consent()));
+
 CREATE POLICY connetto_oplog_entries_platform_user_block ON connetto_oplog_entries AS RESTRICTIVE FOR ALL TO authenticated, delegated
   USING ((SELECT authz.user_unblocked())) WITH CHECK ((SELECT authz.user_unblocked()));
 

@@ -14,8 +14,9 @@ INSERT INTO connetto_writers (user_id, device_key) VALUES ('10000000-0000-7000-8
 INSERT INTO connetto_sync_events (operation, user_id, operator_id)
   VALUES ('data_erased', '10000000-0000-7000-8000-000000000001', '10000000-0000-7000-8000-000000000003');
 RESET ROLE;
+\set major 17
+\ir ../../../layers/connetto/privileged/add-major.sql
 SET ROLE connetto_log_service;
-SELECT public.connetto_oplog_add_major(17);
 INSERT INTO connetto_oplog_rules (major, table_name, fingerprint) VALUES (17, 'resources', 'f1');
 RESET ROLE;
 CREATE ROLE layer_test_migration NOLOGIN;

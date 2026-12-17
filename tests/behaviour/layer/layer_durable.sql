@@ -3,9 +3,12 @@ SET search_path = public, test_tools;
 BEGIN;
 SELECT no_plan();
 
+RESET ROLE;
+\set major 17
+\ir ../../../layers/connetto/privileged/add-major.sql
+\set major 18
+\ir ../../../layers/connetto/privileged/add-major.sql
 SET ROLE connetto_log_service;
-SELECT public.connetto_oplog_add_major(17);
-SELECT public.connetto_oplog_add_major(18);
 
 -- A first install stores the receipt, the major's commit row and its marker in one transaction, as each later receipt does.
 INSERT INTO connetto_oplog_commits (major, commit_lsn, xid, end_lsn) VALUES (17, 100, 5, 120), (18, 100, 5, 120);
@@ -51,8 +54,8 @@ SELECT throws_ok($$INSERT INTO connetto_durable_instances (major, instance, owne
 SELECT throws_ok($$INSERT INTO connetto_durable_instances (major, instance, owner, name, query, binds, alert, tables)
     VALUES (17, 2, '10000000-0000-7000-8000-000000000001', 'long', repeat('x', 65537), '[]', '{}', '{resources}')$$, '23514', NULL,
   'a query''s SQL is bounded');
-SELECT throws_ok('UPDATE connetto_durable_instances SET retired_at = now()', '42501', NULL, 'the retirement time stays the database''s');
-SELECT throws_ok($$UPDATE connetto_durable_instances SET retired_cause = 'expired'$$, '22P02', NULL,
+SELECT throws_ok('UPDATE connetto_durable_retirements SET retired_at = now()', '42501', NULL, 'the retirement time stays the database''s');
+SELECT throws_ok($$UPDATE connetto_durable_retirements SET cause = 'expired'$$, '22P02', NULL,
   'a retirement cause is one the engine names');
 SELECT throws_ok($$UPDATE connetto_durable_failures SET cause = '{}'$$, '42501', NULL, 'a failure is final');
 SELECT throws_ok('UPDATE connetto_durable_instances SET registered_at = now()', '42501', NULL, 'the admission time stays the database''s');
@@ -65,12 +68,27 @@ SELECT throws_ok('SELECT * FROM connetto_durable_receipts_17', '42501', NULL, 'a
 
 DELETE FROM connetto_durable_unread_changes WHERE major = 17;
 DELETE FROM connetto_durable_failures WHERE major = 17;
-SELECT results_eq($$UPDATE connetto_durable_instances SET retired_cause = 'policies_changed'
-    WHERE major = 17 AND retired_at IS NULL RETURNING instance, owner, retired_at = now()$$,
+SELECT results_eq($$INSERT INTO connetto_durable_retirements (major, instance, cause)
+    SELECT major, instance, 'policies_changed' FROM connetto_durable_instances instance
+    WHERE major = 17 AND NOT EXISTS (
+      SELECT FROM connetto_durable_retirements retirement WHERE (retirement.major, retirement.instance) = (instance.major, instance.instance))
+    RETURNING instance, (SELECT owner FROM connetto_durable_instances instance
+      WHERE (instance.major, instance.instance) = (connetto_durable_retirements.major, connetto_durable_retirements.instance)), retired_at = now()$$,
   $$VALUES (1::BIGINT, '10000000-0000-7000-8000-000000000001'::UUID, true)$$,
   'retiring a query stamps its time and answers its owner');
 
-SELECT public.connetto_oplog_drop_major(18);
+INSERT INTO connetto_durable_retirements (major, instance, cause) VALUES (18, 1, 'released');
+SELECT throws_ok('DELETE FROM connetto_durable_retirements', '42501', NULL, 'retirements stay listed');
+SELECT throws_ok($$INSERT INTO connetto_durable_retirements (major, instance, cause) VALUES (17, 2, 'released')$$, '23503', NULL,
+  'retirements belong to an admitted query');
+SELECT throws_ok($$INSERT INTO connetto_durable_retirements (major, instance, retired_at, cause) VALUES (17, 1, now(), 'released')$$,
+  '42501', NULL, 'the service cannot supply a retirement time');
+SELECT lives_ok($$UPDATE connetto_durable_retirements SET cause = 'replaced' WHERE major = 18$$, 'the service can revise a retirement cause');
+RESET ROLE;
+\set major 18
+\ir ../../../layers/connetto/privileged/drop-major.sql
+SET ROLE connetto_log_service;
+SELECT results_eq('SELECT major FROM connetto_durable_retirements', $$VALUES (17::BIGINT)$$, 'dropping one major keeps the other retirements');
 SELECT results_eq('SELECT major FROM connetto_durable_receipts', $$VALUES (17::BIGINT)$$, 'dropping one major keeps the other''s receipt');
 SELECT results_eq('SELECT major FROM connetto_durable_instances', $$VALUES (17::BIGINT)$$, 'dropping one major keeps the other''s queries');
 SELECT is_empty('SELECT FROM connetto_durable_unread_changes UNION ALL SELECT FROM connetto_durable_failures',
@@ -78,7 +96,11 @@ SELECT is_empty('SELECT FROM connetto_durable_unread_changes UNION ALL SELECT FR
 SELECT results_eq('SELECT major, first_receipt FROM connetto_oplog_commits', $$VALUES (17::BIGINT, true)$$,
   'dropping one major drops its marker and keeps the other''s');
 
-SELECT public.connetto_oplog_add_major(18);
+RESET ROLE;
+\set major 18
+\ir ../../../layers/connetto/privileged/add-major.sql
+SET ROLE connetto_log_service;
+SELECT is_empty('SELECT FROM connetto_durable_retirements WHERE major = 18', 'a reprovisioned major starts with no retirements');
 SELECT is_empty('SELECT FROM connetto_durable_receipts WHERE major = 18', 'a reprovisioned major starts with no receipt');
 SELECT is_empty('SELECT FROM connetto_oplog_commits WHERE major = 18 AND first_receipt', 'a reprovisioned major starts with no marker');
 INSERT INTO connetto_durable_instances (major, instance, owner, name, query, binds, alert, tables)
@@ -90,12 +112,12 @@ RESET ROLE;
 SELECT ok(relation.relrowsecurity AND relation.relforcerowsecurity AND relation.relowner = 'connetto_layer_owner'::regrole,
   'row security is forced on partition ' || relation.relname)
 FROM pg_inherits JOIN pg_class relation ON relation.oid = inhrelid
-WHERE inhparent IN ('connetto_durable_receipts'::regclass, 'connetto_durable_instances'::regclass, 'connetto_durable_unread_changes'::regclass,
+WHERE inhparent IN ('connetto_durable_receipts'::regclass, 'connetto_durable_instances'::regclass, 'connetto_durable_retirements'::regclass, 'connetto_durable_unread_changes'::regclass,
   'connetto_durable_failures'::regclass);
 SELECT ok(NOT has_table_privilege(kind, inhrelid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE'), format('%s cannot reach %s', kind, inhrelid::regclass))
 FROM pg_inherits CROSS JOIN unnest(ARRAY['anon', 'authenticated', 'bot', 'bot_installation', 'delegated', 'connetto_sync_service',
   'connetto_file_service', 'connetto_log_service']) AS kinds(kind)
-WHERE inhparent IN ('connetto_durable_receipts'::regclass, 'connetto_durable_instances'::regclass, 'connetto_durable_unread_changes'::regclass,
+WHERE inhparent IN ('connetto_durable_receipts'::regclass, 'connetto_durable_instances'::regclass, 'connetto_durable_retirements'::regclass, 'connetto_durable_unread_changes'::regclass,
   'connetto_durable_failures'::regclass);
 
 SELECT * FROM finish();

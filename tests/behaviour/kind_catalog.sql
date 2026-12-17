@@ -93,8 +93,9 @@ VALUES ('bot_installation', 'invitations', '{*}', '{}', TRUE),
 INSERT INTO expected_access (kind, relation)
 SELECT 'authenticated', relation
 FROM unnest(ARRAY['connetto_epoch', 'connetto_policy_changes', 'connetto_writers', 'connetto_settlements', 'connetto_session_writers',
-  'connetto_courier_notices', 'connetto_sync_events', 'connetto_oplog_entries', 'connetto_oplog_commits', 'connetto_oplog_xids',
-  'connetto_oplog_refusals', 'connetto_oplog_rules', 'connetto_durable_receipts', 'connetto_durable_instances',
+  'connetto_courier_notices', 'connetto_sync_events', 'connetto_sync_event_writes', 'connetto_sync_event_downloads',
+  'connetto_oplog_entries', 'connetto_oplog_commits', 'connetto_oplog_xids',
+  'connetto_oplog_refusals', 'connetto_oplog_rules', 'connetto_durable_receipts', 'connetto_durable_instances', 'connetto_durable_retirements',
   'connetto_durable_unread_changes', 'connetto_durable_failures', 'connetto_file_manifest_chunks', 'connetto_file_chunks',
   'connetto_file_traffic_days']) AS relations(relation)
 WHERE to_regclass('public.' || relation) IS NOT NULL;

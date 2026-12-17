@@ -7,7 +7,10 @@ major=${PERF_MAJOR:-18}
 data=${PERF_DATA:-$root/perf/data}
 cpus=${PERF_CPUS:-4}
 
-exec 8< "$root/perf/run.sh"
+mkdir -p "$data"
+data=$(cd -- "$data" && pwd -P)
+# Runs sharing a data directory take turns, and runs on different data directories never touch each other's container.
+exec 8< "$data"
 flock 8
 
 container=
@@ -33,9 +36,8 @@ psql() {
 # The image ID, since other worktrees retag connetto-schema-test with their own Dockerfile.
 image=$(docker build -q --build-arg "PG_MAJOR=$major" "$root/tests")
 # A container kept by an earlier PERF_KEEP=1 run still mounts the data directory, so it goes first.
-name="connetto-schema-perf-pg$major"
+name="connetto-schema-perf-pg$major-$(printf '%s' "$data" | sha256sum | cut -c1-12)"
 docker rm -f "$name" > /dev/null 2>&1 || true
-mkdir -p "$data"
 docker run --rm -v "$data:/data" "$image" find /data -mindepth 1 -delete
 container=$(docker run -d --name "$name" -p 127.0.0.1::5432 --cpus "$cpus" --cpu-shares 256 --shm-size 1g \
   -e POSTGRES_HOST_AUTH_METHOD=trust -e PGDATA=/data/pgdata -v "$data:/data" \

@@ -124,15 +124,24 @@ CREATE TABLE connetto_durable_instances (
   tables TEXT[] NOT NULL,
   -- Admission time, defaulting to the current transaction time.
   registered_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  -- Retirement time, stamped by the database, or `NULL` while the query is live.
-  retired_at TIMESTAMPTZ,
-  -- Retirement cause, or `NULL` while the query is live.
-  retired_cause connetto_retirement_cause,
-  CHECK ((retired_at IS NULL) = (retired_cause IS NULL)),
   PRIMARY KEY (major, instance)
 ) PARTITION BY LIST (major);
 -- Supports finding a session's declared query by name and binds.
 CREATE INDEX ON connetto_durable_instances(major, owner, name, binds);
+
+-- Retirement of an admitted waking query.
+CREATE TABLE connetto_durable_retirements (
+  -- Schema major whose engine retired the query.
+  major BIGINT NOT NULL CHECK (major > 0),
+  -- Engine instance identifier.
+  instance BIGINT NOT NULL,
+  -- Retirement time stamped by the database.
+  retired_at TIMESTAMPTZ NOT NULL,
+  -- Cause that retired the query.
+  cause connetto_retirement_cause NOT NULL,
+  PRIMARY KEY (major, instance),
+  FOREIGN KEY (major, instance) REFERENCES connetto_durable_instances (major, instance) ON DELETE CASCADE
+) PARTITION BY LIST (major);
 
 -- Newest unacknowledged answer change of each live waking query.
 CREATE TABLE connetto_durable_unread_changes (
@@ -175,6 +184,7 @@ ALTER TABLE connetto_oplog_refusals OWNER TO connetto_layer_owner;
 ALTER TABLE connetto_oplog_rules OWNER TO connetto_layer_owner;
 ALTER TABLE connetto_durable_receipts OWNER TO connetto_layer_owner;
 ALTER TABLE connetto_durable_instances OWNER TO connetto_layer_owner;
+ALTER TABLE connetto_durable_retirements OWNER TO connetto_layer_owner;
 ALTER TABLE connetto_durable_unread_changes OWNER TO connetto_layer_owner;
 ALTER TABLE connetto_durable_failures OWNER TO connetto_layer_owner;
 ALTER TABLE connetto_oplog_entries ENABLE ROW LEVEL SECURITY;
@@ -191,13 +201,15 @@ ALTER TABLE connetto_durable_receipts ENABLE ROW LEVEL SECURITY;
 ALTER TABLE connetto_durable_receipts FORCE ROW LEVEL SECURITY;
 ALTER TABLE connetto_durable_instances ENABLE ROW LEVEL SECURITY;
 ALTER TABLE connetto_durable_instances FORCE ROW LEVEL SECURITY;
+ALTER TABLE connetto_durable_retirements ENABLE ROW LEVEL SECURITY;
+ALTER TABLE connetto_durable_retirements FORCE ROW LEVEL SECURITY;
 ALTER TABLE connetto_durable_unread_changes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE connetto_durable_unread_changes FORCE ROW LEVEL SECURITY;
 ALTER TABLE connetto_durable_failures ENABLE ROW LEVEL SECURITY;
 ALTER TABLE connetto_durable_failures FORCE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE connetto_oplog_entries, connetto_oplog_commits, connetto_oplog_xids, connetto_oplog_refusals, connetto_oplog_rules,
-  connetto_durable_receipts, connetto_durable_instances, connetto_durable_unread_changes, connetto_durable_failures
+  connetto_durable_receipts, connetto_durable_instances, connetto_durable_retirements, connetto_durable_unread_changes, connetto_durable_failures
   FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, authz_mover, identity_writer, app_registrar,
   account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service, connetto_file_service;
 GRANT SELECT, INSERT (major, commit_lsn, xid, ordinal, table_name, op, pk, is_tombstone, event, payload), DELETE
@@ -208,8 +220,9 @@ GRANT SELECT, INSERT, DELETE ON connetto_oplog_refusals TO connetto_log_service;
 GRANT SELECT, INSERT, UPDATE (fingerprint) ON connetto_oplog_rules TO connetto_log_service;
 GRANT SELECT, INSERT, UPDATE (revision, commit_lsn, xid, checkpoint, operation, source, authority)
   ON connetto_durable_receipts TO connetto_log_service;
-GRANT SELECT, INSERT (major, instance, owner, name, query, binds, alert, tables), UPDATE (retired_cause, tables)
+GRANT SELECT, INSERT (major, instance, owner, name, query, binds, alert, tables), UPDATE (tables)
   ON connetto_durable_instances TO connetto_log_service;
+GRANT SELECT, INSERT (major, instance, cause), UPDATE (cause) ON connetto_durable_retirements TO connetto_log_service;
 GRANT SELECT, INSERT, UPDATE (commit_lsn, xid), DELETE ON connetto_durable_unread_changes TO connetto_log_service;
 GRANT SELECT, INSERT, DELETE ON connetto_durable_failures TO connetto_log_service;
 CREATE POLICY connetto_oplog_entries_log_service ON connetto_oplog_entries TO connetto_log_service USING (true) WITH CHECK (true);
@@ -219,69 +232,20 @@ CREATE POLICY connetto_oplog_refusals_log_service ON connetto_oplog_refusals TO 
 CREATE POLICY connetto_oplog_rules_log_service ON connetto_oplog_rules TO connetto_log_service USING (true) WITH CHECK (true);
 CREATE POLICY connetto_durable_receipts_log_service ON connetto_durable_receipts TO connetto_log_service USING (true) WITH CHECK (true);
 CREATE POLICY connetto_durable_instances_log_service ON connetto_durable_instances TO connetto_log_service USING (true) WITH CHECK (true);
+CREATE POLICY connetto_durable_retirements_log_service ON connetto_durable_retirements TO connetto_log_service USING (true) WITH CHECK (true);
 CREATE POLICY connetto_durable_unread_changes_log_service ON connetto_durable_unread_changes TO connetto_log_service USING (true) WITH CHECK (true);
 CREATE POLICY connetto_durable_failures_log_service ON connetto_durable_failures TO connetto_log_service USING (true) WITH CHECK (true);
 
--- Stamps a waking query's retirement time from its cause with the database clock.
-CREATE FUNCTION public.connetto_durable_instances_stamp_retirement() RETURNS TRIGGER
+-- Stamps a waking query's retirement time with the database clock.
+CREATE FUNCTION public.connetto_durable_retirements_stamp_retirement() RETURNS TRIGGER
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
-  IF NEW.retired_cause IS NULL THEN
-    NEW.retired_at := NULL;
-  ELSE
-    NEW.retired_at := now();
-  END IF;
+  NEW.retired_at := now();
   RETURN NEW;
 END
 $$;
-ALTER FUNCTION public.connetto_durable_instances_stamp_retirement() OWNER TO connetto_layer_owner;
-REVOKE ALL ON FUNCTION public.connetto_durable_instances_stamp_retirement() FROM PUBLIC;
+ALTER FUNCTION public.connetto_durable_retirements_stamp_retirement() OWNER TO connetto_layer_owner;
+REVOKE ALL ON FUNCTION public.connetto_durable_retirements_stamp_retirement() FROM PUBLIC;
 -- Setting a query's retirement cause stores the database's time beside it.
-CREATE TRIGGER connetto_durable_instances_stamp_retirement BEFORE INSERT OR UPDATE OF retired_cause ON connetto_durable_instances
-  FOR EACH ROW EXECUTE FUNCTION public.connetto_durable_instances_stamp_retirement();
-
--- Creates the reconnect-log and waking-query partitions of one schema major for `connetto_log_service`, doing nothing for an existing major.
-CREATE FUNCTION public.connetto_oplog_add_major(target_major BIGINT) RETURNS VOID
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-DECLARE
-  parent TEXT;
-BEGIN
-  IF target_major IS NULL OR target_major <= 0 THEN
-    RAISE EXCEPTION 'schema major must be positive' USING ERRCODE = 'check_violation';
-  END IF;
-  FOREACH parent IN ARRAY ARRAY['connetto_oplog_entries', 'connetto_oplog_commits', 'connetto_oplog_xids', 'connetto_oplog_refusals', 'connetto_oplog_rules',
-    'connetto_durable_receipts', 'connetto_durable_instances', 'connetto_durable_unread_changes', 'connetto_durable_failures'] LOOP
-    EXECUTE format('CREATE TABLE IF NOT EXISTS public.%I PARTITION OF public.%I FOR VALUES IN (%s)',
-      parent || '_' || target_major, parent, target_major);
-    EXECUTE format('REVOKE ALL ON TABLE public.%I FROM PUBLIC', parent || '_' || target_major);
-    EXECUTE format('ALTER TABLE public.%I ENABLE ROW LEVEL SECURITY', parent || '_' || target_major);
-    EXECUTE format('ALTER TABLE public.%I FORCE ROW LEVEL SECURITY', parent || '_' || target_major);
-  END LOOP;
-END
-$$;
-ALTER FUNCTION public.connetto_oplog_add_major(BIGINT) OWNER TO connetto_layer_owner;
-
--- Drops the reconnect-log and waking-query partitions of one schema major for `connetto_log_service`, leaving every other major untouched.
-CREATE FUNCTION public.connetto_oplog_drop_major(target_major BIGINT) RETURNS VOID
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-DECLARE
-  parent TEXT;
-BEGIN
-  IF target_major IS NULL OR target_major <= 0 THEN
-    RAISE EXCEPTION 'schema major must be positive' USING ERRCODE = 'check_violation';
-  END IF;
-  -- A referenced partition goes after the partitions referencing it, detached first, since the referencing parent's foreign key depends on it.
-  FOREACH parent IN ARRAY ARRAY['connetto_oplog_entries', 'connetto_oplog_commits', 'connetto_oplog_xids', 'connetto_oplog_refusals', 'connetto_oplog_rules',
-    'connetto_durable_receipts', 'connetto_durable_unread_changes', 'connetto_durable_failures', 'connetto_durable_instances'] LOOP
-    IF to_regclass(format('public.%I', parent || '_' || target_major)) IS NOT NULL THEN
-      EXECUTE format('ALTER TABLE public.%I DETACH PARTITION public.%I', parent, parent || '_' || target_major);
-      EXECUTE format('DROP TABLE public.%I', parent || '_' || target_major);
-    END IF;
-  END LOOP;
-END
-$$;
-ALTER FUNCTION public.connetto_oplog_drop_major(BIGINT) OWNER TO connetto_layer_owner;
-REVOKE ALL ON FUNCTION public.connetto_oplog_add_major(BIGINT), public.connetto_oplog_drop_major(BIGINT)
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, authz_mover, identity_writer, app_registrar,
-  account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service, connetto_file_service;
-GRANT EXECUTE ON FUNCTION public.connetto_oplog_add_major(BIGINT), public.connetto_oplog_drop_major(BIGINT) TO connetto_log_service;
+CREATE TRIGGER connetto_durable_retirements_stamp_retirement BEFORE INSERT OR UPDATE OF cause ON connetto_durable_retirements
+  FOR EACH ROW EXECUTE FUNCTION public.connetto_durable_retirements_stamp_retirement();

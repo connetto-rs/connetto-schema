@@ -32,6 +32,7 @@ SELECT set_eq($$SELECT tablename::TEXT FROM pg_publication_tables WHERE pubname 
   $$SELECT relname::TEXT FROM pg_class JOIN pg_namespace ON pg_namespace.oid = relnamespace
     WHERE nspname = 'public' AND relkind = 'r' AND relname NOT LIKE 'connetto\_%'
     UNION ALL VALUES ('connetto_policy_changes'), ('connetto_writers'), ('connetto_settlements'), ('connetto_sync_events'),
+      ('connetto_sync_event_writes'), ('connetto_sync_event_downloads'),
       ('connetto_file_principal_keys'), ('connetto_file_attachments')$$,
   'the publication carries every core table and the published layer tables');
 SELECT set_eq($$SELECT tablename::TEXT FROM pg_publication_tables WHERE pubname = 'connetto_pub_18'$$,

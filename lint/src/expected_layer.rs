@@ -20,6 +20,14 @@ const SERVICE_POLICIES: &[(&str, &str)] = &[
         "connetto_sync_events_sync_service_insert",
     ),
     (
+        "connetto_sync_event_writes",
+        "connetto_sync_event_writes_sync_service_insert",
+    ),
+    (
+        "connetto_sync_event_downloads",
+        "connetto_sync_event_downloads_sync_service_insert",
+    ),
+    (
         "connetto_oplog_entries",
         "connetto_oplog_entries_log_service",
     ),
@@ -40,6 +48,10 @@ const SERVICE_POLICIES: &[(&str, &str)] = &[
     (
         "connetto_durable_instances",
         "connetto_durable_instances_log_service",
+    ),
+    (
+        "connetto_durable_retirements",
+        "connetto_durable_retirements_log_service",
     ),
     (
         "connetto_durable_unread_changes",
@@ -73,10 +85,6 @@ pub(super) fn allow(constrainer: &mut DefaultConstrainer<ParserDB>) {
             table(policy_table),
             policy,
         );
-    }
-    // The log service creates and drops one major's partitions, which needs the parents' owner (U5, U8)
-    for function in ["connetto_oplog_add_major", "connetto_oplog_drop_major"] {
-        constrainer.allow_function("exposed_definer_over_protected_table", table(function));
     }
     // Deleting a resource deletes its attachments, and deleting an upload deletes its chunk list
     for (child, key) in [

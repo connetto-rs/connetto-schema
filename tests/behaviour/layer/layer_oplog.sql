@@ -6,10 +6,13 @@ SELECT no_plan();
 SET ROLE connetto_log_service;
 SELECT throws_ok($$INSERT INTO connetto_oplog_entries (major, commit_lsn, xid, ordinal, table_name, op, pk, is_tombstone, event, payload)
     VALUES (17, 1, 1, 0, 'resources', 'insert', '\x01', false, '\x02', '\x03')$$, '23514', NULL, 'a major appends only once its partitions exist');
-SELECT public.connetto_oplog_add_major(17);
-SELECT public.connetto_oplog_add_major(18);
-SELECT public.connetto_oplog_add_major(18);
-SELECT throws_ok('SELECT public.connetto_oplog_add_major(0)', '23514', NULL, 'a schema major is positive');
+RESET ROLE;
+\set major 17
+\ir ../../../layers/connetto/privileged/add-major.sql
+\set major 18
+\ir ../../../layers/connetto/privileged/add-major.sql
+\ir ../../../layers/connetto/privileged/add-major.sql
+SET ROLE connetto_log_service;
 
 INSERT INTO connetto_oplog_entries (major, commit_lsn, xid, ordinal, table_name, op, pk, is_tombstone, event, payload)
   VALUES (17, 100, 5, 0, 'resources', 'insert', '\x01', false, '\x02', '\x03'),
@@ -36,7 +39,11 @@ SELECT is((SELECT count(*) FROM connetto_oplog_entries WHERE major = 17), 1::big
 SELECT throws_ok('SELECT * FROM connetto_oplog_entries_17', '42501', NULL, 'a partition is reached only through its family');
 SELECT throws_ok('TRUNCATE connetto_oplog_entries', '42501', NULL, 'the log service cannot truncate the whole family');
 
-SELECT public.connetto_oplog_drop_major(17);
+RESET ROLE;
+\set major 17
+\ir ../../../layers/connetto/privileged/drop-major.sql
+\ir ../../../layers/connetto/privileged/drop-major.sql
+SET ROLE connetto_log_service;
 SELECT results_eq('SELECT major FROM connetto_oplog_entries', $$VALUES (18::BIGINT)$$, 'dropping one major keeps the other''s history');
 SELECT results_eq('SELECT major FROM connetto_oplog_rules', $$VALUES (18::BIGINT)$$, 'dropping one major keeps the other''s rules');
 SELECT is_empty('SELECT FROM connetto_oplog_refusals', 'dropping a major drops its refusals');

@@ -50,6 +50,8 @@ pub const PUBLISHED_TABLES: &[&str] = &[
     "public.connetto_writers",
     "public.connetto_settlements",
     "public.connetto_sync_events",
+    "public.connetto_sync_event_writes",
+    "public.connetto_sync_event_downloads",
     "public.connetto_file_principal_keys",
     "public.connetto_file_attachments",
 ];
@@ -1222,18 +1224,6 @@ pub mod connetto_durable_instances_model {
         #[infallible]
         #[diesel(sql_type = ::rosetta_utc::diesel_impls::TimestampUTC)]
         registered_at: ::rosetta_utc::TimestampUTC,
-        ///Retirement time, stamped by the database, or `NULL` while the query is live.
-        #[table_model(generated)]
-        #[diesel(sql_type = ::rosetta_utc::diesel_impls::TimestampUTC)]
-        retired_at: Option<::rosetta_utc::TimestampUTC>,
-        ///Retirement cause, or `NULL` while the query is live.
-        #[infallible]
-        #[diesel(
-            sql_type = ::connetto_schema_sync::public_connetto_retirement_cause::sql_types::ConnettoRetirementCause
-        )]
-        retired_cause: Option<
-            ::connetto_schema_sync::public_connetto_retirement_cause::ConnettoRetirementCause,
-        >,
     }
     impl ::diesel_builders::ValidateColumn<connetto_durable_instances::major>
     for <connetto_durable_instances::table as ::diesel_builders::TableExt>::NewValues {
@@ -1501,6 +1491,248 @@ pub mod connetto_durable_receipts_model {
 }
 #[cfg(feature = "models")]
 pub use connetto_durable_receipts_model::*;
+#[cfg(feature = "models")]
+pub mod connetto_durable_retirements_model {
+    #[derive(Copy, Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    #[derive(
+        ::diesel::Queryable,
+        ::diesel::Selectable,
+        ::diesel::Identifiable,
+        ::diesel_builders::prelude::TableModel
+    )]
+    ///Retirement of an admitted waking query.
+    #[table_model(ancestors(connetto_schema_sync::connetto_durable_instances))]
+    #[table_model(error = ::validation_errors::ValidationError)]
+    #[diesel(primary_key(major, instance))]
+    #[table_model(
+        foreign_key(
+            (major, instance),
+            (
+                ::connetto_schema_sync::connetto_durable_instances::major,
+                ::connetto_schema_sync::connetto_durable_instances::instance
+            )
+        )
+    )]
+    #[diesel(table_name = connetto_durable_retirements)]
+    pub struct ConnettoDurableRetirement {
+        ///Schema major whose engine retired the query.
+        major: i64,
+        ///Engine instance identifier.
+        #[infallible]
+        instance: i64,
+        ///Retirement time stamped by the database.
+        #[table_model(generated)]
+        #[diesel(sql_type = ::rosetta_utc::diesel_impls::TimestampUTC)]
+        retired_at: ::rosetta_utc::TimestampUTC,
+        ///Cause that retired the query.
+        #[infallible]
+        #[diesel(
+            sql_type = ::connetto_schema_sync::public_connetto_retirement_cause::sql_types::ConnettoRetirementCause
+        )]
+        cause: ::connetto_schema_sync::public_connetto_retirement_cause::ConnettoRetirementCause,
+    }
+    impl ::diesel_builders::ValidateColumn<connetto_durable_retirements::major>
+    for <connetto_durable_retirements::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(major: &i64) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if major <= &0i64 {
+                return Err(
+                    ::validation_errors::ValidationError::strictly_greater_than_value(
+                        <crate::connetto_durable_retirements::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::connetto_durable_retirements::major::NAME,
+                        0f64,
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::GetColumn<
+        connetto_schema_sync::connetto_durable_instances::major,
+    > for ConnettoDurableRetirement {
+        fn get_column_ref(
+            &self,
+        ) -> &<connetto_durable_retirements::major as ::diesel_builders::ColumnTyped>::ColumnType {
+            &self.major
+        }
+    }
+    impl ::diesel_builders::GetColumn<
+        connetto_schema_sync::connetto_durable_instances::instance,
+    > for ConnettoDurableRetirement {
+        fn get_column_ref(
+            &self,
+        ) -> &<connetto_durable_retirements::instance as ::diesel_builders::ColumnTyped>::ColumnType {
+            &self.instance
+        }
+    }
+    impl ConnettoDurableRetirement {
+        /// Returns the primary key of this row.
+        #[inline]
+        #[must_use]
+        pub fn key(&self) -> ConnettoDurableRetirementKey {
+            ConnettoDurableRetirementKey {
+                major: self.major,
+                instance: self.instance,
+            }
+        }
+    }
+    ///The primary key of a row of `connetto_durable_retirements`.
+    #[derive(Copy, Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    pub struct ConnettoDurableRetirementKey {
+        ///The `major` column of the key.
+        pub major: i64,
+        ///The `instance` column of the key.
+        pub instance: i64,
+    }
+    ///Sets the primary key of a `connetto_durable_retirements` row from one key on its builder.
+    pub trait SetConnettoDurableRetirementKey: Sized {
+        ///Sets every column of the primary key from `key`.
+        fn key_ref(&mut self, key: ConnettoDurableRetirementKey) -> &mut Self;
+        ///Sets every column of the primary key from `key`.
+        #[inline]
+        #[must_use]
+        fn key(mut self, key: ConnettoDurableRetirementKey) -> Self {
+            self.key_ref(key);
+            self
+        }
+    }
+    impl<T> SetConnettoDurableRetirementKey for T
+    where
+        T: ::diesel::associations::HasTable<Table = connetto_durable_retirements::table>
+            + ::diesel_builders::SetColumn<connetto_durable_retirements::major>
+            + ::diesel_builders::SetColumn<connetto_durable_retirements::instance>
+            + ::diesel_builders::SetColumn<
+                ::connetto_schema_sync::connetto_durable_instances::major,
+            >
+            + ::diesel_builders::SetColumn<
+                ::connetto_schema_sync::connetto_durable_instances::instance,
+            >,
+    {
+        #[inline]
+        fn key_ref(&mut self, key: ConnettoDurableRetirementKey) -> &mut Self {
+            ::diesel_builders::SetColumn::<
+                connetto_durable_retirements::major,
+            >::set_column(self, key.major);
+            ::diesel_builders::SetColumn::<
+                connetto_durable_retirements::instance,
+            >::set_column(self, key.instance);
+            ::diesel_builders::SetColumn::<
+                ::connetto_schema_sync::connetto_durable_instances::major,
+            >::set_column(self, key.major);
+            ::diesel_builders::SetColumn::<
+                ::connetto_schema_sync::connetto_durable_instances::instance,
+            >::set_column(self, key.instance);
+            self
+        }
+    }
+    ///Checks and sets the primary key of a `connetto_durable_retirements` row from one key on its builder.
+    pub trait TrySetConnettoDurableRetirementKey: Sized {
+        ///Checks and sets every column of the primary key from `key`.
+        ///
+        ///# Errors
+        ///
+        ///Returns a validation error if a column or a propagated value is rejected.
+        fn try_key_ref(
+            &mut self,
+            key: ConnettoDurableRetirementKey,
+        ) -> Result<&mut Self, ::validation_errors::ValidationError>;
+        ///Checks and sets every column of the primary key from `key`.
+        ///
+        ///# Errors
+        ///
+        ///Returns a validation error if a column or a propagated value is rejected.
+        #[inline]
+        fn try_key(
+            mut self,
+            key: ConnettoDurableRetirementKey,
+        ) -> Result<Self, ::validation_errors::ValidationError> {
+            self.try_key_ref(key)?;
+            Ok(self)
+        }
+    }
+    impl<T> TrySetConnettoDurableRetirementKey for T
+    where
+        T: ::diesel::associations::HasTable<Table = connetto_durable_retirements::table>
+            + ::diesel_builders::TrySetColumn<connetto_durable_retirements::major>
+            + ::diesel_builders::TrySetColumn<connetto_durable_retirements::instance>
+            + ::diesel_builders::TrySetColumn<
+                ::connetto_schema_sync::connetto_durable_instances::major,
+            >
+            + ::diesel_builders::TrySetColumn<
+                ::connetto_schema_sync::connetto_durable_instances::instance,
+            >,
+        ::validation_errors::ValidationError: From<
+            <T as ::diesel_builders::ValidateColumn<
+                connetto_durable_retirements::major,
+            >>::Error,
+        >,
+        ::validation_errors::ValidationError: From<
+            <T as ::diesel_builders::ValidateColumn<
+                connetto_durable_retirements::instance,
+            >>::Error,
+        >,
+        ::validation_errors::ValidationError: From<
+            <T as ::diesel_builders::ValidateColumn<
+                ::connetto_schema_sync::connetto_durable_instances::major,
+            >>::Error,
+        >,
+        ::validation_errors::ValidationError: From<
+            <T as ::diesel_builders::ValidateColumn<
+                ::connetto_schema_sync::connetto_durable_instances::instance,
+            >>::Error,
+        >,
+    {
+        #[inline]
+        fn try_key_ref(
+            &mut self,
+            key: ConnettoDurableRetirementKey,
+        ) -> Result<&mut Self, ::validation_errors::ValidationError> {
+            ::diesel_builders::TrySetColumn::<
+                connetto_durable_retirements::major,
+            >::try_set_column(self, key.major)?;
+            ::diesel_builders::TrySetColumn::<
+                connetto_durable_retirements::instance,
+            >::try_set_column(self, key.instance)?;
+            ::diesel_builders::TrySetColumn::<
+                ::connetto_schema_sync::connetto_durable_instances::major,
+            >::try_set_column(self, key.major)?;
+            ::diesel_builders::TrySetColumn::<
+                ::connetto_schema_sync::connetto_durable_instances::instance,
+            >::try_set_column(self, key.instance)?;
+            Ok(self)
+        }
+    }
+    impl From<ConnettoDurableRetirementKey>
+    for ::connetto_schema_sync::ConnettoDurableInstanceKey {
+        #[inline]
+        fn from(key: ConnettoDurableRetirementKey) -> Self {
+            Self {
+                major: key.major,
+                instance: key.instance,
+            }
+        }
+    }
+    impl ::diesel::expression_methods::EqAll<ConnettoDurableRetirementKey>
+    for (connetto_durable_retirements::major, connetto_durable_retirements::instance) {
+        type Output = <(
+            connetto_durable_retirements::major,
+            connetto_durable_retirements::instance,
+        ) as ::diesel::expression_methods::EqAll<(i64, i64)>>::Output;
+        #[inline]
+        fn eq_all(self, key: ConnettoDurableRetirementKey) -> Self::Output {
+            ::diesel::expression_methods::EqAll::eq_all(self, (key.major, key.instance))
+        }
+    }
+    ::diesel::allow_tables_to_appear_in_same_query!(
+        connetto_durable_retirements, ::connetto_schema_sync::connetto_durable_instances
+    );
+}
+#[cfg(feature = "models")]
+pub use connetto_durable_retirements_model::*;
 #[cfg(feature = "models")]
 pub mod connetto_durable_unread_changes_model {
     #[derive(Copy, Clone, Default, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
@@ -4067,6 +4299,231 @@ pub mod connetto_settlements_model {
 #[cfg(feature = "models")]
 pub use connetto_settlements_model::*;
 #[cfg(feature = "models")]
+pub mod connetto_sync_event_downloads_model {
+    #[derive(Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    #[derive(
+        ::diesel::Queryable,
+        ::diesel::Selectable,
+        ::diesel::Identifiable,
+        ::diesel_builders::prelude::TableModel
+    )]
+    ///Archive details of data download events.
+    #[table_model(ancestors(connetto_schema_sync::connetto_sync_events))]
+    #[table_model(error = ::validation_errors::ValidationError)]
+    #[table_model(
+        default(
+            connetto_schema_sync::connetto_sync_events::operation,
+            ::connetto_schema_sync::public_connetto_sync_operation::ConnettoSyncOperation::DataDownloaded
+        )
+    )]
+    #[diesel(table_name = connetto_sync_event_downloads)]
+    pub struct ConnettoSyncEventDownload {
+        ///Synchronization event these details describe.
+        #[infallible]
+        id: i64,
+        ///Data download operation of the event.
+        #[table_model(generated)]
+        #[diesel(
+            sql_type = ::connetto_schema_sync::public_connetto_sync_operation::sql_types::ConnettoSyncOperation
+        )]
+        operation: ::connetto_schema_sync::public_connetto_sync_operation::ConnettoSyncOperation,
+        ///Query list hash of 32 bytes.
+        query_list_hash: Vec<u8>,
+        ///Size in bytes of the archive a download produced.
+        archive_size: i64,
+    }
+    impl ::diesel_builders::ValidateColumn<
+        connetto_sync_event_downloads::query_list_hash,
+    >
+    for <connetto_sync_event_downloads::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(query_list_hash: &Vec<u8>) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if query_list_hash.len() != 32usize {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::connetto_sync_event_downloads::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[crate::connetto_sync_event_downloads::query_list_hash::NAME],
+                        "octet_length(query_list_hash) = 32",
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::ValidateColumn<connetto_sync_event_downloads::archive_size>
+    for <connetto_sync_event_downloads::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(archive_size: &i64) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if archive_size < &0i64 {
+                return Err(
+                    ::validation_errors::ValidationError::greater_than_value(
+                        <crate::connetto_sync_event_downloads::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::connetto_sync_event_downloads::archive_size::NAME,
+                        0f64,
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::GetColumn<connetto_schema_sync::connetto_sync_events::id>
+    for ConnettoSyncEventDownload {
+        fn get_column_ref(
+            &self,
+        ) -> &<connetto_sync_event_downloads::id as ::diesel_builders::ColumnTyped>::ColumnType {
+            &self.id
+        }
+    }
+    ::diesel::allow_tables_to_appear_in_same_query!(
+        connetto_sync_event_downloads, ::connetto_schema_sync::connetto_sync_events
+    );
+}
+#[cfg(feature = "models")]
+pub use connetto_sync_event_downloads_model::*;
+#[cfg(feature = "models")]
+pub mod connetto_sync_event_writes_model {
+    #[derive(Copy, Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    #[derive(
+        ::diesel::Queryable,
+        ::diesel::Selectable,
+        ::diesel::Identifiable,
+        ::diesel_builders::prelude::TableModel
+    )]
+    ///Write delivery details of synchronization events.
+    #[table_model(error = ::validation_errors::ValidationError)]
+    #[table_model(record_error = ::validation_errors::ValidationError)]
+    #[table_model(
+        foreign_key(
+            (id, operation),
+            (
+                ::connetto_schema_sync::connetto_sync_events::id,
+                ::connetto_schema_sync::connetto_sync_events::operation
+            )
+        )
+    )]
+    #[diesel(table_name = connetto_sync_event_writes)]
+    pub struct ConnettoSyncEventWrite {
+        ///Synchronization event these details describe.
+        #[infallible]
+        id: i64,
+        ///Write delivery operation of the event.
+        #[diesel(
+            sql_type = ::connetto_schema_sync::public_connetto_sync_operation::sql_types::ConnettoSyncOperation
+        )]
+        operation: ::connetto_schema_sync::public_connetto_sync_operation::ConnettoSyncOperation,
+        ///Writer of the write the event concerns.
+        #[infallible]
+        writer_id: i64,
+        ///Positive sequence of the write the event concerns.
+        seq: i64,
+        ///Delivery path of the stored settlement.
+        #[infallible]
+        #[diesel(
+            sql_type = ::connetto_schema_sync::public_connetto_settle_path::sql_types::ConnettoSettlePath
+        )]
+        path: ::connetto_schema_sync::public_connetto_settle_path::ConnettoSettlePath,
+        ///Delivery path of the arriving copy.
+        #[infallible]
+        #[diesel(
+            sql_type = ::connetto_schema_sync::public_connetto_settle_path::sql_types::ConnettoSettlePath
+        )]
+        other_path: ::connetto_schema_sync::public_connetto_settle_path::ConnettoSettlePath,
+    }
+    impl ::diesel_builders::ValidateColumn<connetto_sync_event_writes::operation>
+    for <connetto_sync_event_writes::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(
+            operation: &::connetto_schema_sync::public_connetto_sync_operation::ConnettoSyncOperation,
+        ) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if !(((*operation
+                == ::connetto_schema_sync::public_connetto_sync_operation::ConnettoSyncOperation::WriteForked)
+                || (*operation
+                    == ::connetto_schema_sync::public_connetto_sync_operation::ConnettoSyncOperation::WriteRedelivered))
+                || (*operation
+                    == ::connetto_schema_sync::public_connetto_sync_operation::ConnettoSyncOperation::WriteCouriered))
+            {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::connetto_sync_event_writes::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[crate::connetto_sync_event_writes::operation::NAME],
+                        "operation IN ('write_forked'::connetto_sync_operation, 'write_redelivered'::connetto_sync_operation, 'write_couriered'::connetto_sync_operation)",
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::ValidateColumn<connetto_sync_event_writes::seq>
+    for <connetto_sync_event_writes::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(seq: &i64) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if seq <= &0i64 {
+                return Err(
+                    ::validation_errors::ValidationError::strictly_greater_than_value(
+                        <crate::connetto_sync_event_writes::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::connetto_sync_event_writes::seq::NAME,
+                        0f64,
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::ValidateRecord<connetto_sync_event_writes::table>
+    for <connetto_sync_event_writes::table as ::diesel_builders::TableExt>::NewValues {
+        #[inline]
+        fn validate_record(&self) -> Result<(), ::validation_errors::ValidationError> {
+            use diesel::Column;
+            if let (Some(operation), Some(path), Some(other_path)) = (
+                <Self as diesel_builders::MayGetColumn<
+                    connetto_sync_event_writes::operation,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    connetto_sync_event_writes::path,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    connetto_sync_event_writes::other_path,
+                >>::may_get_column_ref(self),
+            )
+                && !((*operation
+                    != ::connetto_schema_sync::public_connetto_sync_operation::ConnettoSyncOperation::WriteCouriered)
+                    || ((*path
+                        == ::connetto_schema_sync::public_connetto_settle_path::ConnettoSettlePath::Courier)
+                        && (*other_path
+                            == ::connetto_schema_sync::public_connetto_settle_path::ConnettoSettlePath::Courier)))
+            {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::connetto_sync_event_writes::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[
+                            crate::connetto_sync_event_writes::operation::NAME,
+                            crate::connetto_sync_event_writes::path::NAME,
+                            crate::connetto_sync_event_writes::other_path::NAME,
+                        ],
+                        "operation <> 'write_couriered'::connetto_sync_operation OR (path = 'courier'::connetto_settle_path AND other_path = 'courier'::connetto_settle_path)",
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    ::diesel::allow_tables_to_appear_in_same_query!(
+        connetto_sync_event_writes, ::connetto_schema_sync::connetto_sync_events
+    );
+}
+#[cfg(feature = "models")]
+pub use connetto_sync_event_writes_model::*;
+#[cfg(feature = "models")]
 pub mod connetto_sync_events_model {
     #[derive(Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
     #[derive(::serde::Serialize, ::serde::Deserialize)]
@@ -4076,13 +4533,13 @@ pub mod connetto_sync_events_model {
         ::diesel::Identifiable,
         ::diesel_builders::prelude::TableModel
     )]
-    ///Synchronization events recorded for auditing, kept after the accounts and writers they name are gone.
+    ///Synchronization events retained after their accounts and writers are gone.
     #[table_model(error = ::validation_errors::ValidationError)]
     #[table_model(record_error = ::validation_errors::ValidationError)]
     #[table_model(surrogate_key)]
     #[diesel(table_name = connetto_sync_events)]
     pub struct ConnettoSyncEvent {
-        ///Database-generated sync event identifier.
+        ///Database generated sync event identifier.
         id: i64,
         ///Event time, defaulting to the current transaction time.
         #[table_model(database_default)]
@@ -4099,7 +4556,7 @@ pub mod connetto_sync_events_model {
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         session_id: Option<::rosetta_uuid::Uuid>,
-        ///Account the event concerns, the author of a write or the owner of data or content.
+        ///Account the event concerns.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         user_id: Option<::rosetta_uuid::Uuid>,
@@ -4107,56 +4564,16 @@ pub mod connetto_sync_events_model {
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         operator_id: Option<::rosetta_uuid::Uuid>,
-        ///Writer of the write the event concerns.
-        #[infallible]
-        writer_id: Option<i64>,
-        ///Positive sequence of the write the event concerns.
-        seq: Option<i64>,
-        ///Delivery path of the stored settlement.
-        #[infallible]
-        #[diesel(
-            sql_type = ::connetto_schema_sync::public_connetto_settle_path::sql_types::ConnettoSettlePath
-        )]
-        path: Option<
-            ::connetto_schema_sync::public_connetto_settle_path::ConnettoSettlePath,
-        >,
-        ///Delivery path of the arriving copy.
-        #[infallible]
-        #[diesel(
-            sql_type = ::connetto_schema_sync::public_connetto_settle_path::sql_types::ConnettoSettlePath
-        )]
-        other_path: Option<
-            ::connetto_schema_sync::public_connetto_settle_path::ConnettoSettlePath,
-        >,
         ///Account that couriered a write or carried content.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         courier_user_id: Option<::rosetta_uuid::Uuid>,
-        ///32-byte identifier of carried content.
+        ///Content identifier of 32 bytes.
         file_id: Option<Vec<u8>>,
-        ///32-byte hash of the query list a download ran.
-        query_list_hash: Option<Vec<u8>>,
-        ///Size in bytes of the archive a download produced.
-        archive_size: Option<i64>,
     }
-    impl ::diesel_builders::ValidateColumn<connetto_sync_events::seq>
-    for <connetto_sync_events::table as ::diesel_builders::TableExt>::NewValues {
-        type Error = ::validation_errors::ValidationError;
-        #[inline]
-        fn validate_column(seq: &i64) -> Result<(), Self::Error> {
-            use diesel::Column;
-            if seq <= &0i64 {
-                return Err(
-                    ::validation_errors::ValidationError::strictly_greater_than_value(
-                        <crate::connetto_sync_events::table as ::diesel_builders::TableExt>::TABLE_NAME,
-                        crate::connetto_sync_events::seq::NAME,
-                        0f64,
-                    ),
-                );
-            }
-            Ok(())
-        }
-    }
+    ::diesel_builders::prelude::unique_index!(
+        connetto_sync_events::id, connetto_sync_events::operation
+    );
     impl ::diesel_builders::ValidateColumn<connetto_sync_events::file_id>
     for <connetto_sync_events::table as ::diesel_builders::TableExt>::NewValues {
         type Error = ::validation_errors::ValidationError;
@@ -4175,132 +4592,12 @@ pub mod connetto_sync_events_model {
             Ok(())
         }
     }
-    impl ::diesel_builders::ValidateColumn<connetto_sync_events::query_list_hash>
-    for <connetto_sync_events::table as ::diesel_builders::TableExt>::NewValues {
-        type Error = ::validation_errors::ValidationError;
-        #[inline]
-        fn validate_column(query_list_hash: &Vec<u8>) -> Result<(), Self::Error> {
-            use diesel::Column;
-            if query_list_hash.len() != 32usize {
-                return Err(
-                    ::validation_errors::ValidationError::check_violated(
-                        <crate::connetto_sync_events::table as ::diesel_builders::TableExt>::TABLE_NAME,
-                        &[crate::connetto_sync_events::query_list_hash::NAME],
-                        "octet_length(query_list_hash) = 32",
-                    ),
-                );
-            }
-            Ok(())
-        }
-    }
-    impl ::diesel_builders::ValidateColumn<connetto_sync_events::archive_size>
-    for <connetto_sync_events::table as ::diesel_builders::TableExt>::NewValues {
-        type Error = ::validation_errors::ValidationError;
-        #[inline]
-        fn validate_column(archive_size: &i64) -> Result<(), Self::Error> {
-            use diesel::Column;
-            if archive_size < &0i64 {
-                return Err(
-                    ::validation_errors::ValidationError::greater_than_value(
-                        <crate::connetto_sync_events::table as ::diesel_builders::TableExt>::TABLE_NAME,
-                        crate::connetto_sync_events::archive_size::NAME,
-                        0f64,
-                    ),
-                );
-            }
-            Ok(())
-        }
-    }
     impl ::diesel_builders::ValidateRecord<connetto_sync_events::table>
     for <connetto_sync_events::table as ::diesel_builders::TableExt>::NewValues {
         #[inline]
         fn validate_record(&self) -> Result<(), ::validation_errors::ValidationError> {
             use diesel::Column;
-            if let (Some(operation), Some(writer_id)) = (
-                <Self as diesel_builders::MayGetColumn<
-                    connetto_sync_events::operation,
-                >>::may_get_column_ref(self),
-                <Self as diesel_builders::MayGetColumn<
-                    connetto_sync_events::writer_id,
-                >>::may_get_column_ref(self),
-            )
-                && (((*operation
-                    == ::connetto_schema_sync::public_connetto_sync_operation::ConnettoSyncOperation::WriteForked)
-                    || (*operation
-                        == ::connetto_schema_sync::public_connetto_sync_operation::ConnettoSyncOperation::WriteRedelivered))
-                    || (*operation
-                        == ::connetto_schema_sync::public_connetto_sync_operation::ConnettoSyncOperation::WriteCouriered))
-                    != (*writer_id).is_some()
-            {
-                return Err(
-                    ::validation_errors::ValidationError::check_violated(
-                        <crate::connetto_sync_events::table as ::diesel_builders::TableExt>::TABLE_NAME,
-                        &[
-                            crate::connetto_sync_events::operation::NAME,
-                            crate::connetto_sync_events::writer_id::NAME,
-                        ],
-                        "(operation IN ('write_forked'::connetto_sync_operation, 'write_redelivered'::connetto_sync_operation, 'write_couriered'::connetto_sync_operation)) = (writer_id IS NOT NULL)",
-                    ),
-                );
-            }
-            if let (Some(writer_id), Some(seq), Some(path), Some(other_path)) = (
-                <Self as diesel_builders::MayGetColumn<
-                    connetto_sync_events::writer_id,
-                >>::may_get_column_ref(self),
-                <Self as diesel_builders::MayGetColumn<
-                    connetto_sync_events::seq,
-                >>::may_get_column_ref(self),
-                <Self as diesel_builders::MayGetColumn<
-                    connetto_sync_events::path,
-                >>::may_get_column_ref(self),
-                <Self as diesel_builders::MayGetColumn<
-                    connetto_sync_events::other_path,
-                >>::may_get_column_ref(self),
-            ) {
-                if (*writer_id).is_none() != (*seq).is_none() {
-                    return Err(
-                        ::validation_errors::ValidationError::check_violated(
-                            <crate::connetto_sync_events::table as ::diesel_builders::TableExt>::TABLE_NAME,
-                            &[
-                                crate::connetto_sync_events::writer_id::NAME,
-                                crate::connetto_sync_events::seq::NAME,
-                            ],
-                            "(writer_id IS NULL) = (seq IS NULL)",
-                        ),
-                    );
-                }
-                if (*seq).is_none() != (*path).is_none() {
-                    return Err(
-                        ::validation_errors::ValidationError::check_violated(
-                            <crate::connetto_sync_events::table as ::diesel_builders::TableExt>::TABLE_NAME,
-                            &[
-                                crate::connetto_sync_events::seq::NAME,
-                                crate::connetto_sync_events::path::NAME,
-                            ],
-                            "(seq IS NULL) = (path IS NULL)",
-                        ),
-                    );
-                }
-                if (*path).is_none() != (*other_path).is_none() {
-                    return Err(
-                        ::validation_errors::ValidationError::check_violated(
-                            <crate::connetto_sync_events::table as ::diesel_builders::TableExt>::TABLE_NAME,
-                            &[
-                                crate::connetto_sync_events::path::NAME,
-                                crate::connetto_sync_events::other_path::NAME,
-                            ],
-                            "(path IS NULL) = (other_path IS NULL)",
-                        ),
-                    );
-                }
-            }
-            if let (
-                Some(operation),
-                Some(session_id),
-                Some(courier_user_id),
-                Some(path),
-                Some(other_path),
-            ) = (
+            if let (Some(operation), Some(session_id), Some(courier_user_id)) = (
                 <Self as diesel_builders::MayGetColumn<
                     connetto_sync_events::operation,
                 >>::may_get_column_ref(self),
@@ -4310,52 +4607,10 @@ pub mod connetto_sync_events_model {
                 <Self as diesel_builders::MayGetColumn<
                     connetto_sync_events::courier_user_id,
                 >>::may_get_column_ref(self),
-                <Self as diesel_builders::MayGetColumn<
-                    connetto_sync_events::path,
-                >>::may_get_column_ref(self),
-                <Self as diesel_builders::MayGetColumn<
-                    connetto_sync_events::other_path,
-                >>::may_get_column_ref(self),
             )
-                && (match (
-                    Some(
-                        *operation
-                            != ::connetto_schema_sync::public_connetto_sync_operation::ConnettoSyncOperation::WriteCouriered,
-                    ),
-                    match (
-                        match (
-                            Some(
-                                (*session_id).is_some() && (*courier_user_id).is_some(),
-                            ),
-                            (*path)
-                                .zip(
-                                    Some(
-                                        ::connetto_schema_sync::public_connetto_settle_path::ConnettoSettlePath::Courier,
-                                    ),
-                                )
-                                .map(|(left, right)| left == right),
-                        ) {
-                            (Some(false), _) | (_, Some(false)) => Some(false),
-                            (Some(_), Some(_)) => Some(!false),
-                            _ => None,
-                        },
-                        (*other_path)
-                            .zip(
-                                Some(
-                                    ::connetto_schema_sync::public_connetto_settle_path::ConnettoSettlePath::Courier,
-                                ),
-                            )
-                            .map(|(left, right)| left == right),
-                    ) {
-                        (Some(false), _) | (_, Some(false)) => Some(false),
-                        (Some(_), Some(_)) => Some(!false),
-                        _ => None,
-                    },
-                ) {
-                    (Some(true), _) | (_, Some(true)) => Some(true),
-                    (Some(_), Some(_)) => Some(!true),
-                    _ => None,
-                }) == Some(false)
+                && !((*operation
+                    != ::connetto_schema_sync::public_connetto_sync_operation::ConnettoSyncOperation::WriteCouriered)
+                    || ((*session_id).is_some() && (*courier_user_id).is_some()))
             {
                 return Err(
                     ::validation_errors::ValidationError::check_violated(
@@ -4364,10 +4619,8 @@ pub mod connetto_sync_events_model {
                             crate::connetto_sync_events::operation::NAME,
                             crate::connetto_sync_events::session_id::NAME,
                             crate::connetto_sync_events::courier_user_id::NAME,
-                            crate::connetto_sync_events::path::NAME,
-                            crate::connetto_sync_events::other_path::NAME,
                         ],
-                        "operation <> 'write_couriered'::connetto_sync_operation OR (session_id IS NOT NULL AND courier_user_id IS NOT NULL AND path = 'courier'::connetto_settle_path AND other_path = 'courier'::connetto_settle_path)",
+                        "operation <> 'write_couriered'::connetto_sync_operation OR (session_id IS NOT NULL AND courier_user_id IS NOT NULL)",
                     ),
                 );
             }
@@ -4457,49 +4710,6 @@ pub mod connetto_sync_events_model {
                             crate::connetto_sync_events::operator_id::NAME,
                         ],
                         "operation NOT IN ('data_downloaded'::connetto_sync_operation, 'data_erased'::connetto_sync_operation) OR (user_id IS NOT NULL AND (session_id IS NULL) <> (operator_id IS NULL))",
-                    ),
-                );
-            }
-            if let (Some(operation), Some(query_list_hash)) = (
-                <Self as diesel_builders::MayGetColumn<
-                    connetto_sync_events::operation,
-                >>::may_get_column_ref(self),
-                <Self as diesel_builders::MayGetColumn<
-                    connetto_sync_events::query_list_hash,
-                >>::may_get_column_ref(self),
-            )
-                && (*operation
-                    == ::connetto_schema_sync::public_connetto_sync_operation::ConnettoSyncOperation::DataDownloaded)
-                    != query_list_hash.as_ref().is_some()
-            {
-                return Err(
-                    ::validation_errors::ValidationError::check_violated(
-                        <crate::connetto_sync_events::table as ::diesel_builders::TableExt>::TABLE_NAME,
-                        &[
-                            crate::connetto_sync_events::operation::NAME,
-                            crate::connetto_sync_events::query_list_hash::NAME,
-                        ],
-                        "(operation = 'data_downloaded'::connetto_sync_operation) = (query_list_hash IS NOT NULL)",
-                    ),
-                );
-            }
-            if let (Some(query_list_hash), Some(archive_size)) = (
-                <Self as diesel_builders::MayGetColumn<
-                    connetto_sync_events::query_list_hash,
-                >>::may_get_column_ref(self),
-                <Self as diesel_builders::MayGetColumn<
-                    connetto_sync_events::archive_size,
-                >>::may_get_column_ref(self),
-            ) && query_list_hash.as_ref().is_none() != (*archive_size).is_none()
-            {
-                return Err(
-                    ::validation_errors::ValidationError::check_violated(
-                        <crate::connetto_sync_events::table as ::diesel_builders::TableExt>::TABLE_NAME,
-                        &[
-                            crate::connetto_sync_events::query_list_hash::NAME,
-                            crate::connetto_sync_events::archive_size::NAME,
-                        ],
-                        "(query_list_hash IS NULL) = (archive_size IS NULL)",
                     ),
                 );
             }

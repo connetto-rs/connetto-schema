@@ -4918,28 +4918,29 @@ BEGIN
 END
 $$;
 
--- Revokes a device, retains its certificate revocations and ends its login session for
--- `enrolment_service`.
-CREATE FUNCTION authz.revoke_device(target_key BYTEA) RETURNS BOOLEAN
+-- Revokes a device, retains its certificate revocations and ends its login session for `enrolment_service`, answering
+-- whether the device was newly revoked and the session this call newly ended, or `NULL` when it ended none.
+CREATE FUNCTION authz.revoke_device(target_key BYTEA, OUT device_revoked BOOLEAN, OUT ended_session UUID) RETURNS RECORD
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   target_user UUID;
   enrolment public.device_enrolments%ROWTYPE;
-  changed BOOLEAN;
 BEGIN
   PERFORM authz.refuse_repeatable_read();
+  device_revoked := false;
   SELECT stored.user_id INTO target_user FROM public.device_enrolments stored WHERE stored.id=target_key;
   PERFORM person.id FROM public.users person WHERE person.id=target_user FOR UPDATE;
   SELECT stored.* INTO enrolment FROM public.device_enrolments stored WHERE stored.id=target_key FOR UPDATE;
-  IF NOT FOUND THEN RETURN false; END IF;
-  changed := enrolment.revoked_at IS NULL;
+  IF NOT FOUND THEN RETURN; END IF;
+  device_revoked := enrolment.revoked_at IS NULL;
   UPDATE public.device_enrolments SET revoked_at=coalesce(revoked_at,now()) WHERE id=target_key;
   INSERT INTO public.revoked_device_certificates(issuer,serial,revoked_at,expires_at)
     SELECT certificate.issuer,certificate.id,coalesce(enrolment.revoked_at,now()),certificate.expires_at
     FROM public.device_certificates certificate WHERE certificate.enrolment_id=target_key
     ON CONFLICT (issuer,serial) DO NOTHING;
-  PERFORM authz.revoke_login_session(enrolment.session_id);
-  RETURN changed;
+  IF authz.revoke_login_session(enrolment.session_id) THEN
+    ended_session := enrolment.session_id;
+  END IF;
 END
 $$;
 

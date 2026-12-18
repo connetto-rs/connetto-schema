@@ -83,7 +83,12 @@ INSERT INTO test_session_descriptors VALUES ('30000000-0000-7000-8000-0000000000
 INSERT INTO test_device_descriptors VALUES (sha256('public key'::bytea),'phone');
 SELECT lives_ok($query$UPDATE test_device_descriptors SET label='renewed phone'$query$,'deployment descriptor can change independently');
 SET ROLE enrolment_service;
-SELECT authz.revoke_device(sha256('public key'::bytea));
+SELECT results_eq($query$SELECT device_revoked,ended_session FROM authz.revoke_device(sha256('public key'::bytea))$query$,
+  $query$VALUES (true,'30000000-0000-7000-8000-000000000001'::uuid)$query$,'device revocation answers the live session it ends');
+SELECT results_eq($query$SELECT device_revoked,ended_session FROM authz.revoke_device(sha256('public key'::bytea))$query$,
+  $query$VALUES (false,NULL::uuid)$query$,'repeated device revocation changes nothing');
+SELECT results_eq($query$SELECT device_revoked,ended_session FROM authz.revoke_device(sha256('unknown key'::bytea))$query$,
+  $query$VALUES (false,NULL::uuid)$query$,'unknown device revocation changes nothing');
 SELECT throws_ok($query$SELECT authz.renew_device(sha256('public key'::bytea),'10000000-0000-7000-8000-000000000001','30000000-0000-7000-8000-000000000001','resources:read')$query$,'23514',NULL,'revoked devices cannot renew');
 SELECT throws_ok($query$SELECT authz.purge_revoked_device_certificates(interval '-1 second')$query$,'23514',NULL,'purge refuses negative skew');
 SELECT throws_ok($query$SELECT authz.purge_revoked_device_certificates(interval '1 month')$query$,'23514',NULL,'purge refuses calendar months');
@@ -126,6 +131,13 @@ RESET ROLE;
 SET ROLE enrolment_service;
 SELECT lives_ok($query$SELECT authz.enrol_device('10000000-0000-7000-8000-000000000002','30000000-0000-7000-8000-000000000002',decode(repeat('01',4096),'hex'),'unproven','')$query$,'4096-byte public keys are accepted');
 SELECT throws_ok($query$SELECT authz.enrol_device('10000000-0000-7000-8000-000000000002','30000000-0000-7000-8000-000000000002',decode(repeat('01',4097),'hex'),'unproven','')$query$,'23514',NULL,'4097-byte public keys are refused');
+RESET ROLE;
+SET ROLE account_service;
+SELECT authz.revoke_login_session('30000000-0000-7000-8000-000000000002');
+RESET ROLE;
+SET ROLE enrolment_service;
+SELECT results_eq($query$SELECT device_revoked,ended_session FROM authz.revoke_device(sha256(decode(repeat('01',4096),'hex')))$query$,
+  $query$VALUES (true,NULL::uuid)$query$,'device revocation answers no session when its session already ended');
 RESET ROLE;
 SELECT * FROM finish();
 ROLLBACK;

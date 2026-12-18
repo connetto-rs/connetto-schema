@@ -4,7 +4,7 @@ CREATE TABLE resources (
   namespace_id UUID NOT NULL,
   -- Resource identifier within its namespace.
   id UUID NOT NULL,
-  -- Resource category, one of `organization`, `folder`, `project` or `ownable`.
+  -- Resource category, a live kind or a copy kind of an ownable.
   kind authz.resource_kind NOT NULL,
   -- Namespace of the organization containing the resource.
   organization_namespace_id UUID NOT NULL,
@@ -16,11 +16,11 @@ CREATE TABLE resources (
   parent_id UUID,
   -- Parent category used to constrain the resource hierarchy.
   parent_kind authz.resource_kind,
-  -- Identity of the user who created an ownable, absent for installation-created ownables.
+  -- Identity of the user who created an ownable or a fork, absent when an installation created it alone.
   created_by_id UUID,
-  -- Namespace of the installation that created an ownable, when present.
+  -- Namespace of the installation that created an ownable or a fork, alone or acting for the user.
   created_by_installation_namespace_id UUID,
-  -- Identifier of the installation that created an ownable, when present.
+  -- Identifier of the installation that created an ownable or a fork, alone or acting for the user.
   created_by_installation_id UUID,
   -- Time of direct archival, absent when the resource is not directly archived.
   archived_at TIMESTAMPTZ,
@@ -33,6 +33,8 @@ CREATE TABLE resources (
   -- Whether writers may share this resource.
   writers_can_share BOOLEAN NOT NULL DEFAULT FALSE,
   PRIMARY KEY (namespace_id, id),
+  -- Root keys of owned rows name their root's kind through this key.
+  UNIQUE (namespace_id, id, kind),
   UNIQUE (organization_namespace_id, organization_id, namespace_id, id),
   UNIQUE (organization_namespace_id, organization_id, namespace_id, id, kind),
   UNIQUE (namespace_id, id, archived),
@@ -50,10 +52,12 @@ CREATE TABLE resources (
     kind = 'organization'::authz.resource_kind
     OR (kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind) AND parent_kind IN ('organization'::authz.resource_kind, 'folder'::authz.resource_kind))
     OR (kind = 'ownable'::authz.resource_kind AND parent_kind = 'project'::authz.resource_kind)
+    OR (kind IN ('fork'::authz.resource_kind, 'revision'::authz.resource_kind) AND parent_kind = 'ownable'::authz.resource_kind)
+    OR (kind IN ('savepoint'::authz.resource_kind, 'submission'::authz.resource_kind) AND parent_kind = 'fork'::authz.resource_kind)
+    OR (kind = 'proposal'::authz.resource_kind AND parent_kind = 'submission'::authz.resource_kind)
   ),
   CHECK ((created_by_installation_namespace_id IS NULL) = (created_by_installation_id IS NULL)),
-  CHECK (created_by_id IS NULL OR created_by_installation_id IS NULL),
-  CHECK ((kind = 'ownable'::authz.resource_kind) = (created_by_id IS NOT NULL OR created_by_installation_id IS NOT NULL)),
+  CHECK ((kind IN ('ownable'::authz.resource_kind, 'fork'::authz.resource_kind)) = (created_by_id IS NOT NULL OR created_by_installation_id IS NOT NULL)),
   CHECK (inherits_archive = parent_archived),
   CHECK (kind <> 'organization'::authz.resource_kind OR NOT parent_archived),
   FOREIGN KEY (organization_namespace_id, organization_id) REFERENCES organizations (namespace_id, id) ON DELETE CASCADE,
@@ -71,6 +75,13 @@ CREATE INDEX ON resources (parent_namespace_id, parent_id);
 CREATE INDEX ON resources (created_by_id);
 -- Supports ownable lookups by the creating installation.
 CREATE INDEX ON resources (created_by_installation_namespace_id, created_by_installation_id);
+-- Supports finding the copies under a live root, a fork or a submission.
+CREATE INDEX ON resources (kind, parent_namespace_id, parent_id)
+  WHERE kind IN ('fork'::authz.resource_kind, 'savepoint'::authz.resource_kind, 'submission'::authz.resource_kind,
+    'proposal'::authz.resource_kind, 'revision'::authz.resource_kind);
+-- Supports finding the revisions in an organization.
+CREATE INDEX ON resources (organization_namespace_id, organization_id) INCLUDE (namespace_id, id)
+  WHERE kind = 'revision'::authz.resource_kind;
 -- Supports resource lookups for writer-authorized sharing.
 CREATE INDEX ON resources (namespace_id, id) WHERE writers_can_share;
 -- Supports the sharable resources of a writer's organizations.

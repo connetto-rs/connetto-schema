@@ -1383,8 +1383,8 @@ GRANT USAGE ON SCHEMA authz TO anon, authenticated, bot_installation, bot, deleg
 
 -- Ordered access levels for resource grants and installation role ceilings.
 CREATE TYPE authz.role AS ENUM ('reader', 'writer', 'admin');
--- Resource hierarchy categories used by resources and installation permissions.
-CREATE TYPE authz.resource_kind AS ENUM ('organization', 'folder', 'project', 'ownable');
+-- Resource hierarchy categories, the live kinds `organization` to `ownable` followed by the kinds of an ownable's copies.
+CREATE TYPE authz.resource_kind AS ENUM ('organization', 'folder', 'project', 'ownable', 'fork', 'savepoint', 'submission', 'proposal', 'revision');
 -- Principal categories used by grantee identities and resource grants.
 CREATE TYPE authz.grantee_kind AS ENUM ('user', 'installation', 'team', 'organization', 'everyone', 'signed_in', 'link');
 -- Activation states of user memberships in organizations.
@@ -1394,7 +1394,7 @@ CREATE TYPE authz.team_role AS ENUM ('member', 'admin');
 -- Row change operations recorded in organization and platform audit events.
 CREATE TYPE authz.audit_operation AS ENUM ('INSERT', 'UPDATE', 'DELETE');
 -- Table operations requested by application access lists and checked by scope helpers.
-CREATE TYPE authz.list_verb AS ENUM ('read', 'insert', 'update', 'delete');
+CREATE TYPE authz.list_verb AS ENUM ('read', 'insert', 'update', 'delete', 'propose');
 
 -- Holds no reference to its owner, which names it through `owned_namespace_id`, so a namespace outlives its owner.
 CREATE TABLE namespaces (
@@ -1599,7 +1599,7 @@ CREATE TABLE resources (
   namespace_id UUID NOT NULL,
   -- Resource identifier within its namespace.
   id UUID NOT NULL,
-  -- Resource category, one of `organization`, `folder`, `project` or `ownable`.
+  -- Resource category, a live kind or a copy kind of an ownable.
   kind authz.resource_kind NOT NULL,
   -- Namespace of the organization containing the resource.
   organization_namespace_id UUID NOT NULL,
@@ -1611,11 +1611,11 @@ CREATE TABLE resources (
   parent_id UUID,
   -- Parent category used to constrain the resource hierarchy.
   parent_kind authz.resource_kind,
-  -- Identity of the user who created an ownable, absent for installation-created ownables.
+  -- Identity of the user who created an ownable or a fork, absent when an installation created it alone.
   created_by_id UUID,
-  -- Namespace of the installation that created an ownable, when present.
+  -- Namespace of the installation that created an ownable or a fork, alone or acting for the user.
   created_by_installation_namespace_id UUID,
-  -- Identifier of the installation that created an ownable, when present.
+  -- Identifier of the installation that created an ownable or a fork, alone or acting for the user.
   created_by_installation_id UUID,
   -- Time of direct archival, absent when the resource is not directly archived.
   archived_at TIMESTAMPTZ,
@@ -1628,6 +1628,8 @@ CREATE TABLE resources (
   -- Whether writers may share this resource.
   writers_can_share BOOLEAN NOT NULL DEFAULT FALSE,
   PRIMARY KEY (namespace_id, id),
+  -- Root keys of owned rows name their root's kind through this key.
+  UNIQUE (namespace_id, id, kind),
   UNIQUE (organization_namespace_id, organization_id, namespace_id, id),
   UNIQUE (organization_namespace_id, organization_id, namespace_id, id, kind),
   UNIQUE (namespace_id, id, archived),
@@ -1645,10 +1647,12 @@ CREATE TABLE resources (
     kind = 'organization'::authz.resource_kind
     OR (kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind) AND parent_kind IN ('organization'::authz.resource_kind, 'folder'::authz.resource_kind))
     OR (kind = 'ownable'::authz.resource_kind AND parent_kind = 'project'::authz.resource_kind)
+    OR (kind IN ('fork'::authz.resource_kind, 'revision'::authz.resource_kind) AND parent_kind = 'ownable'::authz.resource_kind)
+    OR (kind IN ('savepoint'::authz.resource_kind, 'submission'::authz.resource_kind) AND parent_kind = 'fork'::authz.resource_kind)
+    OR (kind = 'proposal'::authz.resource_kind AND parent_kind = 'submission'::authz.resource_kind)
   ),
   CHECK ((created_by_installation_namespace_id IS NULL) = (created_by_installation_id IS NULL)),
-  CHECK (created_by_id IS NULL OR created_by_installation_id IS NULL),
-  CHECK ((kind = 'ownable'::authz.resource_kind) = (created_by_id IS NOT NULL OR created_by_installation_id IS NOT NULL)),
+  CHECK ((kind IN ('ownable'::authz.resource_kind, 'fork'::authz.resource_kind)) = (created_by_id IS NOT NULL OR created_by_installation_id IS NOT NULL)),
   CHECK (inherits_archive = parent_archived),
   CHECK (kind <> 'organization'::authz.resource_kind OR NOT parent_archived),
   FOREIGN KEY (organization_namespace_id, organization_id) REFERENCES organizations (namespace_id, id) ON DELETE CASCADE,
@@ -1666,6 +1670,13 @@ CREATE INDEX ON resources (parent_namespace_id, parent_id);
 CREATE INDEX ON resources (created_by_id);
 -- Supports ownable lookups by the creating installation.
 CREATE INDEX ON resources (created_by_installation_namespace_id, created_by_installation_id);
+-- Supports finding the copies under a live root, a fork or a submission.
+CREATE INDEX ON resources (kind, parent_namespace_id, parent_id)
+  WHERE kind IN ('fork'::authz.resource_kind, 'savepoint'::authz.resource_kind, 'submission'::authz.resource_kind,
+    'proposal'::authz.resource_kind, 'revision'::authz.resource_kind);
+-- Supports finding the revisions in an organization.
+CREATE INDEX ON resources (organization_namespace_id, organization_id) INCLUDE (namespace_id, id)
+  WHERE kind = 'revision'::authz.resource_kind;
 -- Supports resource lookups for writer-authorized sharing.
 CREATE INDEX ON resources (namespace_id, id) WHERE writers_can_share;
 -- Supports the sharable resources of a writer's organizations.
@@ -1965,11 +1976,12 @@ CREATE TABLE installation_permissions (
   organization_namespace_id UUID NOT NULL,
   -- Identifier of the organization hosting the capped installation.
   organization_id UUID NOT NULL,
-  -- Resource category to which the role ceiling applies.
+  -- Live resource category to which the role ceiling applies, which an ownable's copies share.
   kind authz.resource_kind NOT NULL,
   -- Highest permitted access level, one of `reader`, `writer` or `admin`.
   max_role authz.role NOT NULL,
   PRIMARY KEY (installation_namespace_id, installation_id, kind),
+  CHECK (kind IN ('organization'::authz.resource_kind, 'folder'::authz.resource_kind, 'project'::authz.resource_kind, 'ownable'::authz.resource_kind)),
   FOREIGN KEY (organization_namespace_id, organization_id, installation_namespace_id, installation_id)
     REFERENCES app_installations (organization_namespace_id, organization_id, namespace_id, id) ON DELETE CASCADE
 );
@@ -2130,7 +2142,7 @@ CREATE FUNCTION authz_private.list_allows(caller_kind TEXT, table_name TEXT, ver
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT caller_kind NOT IN ('bot', 'bot_installation', 'delegated')
     OR coalesce(
-      (current_setting('app.bot_list', true) ~ '^[a-z_][a-z0-9_]*:(read|insert|update|delete)(,[a-z_][a-z0-9_]*:(read|insert|update|delete))*$')
+      (current_setting('app.bot_list', true) ~ '^[a-z_][a-z0-9_]*:(read|insert|update|delete|propose)(,[a-z_][a-z0-9_]*:(read|insert|update|delete|propose))*$')
       AND (table_name || ':' || verb::TEXT) = ANY(string_to_array(current_setting('app.bot_list', true), ',')),
       FALSE)
 $$;
@@ -3150,6 +3162,8 @@ CREATE POLICY resources_insert ON resources FOR INSERT TO authenticated, delegat
       AND ((organization_namespace_id, organization_id, parent_kind) IN (SELECT * FROM authz.organization_kinds_with('writer'))
         OR (parent_namespace_id, parent_id) IN (SELECT * FROM authz.residual_read_resources('writer', true)))
             AND created_by_id = (SELECT authz.user_id())
+            AND created_by_installation_namespace_id IS NOT DISTINCT FROM (SELECT authz.acting_installation_namespace_id())
+            AND created_by_installation_id IS NOT DISTINCT FROM (SELECT authz.acting_installation_id())
       AND ((SELECT authz.acting_installation_id()) IS NULL
         OR (organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.capped_kinds('writer'))))
     OR (kind = 'organization'::authz.resource_kind
@@ -3677,7 +3691,7 @@ GRANT SELECT, INSERT, UPDATE (parent_namespace_id, parent_id), DELETE ON teams T
 GRANT SELECT, INSERT, UPDATE (team_role), DELETE ON team_members TO delegated;
 
 GRANT SELECT, INSERT (namespace_id, id, kind, organization_namespace_id, organization_id, parent_namespace_id, parent_id, parent_kind,
-    created_by_id, archived_at, writers_can_share),
+    created_by_id, created_by_installation_namespace_id, created_by_installation_id, archived_at, writers_can_share),
   UPDATE (archived_at, writers_can_share), DELETE
   ON resources TO delegated;
 

@@ -574,6 +574,8 @@ pub mod authz_list_verb {
         Update,
         #[serde(rename = "delete")]
         Delete,
+        #[serde(rename = "propose")]
+        Propose,
     }
     impl ::diesel::serialize::ToSql<self::sql_types::ListVerb, ::diesel::pg::Pg>
     for ListVerb {
@@ -586,6 +588,7 @@ pub mod authz_list_verb {
                 Self::Insert => b"insert",
                 Self::Update => b"update",
                 Self::Delete => b"delete",
+                Self::Propose => b"propose",
             };
             ::std::io::Write::write_all(out, label)?;
             Ok(::diesel::serialize::IsNull::No)
@@ -601,6 +604,7 @@ pub mod authz_list_verb {
                 b"insert" => Ok(Self::Insert),
                 b"update" => Ok(Self::Update),
                 b"delete" => Ok(Self::Delete),
+                b"propose" => Ok(Self::Propose),
                 unknown => {
                     Err(
                         format!(
@@ -626,6 +630,7 @@ pub mod authz_list_verb {
                     Self::Insert => "insert",
                     Self::Update => "update",
                     Self::Delete => "delete",
+                    Self::Propose => "propose",
                 },
             );
             Ok(::diesel::serialize::IsNull::No)
@@ -644,6 +649,7 @@ pub mod authz_list_verb {
                 "insert" => Ok(Self::Insert),
                 "update" => Ok(Self::Update),
                 "delete" => Ok(Self::Delete),
+                "propose" => Ok(Self::Propose),
                 unknown => {
                     Err(
                         format!(
@@ -786,6 +792,16 @@ pub mod authz_resource_kind {
         Project,
         #[serde(rename = "ownable")]
         Ownable,
+        #[serde(rename = "fork")]
+        Fork,
+        #[serde(rename = "savepoint")]
+        Savepoint,
+        #[serde(rename = "submission")]
+        Submission,
+        #[serde(rename = "proposal")]
+        Proposal,
+        #[serde(rename = "revision")]
+        Revision,
     }
     impl ::diesel::serialize::ToSql<self::sql_types::ResourceKind, ::diesel::pg::Pg>
     for ResourceKind {
@@ -798,6 +814,11 @@ pub mod authz_resource_kind {
                 Self::Folder => b"folder",
                 Self::Project => b"project",
                 Self::Ownable => b"ownable",
+                Self::Fork => b"fork",
+                Self::Savepoint => b"savepoint",
+                Self::Submission => b"submission",
+                Self::Proposal => b"proposal",
+                Self::Revision => b"revision",
             };
             ::std::io::Write::write_all(out, label)?;
             Ok(::diesel::serialize::IsNull::No)
@@ -813,6 +834,11 @@ pub mod authz_resource_kind {
                 b"folder" => Ok(Self::Folder),
                 b"project" => Ok(Self::Project),
                 b"ownable" => Ok(Self::Ownable),
+                b"fork" => Ok(Self::Fork),
+                b"savepoint" => Ok(Self::Savepoint),
+                b"submission" => Ok(Self::Submission),
+                b"proposal" => Ok(Self::Proposal),
+                b"revision" => Ok(Self::Revision),
                 unknown => {
                     Err(
                         format!(
@@ -840,6 +866,11 @@ pub mod authz_resource_kind {
                     Self::Folder => "folder",
                     Self::Project => "project",
                     Self::Ownable => "ownable",
+                    Self::Fork => "fork",
+                    Self::Savepoint => "savepoint",
+                    Self::Submission => "submission",
+                    Self::Proposal => "proposal",
+                    Self::Revision => "revision",
                 },
             );
             Ok(::diesel::serialize::IsNull::No)
@@ -858,6 +889,11 @@ pub mod authz_resource_kind {
                 "folder" => Ok(Self::Folder),
                 "project" => Ok(Self::Project),
                 "ownable" => Ok(Self::Ownable),
+                "fork" => Ok(Self::Fork),
+                "savepoint" => Ok(Self::Savepoint),
+                "submission" => Ok(Self::Submission),
+                "proposal" => Ok(Self::Proposal),
+                "revision" => Ok(Self::Revision),
                 unknown => {
                     Err(
                         format!(
@@ -4962,6 +4998,7 @@ pub mod installation_permissions_model {
         ::diesel_builders::prelude::TableModel
     )]
     ///Per-resource-category ceilings on installation access roles.
+    #[table_model(error = ::validation_errors::ValidationError)]
     #[diesel(primary_key(installation_namespace_id, installation_id, kind))]
     #[table_model(
         foreign_key(
@@ -4982,25 +5019,58 @@ pub mod installation_permissions_model {
     #[diesel(table_name = installation_permissions)]
     pub struct InstallationPermission {
         ///Namespace of the installation whose access is capped.
+        #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         installation_namespace_id: ::rosetta_uuid::Uuid,
         ///Identifier of the installation whose access is capped.
+        #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         installation_id: ::rosetta_uuid::Uuid,
         ///Namespace of the organization hosting the capped installation.
+        #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         organization_namespace_id: ::rosetta_uuid::Uuid,
         ///Identifier of the organization hosting the capped installation.
+        #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         organization_id: ::rosetta_uuid::Uuid,
-        ///Resource category to which the role ceiling applies.
+        ///Live resource category to which the role ceiling applies, which an ownable's copies share.
         #[diesel(
             sql_type = ::connetto_schema::authz_resource_kind::sql_types::ResourceKind
         )]
         kind: ::connetto_schema::authz_resource_kind::ResourceKind,
         ///Highest permitted access level, one of `reader`, `writer` or `admin`.
+        #[infallible]
         #[diesel(sql_type = ::connetto_schema::authz_role::sql_types::Role)]
         max_role: ::connetto_schema::authz_role::Role,
+    }
+    impl ::diesel_builders::ValidateColumn<installation_permissions::kind>
+    for <installation_permissions::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(
+            kind: &::connetto_schema::authz_resource_kind::ResourceKind,
+        ) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if !((((*kind
+                == ::connetto_schema::authz_resource_kind::ResourceKind::Organization)
+                || (*kind
+                    == ::connetto_schema::authz_resource_kind::ResourceKind::Folder))
+                || (*kind
+                    == ::connetto_schema::authz_resource_kind::ResourceKind::Project))
+                || (*kind
+                    == ::connetto_schema::authz_resource_kind::ResourceKind::Ownable))
+            {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::installation_permissions::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[crate::installation_permissions::kind::NAME],
+                        "kind IN ('organization'::authz.resource_kind, 'folder'::authz.resource_kind, 'project'::authz.resource_kind, 'ownable'::authz.resource_kind)",
+                    ),
+                );
+            }
+            Ok(())
+        }
     }
     impl InstallationPermission {
         /// Returns the primary key of this row.
@@ -5057,6 +5127,72 @@ pub mod installation_permissions_model {
                 installation_permissions::kind,
             >::set_column(self, key.kind);
             self
+        }
+    }
+    ///Checks and sets the primary key of a `installation_permissions` row from one key on its builder.
+    pub trait TrySetInstallationPermissionKey: Sized {
+        ///Checks and sets every column of the primary key from `key`.
+        ///
+        ///# Errors
+        ///
+        ///Returns a validation error if a column or a propagated value is rejected.
+        fn try_key_ref(
+            &mut self,
+            key: InstallationPermissionKey,
+        ) -> Result<&mut Self, ::validation_errors::ValidationError>;
+        ///Checks and sets every column of the primary key from `key`.
+        ///
+        ///# Errors
+        ///
+        ///Returns a validation error if a column or a propagated value is rejected.
+        #[inline]
+        fn try_key(
+            mut self,
+            key: InstallationPermissionKey,
+        ) -> Result<Self, ::validation_errors::ValidationError> {
+            self.try_key_ref(key)?;
+            Ok(self)
+        }
+    }
+    impl<T> TrySetInstallationPermissionKey for T
+    where
+        T: ::diesel::associations::HasTable<Table = installation_permissions::table>
+            + ::diesel_builders::TrySetColumn<
+                installation_permissions::installation_namespace_id,
+            >
+            + ::diesel_builders::TrySetColumn<installation_permissions::installation_id>
+            + ::diesel_builders::TrySetColumn<installation_permissions::kind>,
+        ::validation_errors::ValidationError: From<
+            <T as ::diesel_builders::ValidateColumn<
+                installation_permissions::installation_namespace_id,
+            >>::Error,
+        >,
+        ::validation_errors::ValidationError: From<
+            <T as ::diesel_builders::ValidateColumn<
+                installation_permissions::installation_id,
+            >>::Error,
+        >,
+        ::validation_errors::ValidationError: From<
+            <T as ::diesel_builders::ValidateColumn<
+                installation_permissions::kind,
+            >>::Error,
+        >,
+    {
+        #[inline]
+        fn try_key_ref(
+            &mut self,
+            key: InstallationPermissionKey,
+        ) -> Result<&mut Self, ::validation_errors::ValidationError> {
+            ::diesel_builders::TrySetColumn::<
+                installation_permissions::installation_namespace_id,
+            >::try_set_column(self, key.installation_namespace_id)?;
+            ::diesel_builders::TrySetColumn::<
+                installation_permissions::installation_id,
+            >::try_set_column(self, key.installation_id)?;
+            ::diesel_builders::TrySetColumn::<
+                installation_permissions::kind,
+            >::try_set_column(self, key.kind)?;
+            Ok(self)
         }
     }
     impl ::diesel::expression_methods::EqAll<InstallationPermissionKey>
@@ -6667,7 +6803,7 @@ pub mod resources_model {
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         id: ::rosetta_uuid::Uuid,
-        ///Resource category, one of `organization`, `folder`, `project` or `ownable`.
+        ///Resource category, a live kind or a copy kind of an ownable.
         #[infallible]
         #[diesel(
             sql_type = ::connetto_schema::authz_resource_kind::sql_types::ResourceKind
@@ -6695,15 +6831,15 @@ pub mod resources_model {
             sql_type = ::connetto_schema::authz_resource_kind::sql_types::ResourceKind
         )]
         parent_kind: Option<::connetto_schema::authz_resource_kind::ResourceKind>,
-        ///Identity of the user who created an ownable, absent for installation-created ownables.
+        ///Identity of the user who created an ownable or a fork, absent when an installation created it alone.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         created_by_id: Option<::rosetta_uuid::Uuid>,
-        ///Namespace of the installation that created an ownable, when present.
+        ///Namespace of the installation that created an ownable or a fork, alone or acting for the user.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         created_by_installation_namespace_id: Option<::rosetta_uuid::Uuid>,
-        ///Identifier of the installation that created an ownable, when present.
+        ///Identifier of the installation that created an ownable or a fork, alone or acting for the user.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         created_by_installation_id: Option<::rosetta_uuid::Uuid>,
@@ -6725,6 +6861,9 @@ pub mod resources_model {
         #[infallible]
         writers_can_share: bool,
     }
+    ::diesel_builders::prelude::unique_index!(
+        resources::namespace_id, resources::id, resources::kind
+    );
     ::diesel_builders::prelude::unique_index!(
         resources::organization_namespace_id, resources::organization_id,
         resources::namespace_id, resources::id
@@ -6906,26 +7045,6 @@ pub mod resources_model {
                     ),
                 );
             }
-            if let (Some(created_by_id), Some(created_by_installation_id)) = (
-                <Self as diesel_builders::MayGetColumn<
-                    resources::created_by_id,
-                >>::may_get_column_ref(self),
-                <Self as diesel_builders::MayGetColumn<
-                    resources::created_by_installation_id,
-                >>::may_get_column_ref(self),
-            ) && !((*created_by_id).is_none() || (*created_by_installation_id).is_none())
-            {
-                return Err(
-                    ::validation_errors::ValidationError::check_violated(
-                        <crate::resources::table as ::diesel_builders::TableExt>::TABLE_NAME,
-                        &[
-                            crate::resources::created_by_id::NAME,
-                            crate::resources::created_by_installation_id::NAME,
-                        ],
-                        "created_by_id IS NULL OR created_by_installation_id IS NULL",
-                    ),
-                );
-            }
             if let (Some(kind), Some(created_by_id), Some(created_by_installation_id)) = (
                 <Self as diesel_builders::MayGetColumn<
                     resources::kind,
@@ -6937,8 +7056,10 @@ pub mod resources_model {
                     resources::created_by_installation_id,
                 >>::may_get_column_ref(self),
             )
-                && (*kind
+                && ((*kind
                     == ::connetto_schema::authz_resource_kind::ResourceKind::Ownable)
+                    || (*kind
+                        == ::connetto_schema::authz_resource_kind::ResourceKind::Fork))
                     != ((*created_by_id).is_some()
                         || (*created_by_installation_id).is_some())
             {
@@ -6950,7 +7071,7 @@ pub mod resources_model {
                             crate::resources::created_by_id::NAME,
                             crate::resources::created_by_installation_id::NAME,
                         ],
-                        "(kind = 'ownable'::authz.resource_kind) = (created_by_id IS NOT NULL OR created_by_installation_id IS NOT NULL)",
+                        "(kind IN ('ownable'::authz.resource_kind, 'fork'::authz.resource_kind)) = (created_by_id IS NOT NULL OR created_by_installation_id IS NOT NULL)",
                     ),
                 );
             }

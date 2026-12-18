@@ -19,8 +19,8 @@ SELECT lives_ok($query$
   INSERT INTO resources (namespace_id, id, kind, organization_namespace_id, organization_id, parent_namespace_id, parent_id, parent_kind, created_by_installation_namespace_id, created_by_installation_id)
   SELECT owned_namespace_id, '50000000-0000-7000-8000-000000000001', 'ownable', organization_namespace_id, organization_id, organization_namespace_id, '40000000-0000-7000-8000-000000000001', 'project', namespace_id, id FROM app_installations
 $query$, 'an installation can be the sole ownable creator');
-SELECT throws_ok($query$UPDATE resources SET created_by_id = '10000000-0000-7000-8000-000000000001' WHERE kind = 'ownable'$query$, '23514', NULL, 'ownable creators are mutually exclusive');
+SELECT lives_ok($query$UPDATE resources SET created_by_id = '10000000-0000-7000-8000-000000000001' WHERE kind = 'ownable'$query$, 'an ownable names both the user and the installation acting for it');
 SELECT lives_ok($query$UPDATE resources SET created_by_installation_id = '90000000-0000-7000-8000-000000000099' WHERE kind = 'ownable'$query$, 'attribution can name an installation that no longer exists');
-SELECT throws_ok($query$UPDATE resources SET created_by_installation_namespace_id = NULL, created_by_installation_id = NULL WHERE kind = 'ownable'$query$, '23514', NULL, 'an ownable always identifies its creator');
+SELECT throws_ok($query$UPDATE resources SET created_by_id = NULL, created_by_installation_namespace_id = NULL, created_by_installation_id = NULL WHERE kind = 'ownable'$query$, '23514', NULL, 'an ownable always identifies its creator');
 SELECT * FROM finish();
 ROLLBACK;

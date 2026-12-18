@@ -149,6 +149,8 @@ CREATE POLICY resources_insert ON resources FOR INSERT TO authenticated, delegat
       AND ((organization_namespace_id, organization_id, parent_kind) IN (SELECT * FROM authz.organization_kinds_with('writer'))
         OR (parent_namespace_id, parent_id) IN (SELECT * FROM authz.residual_read_resources('writer', true)))
             AND created_by_id = (SELECT authz.user_id())
+            AND created_by_installation_namespace_id IS NOT DISTINCT FROM (SELECT authz.acting_installation_namespace_id())
+            AND created_by_installation_id IS NOT DISTINCT FROM (SELECT authz.acting_installation_id())
       AND ((SELECT authz.acting_installation_id()) IS NULL
         OR (organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.capped_kinds('writer'))))
     OR (kind = 'organization'::authz.resource_kind

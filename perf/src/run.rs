@@ -213,8 +213,12 @@ fn logged_plan(notice: &str) -> Option<serde_json::Value> {
     serde_json::from_str(&notice[notice.find('{')?..]).ok()
 }
 
-/// Fails a run of a known query that raised an error other than the refusal
+/// Fails a run of a known query that raised an error other than a refusal
 /// its unreachable variant expects, or a cancellation when `cancellable`.
+///
+/// An unreachable variant is refused by a policy with `42501`, or with
+/// `23503` by the triggers that check a written key names a row of the
+/// writer's organization.
 fn refuse_errors(
     query: &Query,
     variant: Variant,
@@ -224,7 +228,8 @@ fn refuse_errors(
 ) -> Result<(), Error> {
     match &measurement.error {
         Some((sqlstate, message))
-            if !((variant == Variant::Unreachable && sqlstate == "42501")
+            if !((variant == Variant::Unreachable
+                && (sqlstate == "42501" || sqlstate == "23503"))
                 || (cancellable && sqlstate == CANCELLED)) =>
         {
             Err(Error::QueryFailed {
@@ -874,4 +879,74 @@ fn localize_random(
         nested: nested.nested,
         ..Finding::default()
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn write_query() -> Query {
+        Query {
+            name: "broad_admin_share_resource".to_owned(),
+            persona: "broad_admin".to_owned(),
+            class: Class::SingleRowWrite,
+            template: String::new(),
+            warm: None,
+        }
+    }
+
+    fn failed_with(sqlstate: &str) -> Measurement {
+        Measurement {
+            error: Some((sqlstate.to_owned(), "refused".to_owned())),
+            ..Measurement::default()
+        }
+    }
+
+    /// An unreachable write the schema refuses by key is the refusal it expects.
+    #[test]
+    fn an_unreachable_write_refused_by_key_passes() {
+        let measurement = failed_with("23503");
+        assert!(
+            refuse_errors(
+                &write_query(),
+                Variant::Unreachable,
+                Pass::Base,
+                &measurement,
+                false
+            )
+            .is_ok()
+        );
+    }
+
+    /// A reachable write refused by key is a broken query.
+    #[test]
+    fn a_reachable_write_refused_by_key_fails() {
+        let measurement = failed_with("23503");
+        assert!(
+            refuse_errors(
+                &write_query(),
+                Variant::Reachable,
+                Pass::Base,
+                &measurement,
+                false
+            )
+            .is_err()
+        );
+    }
+
+    /// An unreachable write failing on anything but a refusal is a broken query.
+    #[test]
+    fn an_unreachable_write_failing_otherwise_fails() {
+        let measurement = failed_with("23505");
+        assert!(
+            refuse_errors(
+                &write_query(),
+                Variant::Unreachable,
+                Pass::Base,
+                &measurement,
+                false
+            )
+            .is_err()
+        );
+    }
 }

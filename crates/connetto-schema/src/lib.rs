@@ -1009,6 +1009,114 @@ pub mod authz_role {
     }
 }
 #[cfg(feature = "models")]
+pub mod authz_submission_outcome {
+    pub mod sql_types {
+        #[derive(
+            Debug,
+            Clone,
+            Copy,
+            ::diesel::query_builder::QueryId,
+            ::diesel::sql_types::SqlType
+        )]
+        #[diesel(postgres_type(name = "submission_outcome", schema = "authz"))]
+        #[cfg_attr(feature = "sqlite", diesel(sqlite_type(name = "Text")))]
+        pub struct SubmissionOutcome;
+    }
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    #[derive(::diesel::AsExpression, ::diesel::FromSqlRow)]
+    #[diesel(sql_type = self::sql_types::SubmissionOutcome)]
+    pub enum SubmissionOutcome {
+        #[serde(rename = "accepted")]
+        Accepted,
+        #[serde(rename = "dismissed")]
+        Dismissed,
+        #[serde(rename = "withdrawn")]
+        Withdrawn,
+    }
+    impl ::diesel::serialize::ToSql<self::sql_types::SubmissionOutcome, ::diesel::pg::Pg>
+    for SubmissionOutcome {
+        fn to_sql<'b>(
+            &'b self,
+            out: &mut ::diesel::serialize::Output<'b, '_, ::diesel::pg::Pg>,
+        ) -> ::diesel::serialize::Result {
+            let label: &[u8] = match *self {
+                Self::Accepted => b"accepted",
+                Self::Dismissed => b"dismissed",
+                Self::Withdrawn => b"withdrawn",
+            };
+            ::std::io::Write::write_all(out, label)?;
+            Ok(::diesel::serialize::IsNull::No)
+        }
+    }
+    impl ::diesel::deserialize::FromSql<
+        self::sql_types::SubmissionOutcome,
+        ::diesel::pg::Pg,
+    > for SubmissionOutcome {
+        fn from_sql(
+            value: ::diesel::pg::PgValue<'_>,
+        ) -> ::diesel::deserialize::Result<Self> {
+            match value.as_bytes() {
+                b"accepted" => Ok(Self::Accepted),
+                b"dismissed" => Ok(Self::Dismissed),
+                b"withdrawn" => Ok(Self::Withdrawn),
+                unknown => {
+                    Err(
+                        format!(
+                            "Unrecognized label of the `{}` enum type: {}",
+                            "authz.submission_outcome", String::from_utf8_lossy(unknown)
+                        )
+                            .into(),
+                    )
+                }
+            }
+        }
+    }
+    #[cfg(feature = "sqlite")]
+    impl ::diesel::serialize::ToSql<
+        self::sql_types::SubmissionOutcome,
+        ::diesel::sqlite::Sqlite,
+    > for SubmissionOutcome {
+        fn to_sql<'b>(
+            &'b self,
+            out: &mut ::diesel::serialize::Output<'b, '_, ::diesel::sqlite::Sqlite>,
+        ) -> ::diesel::serialize::Result {
+            out.set_value(
+                match *self {
+                    Self::Accepted => "accepted",
+                    Self::Dismissed => "dismissed",
+                    Self::Withdrawn => "withdrawn",
+                },
+            );
+            Ok(::diesel::serialize::IsNull::No)
+        }
+    }
+    #[cfg(feature = "sqlite")]
+    impl ::diesel::deserialize::FromSql<
+        self::sql_types::SubmissionOutcome,
+        ::diesel::sqlite::Sqlite,
+    > for SubmissionOutcome {
+        fn from_sql(
+            mut value: ::diesel::sqlite::SqliteValue<'_, '_, '_>,
+        ) -> ::diesel::deserialize::Result<Self> {
+            match value.read_text() {
+                "accepted" => Ok(Self::Accepted),
+                "dismissed" => Ok(Self::Dismissed),
+                "withdrawn" => Ok(Self::Withdrawn),
+                unknown => {
+                    Err(
+                        format!(
+                            "Unrecognized label of the `{}` enum type: {unknown}",
+                            "authz.submission_outcome"
+                        )
+                            .into(),
+                    )
+                }
+            }
+        }
+    }
+}
+#[cfg(feature = "models")]
 pub mod authz_team_role {
     pub mod sql_types {
         #[derive(
@@ -6747,6 +6855,284 @@ pub mod platform_user_blocks_model {
 #[cfg(feature = "models")]
 pub use platform_user_blocks_model::*;
 #[cfg(feature = "models")]
+pub mod proposals_model {
+    #[derive(Copy, Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    #[derive(
+        ::diesel::Queryable,
+        ::diesel::Selectable,
+        ::diesel::Identifiable,
+        ::diesel_builders::prelude::TableModel
+    )]
+    ///Order of the frozen copies submitted for review under a submission, the highest numbered being the one under review.
+    #[table_model(ancestors(connetto_schema::resources))]
+    #[table_model(error = ::validation_errors::ValidationError)]
+    #[diesel(primary_key(namespace_id, id))]
+    #[table_model(
+        foreign_key(
+            (submission_namespace_id, submission_id, fork_namespace_id, fork_id),
+            (
+                ::connetto_schema::resources::namespace_id,
+                ::connetto_schema::resources::id,
+                ::connetto_schema::resources::parent_namespace_id,
+                ::connetto_schema::resources::parent_id
+            )
+        )
+    )]
+    #[table_model(
+        foreign_key(
+            (savepoint_namespace_id, savepoint_id, fork_namespace_id, fork_id),
+            (
+                ::connetto_schema::savepoints::namespace_id,
+                ::connetto_schema::savepoints::id,
+                ::connetto_schema::savepoints::fork_namespace_id,
+                ::connetto_schema::savepoints::fork_id
+            )
+        )
+    )]
+    #[table_model(
+        default(
+            connetto_schema::resources::kind,
+            ::connetto_schema::authz_resource_kind::ResourceKind::Proposal
+        )
+    )]
+    #[diesel(table_name = proposals)]
+    pub struct Proposal {
+        ///Namespace of the proposal resource.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the proposal resource within its namespace.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        id: ::rosetta_uuid::Uuid,
+        ///Resource category of the proposal, always `proposal`.
+        #[table_model(generated)]
+        #[diesel(
+            sql_type = ::connetto_schema::authz_resource_kind::sql_types::ResourceKind
+        )]
+        kind: ::connetto_schema::authz_resource_kind::ResourceKind,
+        ///Namespace of the submission the proposal sits under.
+        #[same_as(connetto_schema::resources::parent_namespace_id)]
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        submission_namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the submission the proposal sits under.
+        #[same_as(connetto_schema::resources::parent_id)]
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        submission_id: ::rosetta_uuid::Uuid,
+        ///Namespace of the fork the submission sits under.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        fork_namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the fork the submission sits under.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        fork_id: ::rosetta_uuid::Uuid,
+        ///Position of the proposal among its submission's proposals, starting at one.
+        number: i64,
+        ///Namespace of the savepoint the proposal was taken against.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        savepoint_namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the savepoint the proposal was taken against.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        savepoint_id: ::rosetta_uuid::Uuid,
+    }
+    ::diesel_builders::prelude::unique_index!(
+        proposals::submission_namespace_id, proposals::submission_id, proposals::number
+    );
+    impl ::diesel_builders::ValidateColumn<proposals::number>
+    for <proposals::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(number: &i64) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if number <= &0i64 {
+                return Err(
+                    ::validation_errors::ValidationError::strictly_greater_than_value(
+                        <crate::proposals::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::proposals::number::NAME,
+                        0f64,
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::GetColumn<connetto_schema::resources::namespace_id>
+    for Proposal {
+        fn get_column_ref(
+            &self,
+        ) -> &<proposals::namespace_id as ::diesel_builders::ColumnTyped>::ColumnType {
+            &self.namespace_id
+        }
+    }
+    impl ::diesel_builders::GetColumn<connetto_schema::resources::id> for Proposal {
+        fn get_column_ref(
+            &self,
+        ) -> &<proposals::id as ::diesel_builders::ColumnTyped>::ColumnType {
+            &self.id
+        }
+    }
+    impl Proposal {
+        /// Returns the primary key of this row.
+        #[inline]
+        #[must_use]
+        pub fn key(&self) -> ProposalKey {
+            ProposalKey {
+                namespace_id: self.namespace_id,
+                id: self.id,
+            }
+        }
+    }
+    ///The primary key of a row of `proposals`.
+    #[derive(Copy, Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    pub struct ProposalKey {
+        ///The `namespace_id` column of the key.
+        pub namespace_id: ::rosetta_uuid::Uuid,
+        ///The `id` column of the key.
+        pub id: ::rosetta_uuid::Uuid,
+    }
+    ///Sets the primary key of a `proposals` row from one key on its builder.
+    pub trait SetProposalKey: Sized {
+        ///Sets every column of the primary key from `key`.
+        fn key_ref(&mut self, key: ProposalKey) -> &mut Self;
+        ///Sets every column of the primary key from `key`.
+        #[inline]
+        #[must_use]
+        fn key(mut self, key: ProposalKey) -> Self {
+            self.key_ref(key);
+            self
+        }
+    }
+    impl<T> SetProposalKey for T
+    where
+        T: ::diesel::associations::HasTable<Table = proposals::table>
+            + ::diesel_builders::SetColumn<proposals::namespace_id>
+            + ::diesel_builders::SetColumn<proposals::id>
+            + ::diesel_builders::SetColumn<::connetto_schema::resources::namespace_id>
+            + ::diesel_builders::SetColumn<::connetto_schema::resources::id>,
+    {
+        #[inline]
+        fn key_ref(&mut self, key: ProposalKey) -> &mut Self {
+            ::diesel_builders::SetColumn::<
+                proposals::namespace_id,
+            >::set_column(self, key.namespace_id);
+            ::diesel_builders::SetColumn::<proposals::id>::set_column(self, key.id);
+            ::diesel_builders::SetColumn::<
+                ::connetto_schema::resources::namespace_id,
+            >::set_column(self, key.namespace_id);
+            ::diesel_builders::SetColumn::<
+                ::connetto_schema::resources::id,
+            >::set_column(self, key.id);
+            self
+        }
+    }
+    ///Checks and sets the primary key of a `proposals` row from one key on its builder.
+    pub trait TrySetProposalKey: Sized {
+        ///Checks and sets every column of the primary key from `key`.
+        ///
+        ///# Errors
+        ///
+        ///Returns a validation error if a column or a propagated value is rejected.
+        fn try_key_ref(
+            &mut self,
+            key: ProposalKey,
+        ) -> Result<&mut Self, ::validation_errors::ValidationError>;
+        ///Checks and sets every column of the primary key from `key`.
+        ///
+        ///# Errors
+        ///
+        ///Returns a validation error if a column or a propagated value is rejected.
+        #[inline]
+        fn try_key(
+            mut self,
+            key: ProposalKey,
+        ) -> Result<Self, ::validation_errors::ValidationError> {
+            self.try_key_ref(key)?;
+            Ok(self)
+        }
+    }
+    impl<T> TrySetProposalKey for T
+    where
+        T: ::diesel::associations::HasTable<Table = proposals::table>
+            + ::diesel_builders::TrySetColumn<proposals::namespace_id>
+            + ::diesel_builders::TrySetColumn<proposals::id>
+            + ::diesel_builders::TrySetColumn<::connetto_schema::resources::namespace_id>
+            + ::diesel_builders::TrySetColumn<::connetto_schema::resources::id>,
+        ::validation_errors::ValidationError: From<
+            <T as ::diesel_builders::ValidateColumn<proposals::namespace_id>>::Error,
+        >,
+        ::validation_errors::ValidationError: From<
+            <T as ::diesel_builders::ValidateColumn<proposals::id>>::Error,
+        >,
+        ::validation_errors::ValidationError: From<
+            <T as ::diesel_builders::ValidateColumn<
+                ::connetto_schema::resources::namespace_id,
+            >>::Error,
+        >,
+        ::validation_errors::ValidationError: From<
+            <T as ::diesel_builders::ValidateColumn<
+                ::connetto_schema::resources::id,
+            >>::Error,
+        >,
+    {
+        #[inline]
+        fn try_key_ref(
+            &mut self,
+            key: ProposalKey,
+        ) -> Result<&mut Self, ::validation_errors::ValidationError> {
+            ::diesel_builders::TrySetColumn::<
+                proposals::namespace_id,
+            >::try_set_column(self, key.namespace_id)?;
+            ::diesel_builders::TrySetColumn::<
+                proposals::id,
+            >::try_set_column(self, key.id)?;
+            ::diesel_builders::TrySetColumn::<
+                ::connetto_schema::resources::namespace_id,
+            >::try_set_column(self, key.namespace_id)?;
+            ::diesel_builders::TrySetColumn::<
+                ::connetto_schema::resources::id,
+            >::try_set_column(self, key.id)?;
+            Ok(self)
+        }
+    }
+    impl From<ProposalKey> for ::connetto_schema::ResourceKey {
+        #[inline]
+        fn from(key: ProposalKey) -> Self {
+            Self {
+                namespace_id: key.namespace_id,
+                id: key.id,
+            }
+        }
+    }
+    impl ::diesel::expression_methods::EqAll<ProposalKey>
+    for (proposals::namespace_id, proposals::id) {
+        type Output = <(
+            proposals::namespace_id,
+            proposals::id,
+        ) as ::diesel::expression_methods::EqAll<
+            (::rosetta_uuid::Uuid, ::rosetta_uuid::Uuid),
+        >>::Output;
+        #[inline]
+        fn eq_all(self, key: ProposalKey) -> Self::Output {
+            ::diesel::expression_methods::EqAll::eq_all(self, (key.namespace_id, key.id))
+        }
+    }
+    ::diesel::allow_tables_to_appear_in_same_query!(
+        proposals, ::connetto_schema::resources
+    );
+    ::diesel::allow_tables_to_appear_in_same_query!(
+        proposals, ::connetto_schema::savepoints
+    );
+}
+#[cfg(feature = "models")]
+pub use proposals_model::*;
+#[cfg(feature = "models")]
 pub mod resources_model {
     #[derive(Copy, Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
     #[derive(::serde::Serialize, ::serde::Deserialize)]
@@ -7291,6 +7677,243 @@ pub mod resources_model {
 #[cfg(feature = "models")]
 pub use resources_model::*;
 #[cfg(feature = "models")]
+pub mod revisions_model {
+    #[derive(Copy, Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    #[derive(
+        ::diesel::Queryable,
+        ::diesel::Selectable,
+        ::diesel::Identifiable,
+        ::diesel_builders::prelude::TableModel
+    )]
+    ///Order of the published copies of a live root, the highest numbered being the newest.
+    #[table_model(ancestors(connetto_schema::resources))]
+    #[table_model(error = ::validation_errors::ValidationError)]
+    #[diesel(primary_key(namespace_id, id))]
+    #[table_model(
+        default(
+            connetto_schema::resources::kind,
+            ::connetto_schema::authz_resource_kind::ResourceKind::Revision
+        )
+    )]
+    #[diesel(table_name = revisions)]
+    pub struct Revision {
+        ///Namespace of the revision resource.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the revision resource within its namespace.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        id: ::rosetta_uuid::Uuid,
+        ///Resource category of the revision, always `revision`.
+        #[table_model(generated)]
+        #[diesel(
+            sql_type = ::connetto_schema::authz_resource_kind::sql_types::ResourceKind
+        )]
+        kind: ::connetto_schema::authz_resource_kind::ResourceKind,
+        ///Namespace of the live root the revision was published from.
+        #[same_as(connetto_schema::resources::parent_namespace_id)]
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        root_namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the live root the revision was published from.
+        #[same_as(connetto_schema::resources::parent_id)]
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        root_id: ::rosetta_uuid::Uuid,
+        ///Position of the revision among its live root's revisions, starting at one.
+        number: i64,
+    }
+    ::diesel_builders::prelude::unique_index!(
+        revisions::root_namespace_id, revisions::root_id, revisions::number
+    );
+    impl ::diesel_builders::ValidateColumn<revisions::number>
+    for <revisions::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(number: &i64) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if number <= &0i64 {
+                return Err(
+                    ::validation_errors::ValidationError::strictly_greater_than_value(
+                        <crate::revisions::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::revisions::number::NAME,
+                        0f64,
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::GetColumn<connetto_schema::resources::namespace_id>
+    for Revision {
+        fn get_column_ref(
+            &self,
+        ) -> &<revisions::namespace_id as ::diesel_builders::ColumnTyped>::ColumnType {
+            &self.namespace_id
+        }
+    }
+    impl ::diesel_builders::GetColumn<connetto_schema::resources::id> for Revision {
+        fn get_column_ref(
+            &self,
+        ) -> &<revisions::id as ::diesel_builders::ColumnTyped>::ColumnType {
+            &self.id
+        }
+    }
+    impl Revision {
+        /// Returns the primary key of this row.
+        #[inline]
+        #[must_use]
+        pub fn key(&self) -> RevisionKey {
+            RevisionKey {
+                namespace_id: self.namespace_id,
+                id: self.id,
+            }
+        }
+    }
+    ///The primary key of a row of `revisions`.
+    #[derive(Copy, Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    pub struct RevisionKey {
+        ///The `namespace_id` column of the key.
+        pub namespace_id: ::rosetta_uuid::Uuid,
+        ///The `id` column of the key.
+        pub id: ::rosetta_uuid::Uuid,
+    }
+    ///Sets the primary key of a `revisions` row from one key on its builder.
+    pub trait SetRevisionKey: Sized {
+        ///Sets every column of the primary key from `key`.
+        fn key_ref(&mut self, key: RevisionKey) -> &mut Self;
+        ///Sets every column of the primary key from `key`.
+        #[inline]
+        #[must_use]
+        fn key(mut self, key: RevisionKey) -> Self {
+            self.key_ref(key);
+            self
+        }
+    }
+    impl<T> SetRevisionKey for T
+    where
+        T: ::diesel::associations::HasTable<Table = revisions::table>
+            + ::diesel_builders::SetColumn<revisions::namespace_id>
+            + ::diesel_builders::SetColumn<revisions::id>
+            + ::diesel_builders::SetColumn<::connetto_schema::resources::namespace_id>
+            + ::diesel_builders::SetColumn<::connetto_schema::resources::id>,
+    {
+        #[inline]
+        fn key_ref(&mut self, key: RevisionKey) -> &mut Self {
+            ::diesel_builders::SetColumn::<
+                revisions::namespace_id,
+            >::set_column(self, key.namespace_id);
+            ::diesel_builders::SetColumn::<revisions::id>::set_column(self, key.id);
+            ::diesel_builders::SetColumn::<
+                ::connetto_schema::resources::namespace_id,
+            >::set_column(self, key.namespace_id);
+            ::diesel_builders::SetColumn::<
+                ::connetto_schema::resources::id,
+            >::set_column(self, key.id);
+            self
+        }
+    }
+    ///Checks and sets the primary key of a `revisions` row from one key on its builder.
+    pub trait TrySetRevisionKey: Sized {
+        ///Checks and sets every column of the primary key from `key`.
+        ///
+        ///# Errors
+        ///
+        ///Returns a validation error if a column or a propagated value is rejected.
+        fn try_key_ref(
+            &mut self,
+            key: RevisionKey,
+        ) -> Result<&mut Self, ::validation_errors::ValidationError>;
+        ///Checks and sets every column of the primary key from `key`.
+        ///
+        ///# Errors
+        ///
+        ///Returns a validation error if a column or a propagated value is rejected.
+        #[inline]
+        fn try_key(
+            mut self,
+            key: RevisionKey,
+        ) -> Result<Self, ::validation_errors::ValidationError> {
+            self.try_key_ref(key)?;
+            Ok(self)
+        }
+    }
+    impl<T> TrySetRevisionKey for T
+    where
+        T: ::diesel::associations::HasTable<Table = revisions::table>
+            + ::diesel_builders::TrySetColumn<revisions::namespace_id>
+            + ::diesel_builders::TrySetColumn<revisions::id>
+            + ::diesel_builders::TrySetColumn<::connetto_schema::resources::namespace_id>
+            + ::diesel_builders::TrySetColumn<::connetto_schema::resources::id>,
+        ::validation_errors::ValidationError: From<
+            <T as ::diesel_builders::ValidateColumn<revisions::namespace_id>>::Error,
+        >,
+        ::validation_errors::ValidationError: From<
+            <T as ::diesel_builders::ValidateColumn<revisions::id>>::Error,
+        >,
+        ::validation_errors::ValidationError: From<
+            <T as ::diesel_builders::ValidateColumn<
+                ::connetto_schema::resources::namespace_id,
+            >>::Error,
+        >,
+        ::validation_errors::ValidationError: From<
+            <T as ::diesel_builders::ValidateColumn<
+                ::connetto_schema::resources::id,
+            >>::Error,
+        >,
+    {
+        #[inline]
+        fn try_key_ref(
+            &mut self,
+            key: RevisionKey,
+        ) -> Result<&mut Self, ::validation_errors::ValidationError> {
+            ::diesel_builders::TrySetColumn::<
+                revisions::namespace_id,
+            >::try_set_column(self, key.namespace_id)?;
+            ::diesel_builders::TrySetColumn::<
+                revisions::id,
+            >::try_set_column(self, key.id)?;
+            ::diesel_builders::TrySetColumn::<
+                ::connetto_schema::resources::namespace_id,
+            >::try_set_column(self, key.namespace_id)?;
+            ::diesel_builders::TrySetColumn::<
+                ::connetto_schema::resources::id,
+            >::try_set_column(self, key.id)?;
+            Ok(self)
+        }
+    }
+    impl From<RevisionKey> for ::connetto_schema::ResourceKey {
+        #[inline]
+        fn from(key: RevisionKey) -> Self {
+            Self {
+                namespace_id: key.namespace_id,
+                id: key.id,
+            }
+        }
+    }
+    impl ::diesel::expression_methods::EqAll<RevisionKey>
+    for (revisions::namespace_id, revisions::id) {
+        type Output = <(
+            revisions::namespace_id,
+            revisions::id,
+        ) as ::diesel::expression_methods::EqAll<
+            (::rosetta_uuid::Uuid, ::rosetta_uuid::Uuid),
+        >>::Output;
+        #[inline]
+        fn eq_all(self, key: RevisionKey) -> Self::Output {
+            ::diesel::expression_methods::EqAll::eq_all(self, (key.namespace_id, key.id))
+        }
+    }
+    ::diesel::allow_tables_to_appear_in_same_query!(
+        revisions, ::connetto_schema::resources
+    );
+}
+#[cfg(feature = "models")]
+pub use revisions_model::*;
+#[cfg(feature = "models")]
 pub mod revoked_device_certificates_model {
     #[derive(Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
     #[derive(::serde::Serialize, ::serde::Deserialize)]
@@ -7472,6 +8095,247 @@ pub mod revoked_device_certificates_model {
 }
 #[cfg(feature = "models")]
 pub use revoked_device_certificates_model::*;
+#[cfg(feature = "models")]
+pub mod savepoints_model {
+    #[derive(Copy, Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    #[derive(
+        ::diesel::Queryable,
+        ::diesel::Selectable,
+        ::diesel::Identifiable,
+        ::diesel_builders::prelude::TableModel
+    )]
+    ///Order of the base savepoints frozen for a fork, the highest numbered being its base.
+    #[table_model(ancestors(connetto_schema::resources))]
+    #[table_model(error = ::validation_errors::ValidationError)]
+    #[diesel(primary_key(namespace_id, id))]
+    #[table_model(
+        default(
+            connetto_schema::resources::kind,
+            ::connetto_schema::authz_resource_kind::ResourceKind::Savepoint
+        )
+    )]
+    #[diesel(table_name = savepoints)]
+    pub struct Savepoint {
+        ///Namespace of the savepoint resource.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the savepoint resource within its namespace.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        id: ::rosetta_uuid::Uuid,
+        ///Resource category of the savepoint, always `savepoint`.
+        #[table_model(generated)]
+        #[diesel(
+            sql_type = ::connetto_schema::authz_resource_kind::sql_types::ResourceKind
+        )]
+        kind: ::connetto_schema::authz_resource_kind::ResourceKind,
+        ///Namespace of the fork the savepoint sits under.
+        #[same_as(connetto_schema::resources::parent_namespace_id)]
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        fork_namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the fork the savepoint sits under.
+        #[same_as(connetto_schema::resources::parent_id)]
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        fork_id: ::rosetta_uuid::Uuid,
+        ///Position of the savepoint among its fork's savepoints, starting at one.
+        number: i64,
+    }
+    ::diesel_builders::prelude::unique_index!(
+        savepoints::fork_namespace_id, savepoints::fork_id, savepoints::number
+    );
+    ::diesel_builders::prelude::unique_index!(
+        savepoints::namespace_id, savepoints::id, savepoints::fork_namespace_id,
+        savepoints::fork_id
+    );
+    impl ::diesel_builders::ValidateColumn<savepoints::number>
+    for <savepoints::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(number: &i64) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if number <= &0i64 {
+                return Err(
+                    ::validation_errors::ValidationError::strictly_greater_than_value(
+                        <crate::savepoints::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::savepoints::number::NAME,
+                        0f64,
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::GetColumn<connetto_schema::resources::namespace_id>
+    for Savepoint {
+        fn get_column_ref(
+            &self,
+        ) -> &<savepoints::namespace_id as ::diesel_builders::ColumnTyped>::ColumnType {
+            &self.namespace_id
+        }
+    }
+    impl ::diesel_builders::GetColumn<connetto_schema::resources::id> for Savepoint {
+        fn get_column_ref(
+            &self,
+        ) -> &<savepoints::id as ::diesel_builders::ColumnTyped>::ColumnType {
+            &self.id
+        }
+    }
+    impl Savepoint {
+        /// Returns the primary key of this row.
+        #[inline]
+        #[must_use]
+        pub fn key(&self) -> SavepointKey {
+            SavepointKey {
+                namespace_id: self.namespace_id,
+                id: self.id,
+            }
+        }
+    }
+    ///The primary key of a row of `savepoints`.
+    #[derive(Copy, Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    pub struct SavepointKey {
+        ///The `namespace_id` column of the key.
+        pub namespace_id: ::rosetta_uuid::Uuid,
+        ///The `id` column of the key.
+        pub id: ::rosetta_uuid::Uuid,
+    }
+    ///Sets the primary key of a `savepoints` row from one key on its builder.
+    pub trait SetSavepointKey: Sized {
+        ///Sets every column of the primary key from `key`.
+        fn key_ref(&mut self, key: SavepointKey) -> &mut Self;
+        ///Sets every column of the primary key from `key`.
+        #[inline]
+        #[must_use]
+        fn key(mut self, key: SavepointKey) -> Self {
+            self.key_ref(key);
+            self
+        }
+    }
+    impl<T> SetSavepointKey for T
+    where
+        T: ::diesel::associations::HasTable<Table = savepoints::table>
+            + ::diesel_builders::SetColumn<savepoints::namespace_id>
+            + ::diesel_builders::SetColumn<savepoints::id>
+            + ::diesel_builders::SetColumn<::connetto_schema::resources::namespace_id>
+            + ::diesel_builders::SetColumn<::connetto_schema::resources::id>,
+    {
+        #[inline]
+        fn key_ref(&mut self, key: SavepointKey) -> &mut Self {
+            ::diesel_builders::SetColumn::<
+                savepoints::namespace_id,
+            >::set_column(self, key.namespace_id);
+            ::diesel_builders::SetColumn::<savepoints::id>::set_column(self, key.id);
+            ::diesel_builders::SetColumn::<
+                ::connetto_schema::resources::namespace_id,
+            >::set_column(self, key.namespace_id);
+            ::diesel_builders::SetColumn::<
+                ::connetto_schema::resources::id,
+            >::set_column(self, key.id);
+            self
+        }
+    }
+    ///Checks and sets the primary key of a `savepoints` row from one key on its builder.
+    pub trait TrySetSavepointKey: Sized {
+        ///Checks and sets every column of the primary key from `key`.
+        ///
+        ///# Errors
+        ///
+        ///Returns a validation error if a column or a propagated value is rejected.
+        fn try_key_ref(
+            &mut self,
+            key: SavepointKey,
+        ) -> Result<&mut Self, ::validation_errors::ValidationError>;
+        ///Checks and sets every column of the primary key from `key`.
+        ///
+        ///# Errors
+        ///
+        ///Returns a validation error if a column or a propagated value is rejected.
+        #[inline]
+        fn try_key(
+            mut self,
+            key: SavepointKey,
+        ) -> Result<Self, ::validation_errors::ValidationError> {
+            self.try_key_ref(key)?;
+            Ok(self)
+        }
+    }
+    impl<T> TrySetSavepointKey for T
+    where
+        T: ::diesel::associations::HasTable<Table = savepoints::table>
+            + ::diesel_builders::TrySetColumn<savepoints::namespace_id>
+            + ::diesel_builders::TrySetColumn<savepoints::id>
+            + ::diesel_builders::TrySetColumn<::connetto_schema::resources::namespace_id>
+            + ::diesel_builders::TrySetColumn<::connetto_schema::resources::id>,
+        ::validation_errors::ValidationError: From<
+            <T as ::diesel_builders::ValidateColumn<savepoints::namespace_id>>::Error,
+        >,
+        ::validation_errors::ValidationError: From<
+            <T as ::diesel_builders::ValidateColumn<savepoints::id>>::Error,
+        >,
+        ::validation_errors::ValidationError: From<
+            <T as ::diesel_builders::ValidateColumn<
+                ::connetto_schema::resources::namespace_id,
+            >>::Error,
+        >,
+        ::validation_errors::ValidationError: From<
+            <T as ::diesel_builders::ValidateColumn<
+                ::connetto_schema::resources::id,
+            >>::Error,
+        >,
+    {
+        #[inline]
+        fn try_key_ref(
+            &mut self,
+            key: SavepointKey,
+        ) -> Result<&mut Self, ::validation_errors::ValidationError> {
+            ::diesel_builders::TrySetColumn::<
+                savepoints::namespace_id,
+            >::try_set_column(self, key.namespace_id)?;
+            ::diesel_builders::TrySetColumn::<
+                savepoints::id,
+            >::try_set_column(self, key.id)?;
+            ::diesel_builders::TrySetColumn::<
+                ::connetto_schema::resources::namespace_id,
+            >::try_set_column(self, key.namespace_id)?;
+            ::diesel_builders::TrySetColumn::<
+                ::connetto_schema::resources::id,
+            >::try_set_column(self, key.id)?;
+            Ok(self)
+        }
+    }
+    impl From<SavepointKey> for ::connetto_schema::ResourceKey {
+        #[inline]
+        fn from(key: SavepointKey) -> Self {
+            Self {
+                namespace_id: key.namespace_id,
+                id: key.id,
+            }
+        }
+    }
+    impl ::diesel::expression_methods::EqAll<SavepointKey>
+    for (savepoints::namespace_id, savepoints::id) {
+        type Output = <(
+            savepoints::namespace_id,
+            savepoints::id,
+        ) as ::diesel::expression_methods::EqAll<
+            (::rosetta_uuid::Uuid, ::rosetta_uuid::Uuid),
+        >>::Output;
+        #[inline]
+        fn eq_all(self, key: SavepointKey) -> Self::Output {
+            ::diesel::expression_methods::EqAll::eq_all(self, (key.namespace_id, key.id))
+        }
+    }
+    ::diesel::allow_tables_to_appear_in_same_query!(
+        savepoints, ::connetto_schema::resources
+    );
+}
+#[cfg(feature = "models")]
+pub use savepoints_model::*;
 #[cfg(feature = "models")]
 pub mod share_links_model {
     #[derive(Copy, Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
@@ -7803,6 +8667,300 @@ pub mod share_links_model {
 }
 #[cfg(feature = "models")]
 pub use share_links_model::*;
+#[cfg(feature = "models")]
+pub mod submission_decisions_model {
+    #[derive(Copy, Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    #[derive(
+        ::diesel::Queryable,
+        ::diesel::Selectable,
+        ::diesel::Identifiable,
+        ::diesel_builders::prelude::TableModel
+    )]
+    ///The closing decision of a submission, absent while the submission is open.
+    #[table_model(ancestors(connetto_schema::resources))]
+    #[table_model(error = ::validation_errors::ValidationError)]
+    #[table_model(record_error = ::validation_errors::ValidationError)]
+    #[diesel(primary_key(namespace_id, id))]
+    #[table_model(
+        default(
+            connetto_schema::resources::kind,
+            ::connetto_schema::authz_resource_kind::ResourceKind::Submission
+        )
+    )]
+    #[diesel(table_name = submission_decisions)]
+    pub struct SubmissionDecision {
+        ///Namespace of the decided submission.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the decided submission.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        id: ::rosetta_uuid::Uuid,
+        ///Resource category of the decided submission, always `submission`.
+        #[table_model(generated)]
+        #[diesel(
+            sql_type = ::connetto_schema::authz_resource_kind::sql_types::ResourceKind
+        )]
+        kind: ::connetto_schema::authz_resource_kind::ResourceKind,
+        ///How the submission was closed, one of `accepted`, `dismissed` or `withdrawn`.
+        #[infallible]
+        #[diesel(
+            sql_type = ::connetto_schema::authz_submission_outcome::sql_types::SubmissionOutcome
+        )]
+        outcome: ::connetto_schema::authz_submission_outcome::SubmissionOutcome,
+        ///Identity of the user who decided, absent when an installation decided alone.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        decided_by_id: Option<::rosetta_uuid::Uuid>,
+        ///Namespace of the installation that decided, alone or acting for the user.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        decided_by_installation_namespace_id: Option<::rosetta_uuid::Uuid>,
+        ///Identifier of the installation that decided, alone or acting for the user.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        decided_by_installation_id: Option<::rosetta_uuid::Uuid>,
+        ///Time of the decision.
+        #[table_model(database_default)]
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_utc::diesel_impls::TimestampUTC)]
+        decided_at: ::rosetta_utc::TimestampUTC,
+        ///Namespace of the proposal the decision was taken on, which closing deletes.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        proposal_namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the proposal the decision was taken on, which closing deletes.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        proposal_id: ::rosetta_uuid::Uuid,
+    }
+    impl ::diesel_builders::ValidateRecord<submission_decisions::table>
+    for <submission_decisions::table as ::diesel_builders::TableExt>::NewValues {
+        #[inline]
+        fn validate_record(&self) -> Result<(), ::validation_errors::ValidationError> {
+            use diesel::Column;
+            if let (
+                Some(decided_by_installation_namespace_id),
+                Some(decided_by_installation_id),
+            ) = (
+                <Self as diesel_builders::MayGetColumn<
+                    submission_decisions::decided_by_installation_namespace_id,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    submission_decisions::decided_by_installation_id,
+                >>::may_get_column_ref(self),
+            )
+                && (*decided_by_installation_namespace_id).is_none()
+                    != (*decided_by_installation_id).is_none()
+            {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::submission_decisions::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[
+                            crate::submission_decisions::decided_by_installation_namespace_id::NAME,
+                            crate::submission_decisions::decided_by_installation_id::NAME,
+                        ],
+                        "(decided_by_installation_namespace_id IS NULL) = (decided_by_installation_id IS NULL)",
+                    ),
+                );
+            }
+            if let (Some(decided_by_id), Some(decided_by_installation_id)) = (
+                <Self as diesel_builders::MayGetColumn<
+                    submission_decisions::decided_by_id,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    submission_decisions::decided_by_installation_id,
+                >>::may_get_column_ref(self),
+            ) && !((*decided_by_id).is_some() || (*decided_by_installation_id).is_some())
+            {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::submission_decisions::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[
+                            crate::submission_decisions::decided_by_id::NAME,
+                            crate::submission_decisions::decided_by_installation_id::NAME,
+                        ],
+                        "decided_by_id IS NOT NULL OR decided_by_installation_id IS NOT NULL",
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::GetColumn<connetto_schema::resources::namespace_id>
+    for SubmissionDecision {
+        fn get_column_ref(
+            &self,
+        ) -> &<submission_decisions::namespace_id as ::diesel_builders::ColumnTyped>::ColumnType {
+            &self.namespace_id
+        }
+    }
+    impl ::diesel_builders::GetColumn<connetto_schema::resources::id>
+    for SubmissionDecision {
+        fn get_column_ref(
+            &self,
+        ) -> &<submission_decisions::id as ::diesel_builders::ColumnTyped>::ColumnType {
+            &self.id
+        }
+    }
+    impl SubmissionDecision {
+        /// Returns the primary key of this row.
+        #[inline]
+        #[must_use]
+        pub fn key(&self) -> SubmissionDecisionKey {
+            SubmissionDecisionKey {
+                namespace_id: self.namespace_id,
+                id: self.id,
+            }
+        }
+    }
+    ///The primary key of a row of `submission_decisions`.
+    #[derive(Copy, Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    pub struct SubmissionDecisionKey {
+        ///The `namespace_id` column of the key.
+        pub namespace_id: ::rosetta_uuid::Uuid,
+        ///The `id` column of the key.
+        pub id: ::rosetta_uuid::Uuid,
+    }
+    ///Sets the primary key of a `submission_decisions` row from one key on its builder.
+    pub trait SetSubmissionDecisionKey: Sized {
+        ///Sets every column of the primary key from `key`.
+        fn key_ref(&mut self, key: SubmissionDecisionKey) -> &mut Self;
+        ///Sets every column of the primary key from `key`.
+        #[inline]
+        #[must_use]
+        fn key(mut self, key: SubmissionDecisionKey) -> Self {
+            self.key_ref(key);
+            self
+        }
+    }
+    impl<T> SetSubmissionDecisionKey for T
+    where
+        T: ::diesel::associations::HasTable<Table = submission_decisions::table>
+            + ::diesel_builders::SetColumn<submission_decisions::namespace_id>
+            + ::diesel_builders::SetColumn<submission_decisions::id>
+            + ::diesel_builders::SetColumn<::connetto_schema::resources::namespace_id>
+            + ::diesel_builders::SetColumn<::connetto_schema::resources::id>,
+    {
+        #[inline]
+        fn key_ref(&mut self, key: SubmissionDecisionKey) -> &mut Self {
+            ::diesel_builders::SetColumn::<
+                submission_decisions::namespace_id,
+            >::set_column(self, key.namespace_id);
+            ::diesel_builders::SetColumn::<
+                submission_decisions::id,
+            >::set_column(self, key.id);
+            ::diesel_builders::SetColumn::<
+                ::connetto_schema::resources::namespace_id,
+            >::set_column(self, key.namespace_id);
+            ::diesel_builders::SetColumn::<
+                ::connetto_schema::resources::id,
+            >::set_column(self, key.id);
+            self
+        }
+    }
+    ///Checks and sets the primary key of a `submission_decisions` row from one key on its builder.
+    pub trait TrySetSubmissionDecisionKey: Sized {
+        ///Checks and sets every column of the primary key from `key`.
+        ///
+        ///# Errors
+        ///
+        ///Returns a validation error if a column or a propagated value is rejected.
+        fn try_key_ref(
+            &mut self,
+            key: SubmissionDecisionKey,
+        ) -> Result<&mut Self, ::validation_errors::ValidationError>;
+        ///Checks and sets every column of the primary key from `key`.
+        ///
+        ///# Errors
+        ///
+        ///Returns a validation error if a column or a propagated value is rejected.
+        #[inline]
+        fn try_key(
+            mut self,
+            key: SubmissionDecisionKey,
+        ) -> Result<Self, ::validation_errors::ValidationError> {
+            self.try_key_ref(key)?;
+            Ok(self)
+        }
+    }
+    impl<T> TrySetSubmissionDecisionKey for T
+    where
+        T: ::diesel::associations::HasTable<Table = submission_decisions::table>
+            + ::diesel_builders::TrySetColumn<submission_decisions::namespace_id>
+            + ::diesel_builders::TrySetColumn<submission_decisions::id>
+            + ::diesel_builders::TrySetColumn<::connetto_schema::resources::namespace_id>
+            + ::diesel_builders::TrySetColumn<::connetto_schema::resources::id>,
+        ::validation_errors::ValidationError: From<
+            <T as ::diesel_builders::ValidateColumn<
+                submission_decisions::namespace_id,
+            >>::Error,
+        >,
+        ::validation_errors::ValidationError: From<
+            <T as ::diesel_builders::ValidateColumn<submission_decisions::id>>::Error,
+        >,
+        ::validation_errors::ValidationError: From<
+            <T as ::diesel_builders::ValidateColumn<
+                ::connetto_schema::resources::namespace_id,
+            >>::Error,
+        >,
+        ::validation_errors::ValidationError: From<
+            <T as ::diesel_builders::ValidateColumn<
+                ::connetto_schema::resources::id,
+            >>::Error,
+        >,
+    {
+        #[inline]
+        fn try_key_ref(
+            &mut self,
+            key: SubmissionDecisionKey,
+        ) -> Result<&mut Self, ::validation_errors::ValidationError> {
+            ::diesel_builders::TrySetColumn::<
+                submission_decisions::namespace_id,
+            >::try_set_column(self, key.namespace_id)?;
+            ::diesel_builders::TrySetColumn::<
+                submission_decisions::id,
+            >::try_set_column(self, key.id)?;
+            ::diesel_builders::TrySetColumn::<
+                ::connetto_schema::resources::namespace_id,
+            >::try_set_column(self, key.namespace_id)?;
+            ::diesel_builders::TrySetColumn::<
+                ::connetto_schema::resources::id,
+            >::try_set_column(self, key.id)?;
+            Ok(self)
+        }
+    }
+    impl From<SubmissionDecisionKey> for ::connetto_schema::ResourceKey {
+        #[inline]
+        fn from(key: SubmissionDecisionKey) -> Self {
+            Self {
+                namespace_id: key.namespace_id,
+                id: key.id,
+            }
+        }
+    }
+    impl ::diesel::expression_methods::EqAll<SubmissionDecisionKey>
+    for (submission_decisions::namespace_id, submission_decisions::id) {
+        type Output = <(
+            submission_decisions::namespace_id,
+            submission_decisions::id,
+        ) as ::diesel::expression_methods::EqAll<
+            (::rosetta_uuid::Uuid, ::rosetta_uuid::Uuid),
+        >>::Output;
+        #[inline]
+        fn eq_all(self, key: SubmissionDecisionKey) -> Self::Output {
+            ::diesel::expression_methods::EqAll::eq_all(self, (key.namespace_id, key.id))
+        }
+    }
+    ::diesel::allow_tables_to_appear_in_same_query!(
+        submission_decisions, ::connetto_schema::resources
+    );
+}
+#[cfg(feature = "models")]
+pub use submission_decisions_model::*;
 #[cfg(feature = "models")]
 pub mod team_members_model {
     #[derive(Copy, Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]

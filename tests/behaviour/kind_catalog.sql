@@ -91,6 +91,10 @@ VALUES ('bot_installation', 'installation_permissions', '{*}'),
 INSERT INTO expected_access (kind, relation, readable, updatable, deletable)
 VALUES ('bot_installation', 'invitations', '{*}', '{}', TRUE),
   ('bot_installation', 'share_links', '{*}', '{revoked_at,expires_at}', TRUE);
+-- Copy records are open to no caller kind.
+INSERT INTO expected_access (kind, relation)
+SELECT 'authenticated', relation
+FROM unnest(ARRAY['savepoints', 'proposals', 'revisions', 'submission_decisions']) AS relations(relation);
 -- The connetto layer, when applied, opens only file attachments, the state of attached files and each principal's own key to caller kinds.
 INSERT INTO expected_access (kind, relation)
 SELECT 'authenticated', relation

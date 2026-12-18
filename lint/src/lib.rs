@@ -271,11 +271,16 @@ pub fn reader_bootstrap() -> String {
     )
 }
 
-/// Revokes the reader's possible rewrites of the audit trail, run once the
-/// schema exists.
+/// Revokes the reader's possible rewrites of the audit trail and its
+/// possible access to the copy records no policy opens, run once the schema
+/// exists.
 #[must_use]
 pub fn reader_revokes() -> String {
-    format!("REVOKE UPDATE, DELETE, TRUNCATE ON public.account_events FROM {READER_ROLE};")
+    format!(
+        "REVOKE UPDATE, DELETE, TRUNCATE ON public.account_events FROM {READER_ROLE}; \
+         REVOKE ALL ON public.savepoints, public.proposals, public.revisions, \
+         public.submission_decisions FROM {READER_ROLE};"
+    )
 }
 
 /// The deployment connetto-schema is written for, over the parsed cluster

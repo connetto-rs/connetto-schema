@@ -19,7 +19,7 @@ step revoke_commit: COMMIT;
 step refresh: <... completed>
 refresh_login_session
 ---------------------
-f                    
+revoked              
 (1 row)
 
 step refresh_commit: COMMIT;
@@ -46,7 +46,7 @@ step refresh_begin: BEGIN; SET ROLE account_service;
 step refresh: SELECT authz.refresh_login_session('30000000-0000-7000-8000-000000000001',sha256('refresh'::bytea),sha256('next'::bytea),now()+interval '2 hours');
 refresh_login_session
 ---------------------
-t                    
+rotated              
 (1 row)
 
 step revoke: SELECT authz.revoke_login_session('30000000-0000-7000-8000-000000000001'); <waiting ...>

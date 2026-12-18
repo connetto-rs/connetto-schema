@@ -15,6 +15,7 @@ pub(super) fn allow(constrainer: &mut DefaultConstrainer<ParserDB>) {
         "issue_device_certificate",
         "lift_platform_user_block",
         "login_session",
+        "login_sessions_of",
         "next_device_certificate_number",
         "platform_user_block",
         "provider_tokens",
@@ -23,6 +24,7 @@ pub(super) fn allow(constrainer: &mut DefaultConstrainer<ParserDB>) {
         "refresh_login_session",
         "renew_device",
         "revoke_device",
+        "revoke_every_login_session",
         "revoke_login_session",
         "revoke_login_sessions",
         "revoked_device_certificates",
@@ -36,6 +38,7 @@ pub(super) fn allow(constrainer: &mut DefaultConstrainer<ParserDB>) {
     for function in [
         "devices_for_user",
         "lift_platform_user_block",
+        "login_sessions_of",
         "platform_user_block",
     ] {
         constrainer.allow_function(

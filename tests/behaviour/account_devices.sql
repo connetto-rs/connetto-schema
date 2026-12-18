@@ -115,9 +115,9 @@ CROSS JOIN (VALUES ('anon'),('authenticated'),('bot'),('bot_installation'),('del
 WHERE namespace.nspname='authz' AND procedure.proname = ANY(ARRAY[
   'account_events_for_session','create_login_session','delete_provider_tokens','device_certificates_for_key',
   'device_enrolment','device_enrolment_scopes','devices_for_user','enrol_device','impose_platform_user_block','issue_device_certificate',
-  'lift_platform_user_block','login_session','next_device_certificate_number','platform_user_block',
+  'lift_platform_user_block','login_session','login_sessions_of','next_device_certificate_number','platform_user_block',
   'provider_tokens','purge_revoked_device_certificates','record_account_event','refresh_login_session',
-  'renew_device','revoke_device','revoke_login_session','revoke_login_sessions','revoked_device_certificates',
+  'renew_device','revoke_device','revoke_every_login_session','revoke_login_session','revoke_login_sessions','revoked_device_certificates',
   'store_provider_tokens'
 ]);
 SET ROLE account_service;

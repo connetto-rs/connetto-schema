@@ -1,0 +1,102 @@
+Parsed test spec with 4 sessions
+
+starting permutation: restore_begin refresh_begin restore refresh restore_commit refresh_commit observe
+create_login_session
+--------------------
+                    
+(1 row)
+
+step restore_begin: BEGIN; SET ROLE account_service;
+step refresh_begin: BEGIN; SET ROLE account_service;
+step restore: SELECT user_id,session_id FROM authz.revoke_every_login_session() ORDER BY session_id;
+                             user_id|                          session_id
+------------------------------------+------------------------------------
+10000000-0000-7000-8000-000000000001|30000000-0000-7000-8000-000000000001
+10000000-0000-7000-8000-000000000001|30000000-0000-7000-8000-000000000002
+10000000-0000-7000-8000-000000000002|30000000-0000-7000-8000-000000000003
+(3 rows)
+
+step refresh: SELECT authz.refresh_login_session('30000000-0000-7000-8000-000000000001',sha256('refresh'::bytea),sha256('next'::bytea),now()+interval '2 hours'); <waiting ...>
+step restore_commit: COMMIT;
+step refresh: <... completed>
+refresh_login_session
+---------------------
+revoked              
+(1 row)
+
+step refresh_commit: COMMIT;
+step observe: SELECT id,revoked_at IS NOT NULL AS revoked FROM login_sessions ORDER BY id;
+                                  id|revoked
+------------------------------------+-------
+30000000-0000-7000-8000-000000000001|t      
+30000000-0000-7000-8000-000000000002|t      
+30000000-0000-7000-8000-000000000003|t      
+(3 rows)
+
+
+starting permutation: restore_begin refresh_begin refresh restore refresh_commit restore_commit observe
+create_login_session
+--------------------
+                    
+(1 row)
+
+step restore_begin: BEGIN; SET ROLE account_service;
+step refresh_begin: BEGIN; SET ROLE account_service;
+step refresh: SELECT authz.refresh_login_session('30000000-0000-7000-8000-000000000001',sha256('refresh'::bytea),sha256('next'::bytea),now()+interval '2 hours');
+refresh_login_session
+---------------------
+rotated              
+(1 row)
+
+step restore: SELECT user_id,session_id FROM authz.revoke_every_login_session() ORDER BY session_id; <waiting ...>
+step refresh_commit: COMMIT;
+step restore: <... completed>
+                             user_id|                          session_id
+------------------------------------+------------------------------------
+10000000-0000-7000-8000-000000000001|30000000-0000-7000-8000-000000000001
+10000000-0000-7000-8000-000000000001|30000000-0000-7000-8000-000000000002
+10000000-0000-7000-8000-000000000002|30000000-0000-7000-8000-000000000003
+(3 rows)
+
+step restore_commit: COMMIT;
+step observe: SELECT id,revoked_at IS NOT NULL AS revoked FROM login_sessions ORDER BY id;
+                                  id|revoked
+------------------------------------+-------
+30000000-0000-7000-8000-000000000001|t      
+30000000-0000-7000-8000-000000000002|t      
+30000000-0000-7000-8000-000000000003|t      
+(3 rows)
+
+
+starting permutation: restore_begin revoke_begin revoke restore revoke_commit restore_commit observe
+create_login_session
+--------------------
+                    
+(1 row)
+
+step restore_begin: BEGIN; SET ROLE account_service;
+step revoke_begin: BEGIN; SET ROLE account_service;
+step revoke: SELECT authz.revoke_login_sessions('10000000-0000-7000-8000-000000000001',NULL) ORDER BY 1;
+               revoke_login_sessions
+------------------------------------
+30000000-0000-7000-8000-000000000001
+30000000-0000-7000-8000-000000000002
+(2 rows)
+
+step restore: SELECT user_id,session_id FROM authz.revoke_every_login_session() ORDER BY session_id; <waiting ...>
+step revoke_commit: COMMIT;
+step restore: <... completed>
+                             user_id|                          session_id
+------------------------------------+------------------------------------
+10000000-0000-7000-8000-000000000002|30000000-0000-7000-8000-000000000003
+(1 row)
+
+step restore_commit: COMMIT;
+step observe: SELECT id,revoked_at IS NOT NULL AS revoked FROM login_sessions ORDER BY id;
+                                  id|revoked
+------------------------------------+-------
+30000000-0000-7000-8000-000000000001|t      
+30000000-0000-7000-8000-000000000002|t      
+30000000-0000-7000-8000-000000000003|t      
+(3 rows)
+

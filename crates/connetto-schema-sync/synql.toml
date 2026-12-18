@@ -5980,6 +5980,9 @@ CREATE POLICY device_enrolment_scopes_own_select ON device_enrolment_scopes FOR 
 CREATE POLICY account_events_own_select ON account_events FOR SELECT TO authenticated
   USING (user_id = (SELECT authz.caller_id()) OR (SELECT authz.is_platform_operator()));
 
+-- The case a refresh met. `unknown` names no stored session, `replayed` presented a rotated-out hash and revoked the session.
+CREATE TYPE authz.login_refresh AS ENUM ('rotated', 'unknown', 'revoked', 'lapsed', 'blocked', 'replayed');
+
 -- Creates a login session for `account_service` after locking the user and rejecting active blocks.
 CREATE FUNCTION authz.create_login_session(target_session UUID, target_user UUID, refresh_hash BYTEA, idle_until TIMESTAMPTZ, absolute_until TIMESTAMPTZ, login_provider TEXT, login_issuer TEXT) RETURNS VOID
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -6000,8 +6003,17 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT session.* FROM public.login_sessions session WHERE session.id = target_session
 $$;
 
--- Rotates a live session's refresh hash for `account_service`, revoking it on a hash mismatch.
-CREATE FUNCTION authz.refresh_login_session(target_session UUID, expected_hash BYTEA, next_hash BYTEA, idle_until TIMESTAMPTZ) RETURNS BOOLEAN
+-- Returns a user's unrevoked sessions with both deadlines ahead, oldest first, to `account_service`.
+CREATE FUNCTION authz.login_sessions_of(target_user UUID) RETURNS SETOF public.login_sessions
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  SELECT session.* FROM public.login_sessions session
+    WHERE session.user_id = target_user AND session.revoked_at IS NULL
+      AND session.idle_deadline > now() AND session.absolute_deadline > now()
+    ORDER BY session.created_at, session.id
+$$;
+
+-- Rotates a live session's refresh hash for `account_service`, revoking it on a hash mismatch, and answers the case it met.
+CREATE FUNCTION authz.refresh_login_session(target_session UUID, expected_hash BYTEA, next_hash BYTEA, idle_until TIMESTAMPTZ) RETURNS authz.login_refresh
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   target_user UUID;
@@ -6011,18 +6023,26 @@ BEGIN
   SELECT stored.user_id INTO target_user FROM public.login_sessions stored WHERE stored.id = target_session;
   PERFORM person.id FROM public.users person WHERE person.id = target_user FOR UPDATE;
   SELECT stored.* INTO session FROM public.login_sessions stored WHERE stored.id = target_session FOR UPDATE;
-  IF NOT FOUND OR session.revoked_at IS NOT NULL OR session.idle_deadline <= now() OR session.absolute_deadline <= now()
-    OR EXISTS (SELECT 1 FROM public.platform_user_blocks block WHERE block.id = target_user AND (block.expires_at IS NULL OR block.expires_at > now())) THEN
-    RETURN false;
+  IF NOT FOUND THEN
+    RETURN 'unknown'::authz.login_refresh;
+  END IF;
+  IF session.revoked_at IS NOT NULL THEN
+    RETURN 'revoked'::authz.login_refresh;
+  END IF;
+  IF session.idle_deadline <= now() OR session.absolute_deadline <= now() THEN
+    RETURN 'lapsed'::authz.login_refresh;
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.platform_user_blocks block WHERE block.id = target_user AND (block.expires_at IS NULL OR block.expires_at > now())) THEN
+    RETURN 'blocked'::authz.login_refresh;
   END IF;
   IF session.current_refresh_hash IS DISTINCT FROM expected_hash THEN
     UPDATE public.login_sessions SET revoked_at = now() WHERE id = target_session;
     DELETE FROM public.login_provider_tokens WHERE id = target_session;
-    RETURN false;
+    RETURN 'replayed'::authz.login_refresh;
   END IF;
   UPDATE public.login_sessions SET current_refresh_hash = next_hash,
     idle_deadline = least(idle_until, absolute_deadline), refreshed_at = now() WHERE id = target_session;
-  RETURN true;
+  RETURN 'rotated'::authz.login_refresh;
 END
 $$;
 
@@ -6043,21 +6063,33 @@ BEGIN
 END
 $$;
 
--- Revokes a user's sessions except an optional exemption and clears their tokens for account service
--- calls and platform block triggers.
-CREATE FUNCTION authz.revoke_login_sessions(target_user UUID, except_session UUID DEFAULT NULL) RETURNS BIGINT
+-- Revokes a user's sessions except an optional exemption, clears their tokens and answers the revoked sessions for
+-- account service calls and platform block triggers.
+CREATE FUNCTION authz.revoke_login_sessions(target_user UUID, except_session UUID DEFAULT NULL) RETURNS SETOF UUID
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-DECLARE
-  changed BIGINT;
 BEGIN
   PERFORM authz.refuse_repeatable_read();
   PERFORM person.id FROM public.users person WHERE person.id = target_user FOR UPDATE;
-  UPDATE public.login_sessions SET revoked_at = now()
-    WHERE user_id = target_user AND id IS DISTINCT FROM except_session AND revoked_at IS NULL;
-  GET DIAGNOSTICS changed = ROW_COUNT;
+  RETURN QUERY UPDATE public.login_sessions SET revoked_at = now()
+    WHERE user_id = target_user AND id IS DISTINCT FROM except_session AND revoked_at IS NULL
+    RETURNING id;
   DELETE FROM public.login_provider_tokens token USING public.login_sessions session
     WHERE token.id = session.id AND session.user_id = target_user AND session.id IS DISTINCT FROM except_session;
-  RETURN changed;
+END
+$$;
+
+-- Revokes every unrevoked session of every user, deletes every provider token and answers each revoked session with
+-- its user, for `account_service` on a database whose restore revived rotated refresh hashes.
+CREATE FUNCTION authz.revoke_every_login_session() RETURNS TABLE(user_id UUID, session_id UUID)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  PERFORM authz.refuse_repeatable_read();
+  PERFORM person.id FROM public.users person
+    WHERE EXISTS (SELECT 1 FROM public.login_sessions session WHERE session.user_id = person.id AND session.revoked_at IS NULL)
+    ORDER BY person.id FOR UPDATE;
+  RETURN QUERY UPDATE public.login_sessions session SET revoked_at = now() WHERE session.revoked_at IS NULL
+    RETURNING session.user_id, session.id;
+  DELETE FROM public.login_provider_tokens;
 END
 $$;
 
@@ -6112,25 +6144,29 @@ $$;
 
 ALTER FUNCTION authz.create_login_session(UUID,UUID,BYTEA,TIMESTAMPTZ,TIMESTAMPTZ,TEXT,TEXT) OWNER TO authz_owner;
 ALTER FUNCTION authz.login_session(UUID) OWNER TO authz_owner;
+ALTER FUNCTION authz.login_sessions_of(UUID) OWNER TO authz_owner;
 ALTER FUNCTION authz.refresh_login_session(UUID,BYTEA,BYTEA,TIMESTAMPTZ) OWNER TO authz_owner;
 ALTER FUNCTION authz.revoke_login_session(UUID) OWNER TO authz_owner;
 ALTER FUNCTION authz.revoke_login_sessions(UUID,UUID) OWNER TO authz_owner;
+ALTER FUNCTION authz.revoke_every_login_session() OWNER TO authz_owner;
 ALTER FUNCTION authz.store_provider_tokens(UUID,TEXT,TEXT,TEXT,TIMESTAMPTZ) OWNER TO authz_owner;
 ALTER FUNCTION authz.provider_tokens(UUID) OWNER TO authz_owner;
 ALTER FUNCTION authz.delete_provider_tokens(UUID) OWNER TO authz_owner;
 ALTER FUNCTION authz.record_account_event(authz.account_operation,UUID,UUID,UUID,UUID,UUID,UUID,UUID,TEXT,UUID,UUID,UUID,UUID,TEXT,TEXT) OWNER TO authz_owner;
 ALTER FUNCTION authz.account_events_for_session(UUID) OWNER TO authz_owner;
 REVOKE ALL ON FUNCTION authz.create_login_session(UUID,UUID,BYTEA,TIMESTAMPTZ,TIMESTAMPTZ,TEXT,TEXT),
-  authz.login_session(UUID), authz.refresh_login_session(UUID,BYTEA,BYTEA,TIMESTAMPTZ),
-  authz.revoke_login_session(UUID), authz.revoke_login_sessions(UUID,UUID), authz.store_provider_tokens(UUID,TEXT,TEXT,TEXT,TIMESTAMPTZ),
+  authz.login_session(UUID), authz.login_sessions_of(UUID), authz.refresh_login_session(UUID,BYTEA,BYTEA,TIMESTAMPTZ),
+  authz.revoke_login_session(UUID), authz.revoke_login_sessions(UUID,UUID), authz.revoke_every_login_session(),
+  authz.store_provider_tokens(UUID,TEXT,TEXT,TEXT,TIMESTAMPTZ),
   authz.provider_tokens(UUID), authz.delete_provider_tokens(UUID),
   authz.record_account_event(authz.account_operation,UUID,UUID,UUID,UUID,UUID,UUID,UUID,TEXT,UUID,UUID,UUID,UUID,TEXT,TEXT),
   authz.account_events_for_session(UUID)
   FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar,
   account_service, enrolment_service, account_auditor, abuse_service;
 GRANT EXECUTE ON FUNCTION authz.create_login_session(UUID,UUID,BYTEA,TIMESTAMPTZ,TIMESTAMPTZ,TEXT,TEXT),
-  authz.login_session(UUID), authz.refresh_login_session(UUID,BYTEA,BYTEA,TIMESTAMPTZ),
-  authz.revoke_login_session(UUID), authz.revoke_login_sessions(UUID,UUID), authz.store_provider_tokens(UUID,TEXT,TEXT,TEXT,TIMESTAMPTZ),
+  authz.login_session(UUID), authz.login_sessions_of(UUID), authz.refresh_login_session(UUID,BYTEA,BYTEA,TIMESTAMPTZ),
+  authz.revoke_login_session(UUID), authz.revoke_login_sessions(UUID,UUID), authz.revoke_every_login_session(),
+  authz.store_provider_tokens(UUID,TEXT,TEXT,TEXT,TIMESTAMPTZ),
   authz.provider_tokens(UUID), authz.delete_provider_tokens(UUID) TO account_service;
 GRANT EXECUTE ON FUNCTION authz.record_account_event(authz.account_operation,UUID,UUID,UUID,UUID,UUID,UUID,UUID,TEXT,UUID,UUID,UUID,UUID,TEXT,TEXT),
   authz.account_events_for_session(UUID) TO account_auditor;
@@ -6698,4 +6734,4 @@ single_crate = true
 [[base.crates]]
 name = "connetto-schema"
 tables = ["account_events", "agent_consents", "app_blocks", "app_installations", "app_list_entries", "app_list_versions", "app_registration_codes", "app_wake_endpoints", "apps", "audit_events", "device_certificate_numbers", "device_certificates", "device_enrolment_scopes", "device_enrolments", "grantees", "grants", "installation_blocks", "installation_optional_tables", "installation_permissions", "invitations", "login_provider_tokens", "login_sessions", "memberships", "namespaces", "organizations", "platform_audit_events", "platform_operators", "platform_user_blocks", "proposals", "resources", "revisions", "revoked_device_certificates", "savepoints", "share_links", "submission_decisions", "team_members", "teams", "user_blocks", "user_grants", "users"]
-types = ["authz.account_operation", "authz.audit_operation", "authz.device_attestation", "authz.grantee_kind", "authz.list_verb", "authz.membership_state", "authz.resource_kind", "authz.role", "authz.submission_outcome", "authz.team_role"]
+types = ["authz.account_operation", "authz.audit_operation", "authz.device_attestation", "authz.grantee_kind", "authz.list_verb", "authz.login_refresh", "authz.membership_state", "authz.resource_kind", "authz.role", "authz.submission_outcome", "authz.team_role"]

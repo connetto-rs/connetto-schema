@@ -16,6 +16,10 @@ ALTER TABLE public.memberships REPLICA IDENTITY FULL;
 ALTER TABLE public.teams REPLICA IDENTITY FULL;
 ALTER TABLE public.team_members REPLICA IDENTITY FULL;
 ALTER TABLE public.resources REPLICA IDENTITY FULL;
+ALTER TABLE public.savepoints REPLICA IDENTITY FULL;
+ALTER TABLE public.proposals REPLICA IDENTITY FULL;
+ALTER TABLE public.revisions REPLICA IDENTITY FULL;
+ALTER TABLE public.submission_decisions REPLICA IDENTITY FULL;
 ALTER TABLE public.grants REPLICA IDENTITY FULL;
 ALTER TABLE public.user_grants REPLICA IDENTITY FULL;
 ALTER TABLE public.share_links REPLICA IDENTITY FULL;
@@ -46,7 +50,8 @@ ALTER TABLE public.connetto_file_principal_keys REPLICA IDENTITY FULL;
 ALTER TABLE public.connetto_file_attachments REPLICA IDENTITY FULL;
 CREATE PUBLICATION :"publication" FOR TABLE
   public.namespaces, public.grantees, public.users, public.platform_operators, public.organizations, public.invitations,
-  public.memberships, public.teams, public.team_members, public.resources, public.grants, public.user_grants,
+  public.memberships, public.teams, public.team_members, public.resources, public.savepoints, public.proposals,
+  public.revisions, public.submission_decisions, public.grants, public.user_grants,
   public.share_links, public.user_blocks, public.apps, public.app_wake_endpoints, public.app_registration_codes, public.app_list_versions,
   public.app_list_entries, public.app_installations, public.installation_permissions, public.installation_blocks, public.installation_optional_tables, public.agent_consents,
   public.app_blocks, public.audit_events, public.platform_audit_events, public.platform_user_blocks, public.login_sessions, public.login_provider_tokens,

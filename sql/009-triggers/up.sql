@@ -776,6 +776,25 @@ $$;
 CREATE TRIGGER resources_update_audit AFTER UPDATE ON resources
   REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows
   FOR EACH STATEMENT EXECUTE FUNCTION authz_write.record_resource_update_audit_events();
+-- Records a submission decision in the organization of its submission, which the decision row does not carry.
+CREATE FUNCTION authz_write.record_submission_decision_audit_event() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  INSERT INTO public.audit_events
+    (at, organization_namespace_id, organization_id, actor_id,
+      installation_namespace_id, installation_id,
+      table_name, operation, old_row, new_row)
+  SELECT now(), submission.organization_namespace_id, submission.organization_id, authz.caller_id(),
+    authz.acting_installation_namespace_id(), authz.acting_installation_id(),
+    TG_TABLE_NAME, 'INSERT'::authz.audit_operation, NULL, to_jsonb(NEW)
+  FROM public.resources submission
+  WHERE submission.namespace_id = NEW.namespace_id AND submission.id = NEW.id;
+  RETURN NULL;
+END
+$$;
+-- After a submission is decided, records an organization audit event. Deleting the decision with its fork is audited through the submission's resource.
+CREATE TRIGGER submission_decisions_audit AFTER INSERT ON submission_decisions
+  FOR EACH ROW EXECUTE FUNCTION authz_write.record_submission_decision_audit_event();
 -- After app insertion or deletion, records an organization audit event.
 CREATE TRIGGER apps_audit AFTER INSERT OR DELETE ON apps
   FOR EACH ROW EXECUTE FUNCTION authz_write.record_audit_event();
@@ -844,6 +863,7 @@ ALTER FUNCTION authz_write.grant_founder_admin() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.record_audit_event() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.record_platform_audit_event() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.record_resource_update_audit_events() OWNER TO authz_writer;
+ALTER FUNCTION authz_write.record_submission_decision_audit_event() OWNER TO authz_writer;
 
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA authz_write FROM PUBLIC, authenticated;
 

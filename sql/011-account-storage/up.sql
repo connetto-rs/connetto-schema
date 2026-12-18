@@ -183,6 +183,8 @@ CREATE TABLE account_events (
   provider TEXT CHECK (provider ~ '^[a-z][a-z0-9_]{0,62}$'),
   -- HTTPS login issuer address attached to the event, if present.
   issuer TEXT CHECK (issuer LIKE 'https://%' AND length(issuer) <= 2048),
+  -- Why the event happened, a nonempty label of at most 255 characters, if present.
+  reason TEXT CHECK (reason <> '' AND length(reason) <= 255),
   CHECK ((app_namespace_id IS NULL) = (app_id IS NULL)),
   CHECK ((installation_namespace_id IS NULL) = (installation_id IS NULL)),
   CHECK (user_id IS NULL OR app_id IS NULL),

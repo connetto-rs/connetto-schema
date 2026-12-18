@@ -4,7 +4,7 @@ SET search_path = public, authz, test_tools;
 SELECT no_plan();
 SELECT pg_temp.provision('10000000-0000-7000-8000-000000000001','10000000-0000-7000-8000-000000000002');
 SET ROLE account_auditor;
-SELECT authz.record_account_event('logged_in','30000000-0000-7000-8000-000000000001','10000000-0000-7000-8000-000000000001',NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,'oidc','https://issuer.example');
+SELECT authz.record_account_event('logged_in','30000000-0000-7000-8000-000000000001','10000000-0000-7000-8000-000000000001',NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,'oidc','https://issuer.example',NULL);
 RESET ROLE;
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000001');
 SET ROLE authenticated;
@@ -19,6 +19,13 @@ SELECT is((SELECT count(*) FROM account_events),1::bigint,'operator reads accoun
 RESET ROLE;
 DELETE FROM users WHERE id='10000000-0000-7000-8000-000000000001';
 SELECT is((SELECT count(*) FROM account_events),1::bigint,'account events survive user deletion');
+SET ROLE account_auditor;
+SELECT authz.record_account_event('banned','30000000-0000-7000-8000-000000000003','10000000-0000-7000-8000-000000000002',NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,'failed_renewal 5 per 300s');
+SELECT results_eq($query$SELECT operation::text,reason FROM authz.account_events_for_session('30000000-0000-7000-8000-000000000003')$query$,
+  $expected$VALUES ('banned','failed_renewal 5 per 300s'::text)$expected$,'the auditor records and reads back an event reason');
+SELECT throws_ok($query$SELECT authz.record_account_event('banned',NULL,'10000000-0000-7000-8000-000000000002',NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,'')$query$,'23514',NULL,'an empty event reason is refused');
+SELECT throws_ok($query$SELECT authz.record_account_event('banned',NULL,'10000000-0000-7000-8000-000000000002',NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,repeat('x',256))$query$,'23514',NULL,'an event reason over 255 characters is refused');
+RESET ROLE;
 SELECT ok(label = ANY(enum_range(NULL::authz.account_operation)::text[]),'account operation exists ' || label)
 FROM (VALUES ('bot_registered'),('bot_list_registered'),('bot_key_rotated'),('bot_removed'),('bot_login_refused')) AS operations(label);
 SELECT ok(NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conrelid='account_events'::regclass AND contype='f'),'account attribution has no foreign keys');

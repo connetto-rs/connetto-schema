@@ -1417,6 +1417,8 @@ pub mod account_events_model {
         provider: Option<String>,
         ///HTTPS login issuer address attached to the event, if present.
         issuer: Option<String>,
+        ///Why the event happened, a nonempty label of at most 255 characters, if present.
+        reason: Option<String>,
     }
     impl ::diesel_builders::ValidateColumn<account_events::table_name>
     for <account_events::table as ::diesel_builders::TableExt>::NewValues {
@@ -1503,6 +1505,32 @@ pub mod account_events_model {
                         <crate::account_events::table as ::diesel_builders::TableExt>::TABLE_NAME,
                         crate::account_events::issuer::NAME,
                         2048usize,
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::ValidateColumn<account_events::reason>
+    for <account_events::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(reason: &String) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if reason.is_empty() {
+                return Err(
+                    ::validation_errors::ValidationError::empty(
+                        <crate::account_events::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::account_events::reason::NAME,
+                    ),
+                );
+            }
+            if reason.chars().count() > 255usize {
+                return Err(
+                    ::validation_errors::ValidationError::exceeds_max_length(
+                        <crate::account_events::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::account_events::reason::NAME,
+                        255usize,
                     ),
                 );
             }
@@ -6957,7 +6985,7 @@ pub mod platform_operators_model {
 pub use platform_operators_model::*;
 #[cfg(feature = "models")]
 pub mod platform_user_blocks_model {
-    #[derive(Copy, Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
+    #[derive(Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
     #[derive(::serde::Serialize, ::serde::Deserialize)]
     #[derive(
         ::diesel::Queryable,
@@ -6966,14 +6994,49 @@ pub mod platform_user_blocks_model {
         ::diesel_builders::prelude::TableModel
     )]
     ///Platform-wide user blocks imposed by operators or the abuse service.
+    #[table_model(error = ::validation_errors::ValidationError)]
     #[diesel(table_name = platform_user_blocks)]
     pub struct PlatformUserBlock {
         ///Identifier of the blocked user.
+        #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         id: ::rosetta_uuid::Uuid,
         ///Time the block ends, or `NULL` for an indefinite block.
+        #[infallible]
         #[diesel(sql_type = ::rosetta_utc::diesel_impls::TimestampUTC)]
         expires_at: Option<::rosetta_utc::TimestampUTC>,
+        ///Why the block was imposed, a nonempty label of at most 255 characters.
+        reason: String,
+        ///Login session the blocked behaviour happened on, or `NULL` when none.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        session_id: Option<::rosetta_uuid::Uuid>,
+    }
+    impl ::diesel_builders::ValidateColumn<platform_user_blocks::reason>
+    for <platform_user_blocks::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(reason: &String) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if reason.is_empty() {
+                return Err(
+                    ::validation_errors::ValidationError::empty(
+                        <crate::platform_user_blocks::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::platform_user_blocks::reason::NAME,
+                    ),
+                );
+            }
+            if reason.chars().count() > 255usize {
+                return Err(
+                    ::validation_errors::ValidationError::exceeds_max_length(
+                        <crate::platform_user_blocks::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::platform_user_blocks::reason::NAME,
+                        255usize,
+                    ),
+                );
+            }
+            Ok(())
+        }
     }
 }
 #[cfg(feature = "models")]

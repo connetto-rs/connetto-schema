@@ -3,7 +3,11 @@ CREATE TABLE platform_user_blocks (
   -- Identifier of the blocked user.
   id UUID PRIMARY KEY,
   -- Time the block ends, or `NULL` for an indefinite block.
-  expires_at TIMESTAMPTZ
+  expires_at TIMESTAMPTZ,
+  -- Why the block was imposed, a nonempty label of at most 255 characters.
+  reason TEXT NOT NULL CHECK (reason <> '' AND length(reason) <= 255),
+  -- Login session the blocked behaviour happened on, or `NULL` when none.
+  session_id UUID
 );
 ALTER TABLE platform_user_blocks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE platform_user_blocks FORCE ROW LEVEL SECURITY;

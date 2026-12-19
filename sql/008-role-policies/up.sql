@@ -56,6 +56,8 @@ GRANT SELECT, UPDATE (revoked_at, expires_at), DELETE ON share_links TO bot_inst
 
 CREATE POLICY invitations_select_bot_installation ON invitations FOR SELECT TO bot_installation
   USING ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('admin')));
+CREATE POLICY share_links_select_bot_installation ON share_links FOR SELECT TO bot_installation
+  USING ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('admin')));
 
 CREATE POLICY resources_insert_bot_installation ON resources FOR INSERT TO bot_installation
   WITH CHECK (namespace_id = (SELECT authz.caller_namespace())
@@ -141,14 +143,6 @@ GRANT SELECT ON installation_permissions TO anon, bot_installation, delegated;
 CREATE POLICY installation_permissions_own_select ON installation_permissions FOR SELECT TO anon, bot_installation, delegated
   USING (installation_namespace_id = (SELECT authz.acting_installation_namespace_id())
     AND installation_id = (SELECT authz.acting_installation_id()));
-CREATE POLICY share_links_presented_select ON share_links FOR SELECT TO anon
-  USING ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('admin'))
-    OR (created_by_id = (SELECT authz.user_id())
-      AND ((SELECT authz.acting_installation_id()) IS NULL
-        OR (organization_namespace_id, organization_id, 'organization'::authz.resource_kind)
-          IN (SELECT * FROM authz.capped_kinds('reader'))))
-    OR ((namespace_id, id) IN (SELECT * FROM authz.link_ids())
-      AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > (SELECT now()))));
 GRANT SELECT ON installation_blocks TO anon;
 CREATE POLICY installation_blocks_in_use_select ON installation_blocks FOR SELECT TO anon
   USING (installation_namespace_id = (SELECT authz.acting_installation_namespace_id())

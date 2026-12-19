@@ -487,7 +487,7 @@ fn allow(constrainer: &mut DefaultConstrainer<ParserDB>) {
     }
     // An audit event outlives the resource it concerns, so no foreign key checks that resource
     constrainer.allow_table("polymorphic_reference", table("audit_events"));
-    // A bearer reads back only the link ids it presented, kept while unrevoked and unexpired, which share_links_select hides from it
+    // A bearer reads back only the link ids it presented, kept while unrevoked and unexpired, which share_links_select shows it
     constrainer.allow_function(
         "exposed_definer_over_protected_table",
         table("caller_grantees").with_schema("authz", false),

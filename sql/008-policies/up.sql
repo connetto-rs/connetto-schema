@@ -293,12 +293,14 @@ CREATE POLICY user_grants_delete ON user_grants FOR DELETE TO authenticated, bot
       AND (resource_namespace_id, resource_id) IN (SELECT * FROM authz.writer_sharable_resources())));
 
 GRANT SELECT, INSERT, UPDATE (revoked_at, expires_at), DELETE ON share_links TO authenticated;
-CREATE POLICY share_links_select ON share_links FOR SELECT TO authenticated, bot_installation
+CREATE POLICY share_links_select ON share_links FOR SELECT TO authenticated, anon
   USING ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('admin'))
     OR (created_by_id = (SELECT authz.user_id())
       AND ((SELECT authz.acting_installation_id()) IS NULL
         OR (organization_namespace_id, organization_id, 'organization'::authz.resource_kind)
-          IN (SELECT * FROM authz.capped_kinds('reader')))));
+          IN (SELECT * FROM authz.capped_kinds('reader'))))
+    OR ((namespace_id, id) IN (SELECT * FROM authz.link_ids())
+      AND (namespace_id, id) IN (SELECT * FROM authz.caller_grantees())));
 CREATE POLICY share_links_insert ON share_links FOR INSERT TO authenticated
   WITH CHECK (namespace_id = (SELECT authz.caller_namespace())
     AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.member_organizations())

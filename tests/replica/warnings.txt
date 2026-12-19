@@ -31,6 +31,15 @@ the replica leaves the check of foreign key resources_parent_fkey on resources t
 the replica leaves the check of foreign key resources_parent_archive_fkey on resources to the server, since resources_select may hide rows of resources from the acting role
 downgraded index INCLUDE at index resources_organization_namespace_id_organization_id_namespa_idx on resources from (organization_namespace_id, organization_id) INCLUDE (namespace_id, id) to (organization_namespace_id, organization_id): SQLite has no covering index, so a query PostgreSQL answers from the index alone, an index-only scan, visits the table here instead. An INCLUDE column is payload rather than key, so nothing about which rows the index accepts changes.
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+the replica leaves the check of foreign key savepoints_namespace_id_id_kind_fkey on savepoints to the server, since resources_select may hide rows of resources from the acting role
+the replica leaves the check of foreign key savepoints_namespace_id_id_fork_namespace_id_fork_id_fkey on savepoints to the server, since resources_select may hide rows of resources from the acting role
+the replica leaves the check of foreign key proposals_namespace_id_id_kind_fkey on proposals to the server, since resources_select may hide rows of resources from the acting role
+the replica leaves the check of foreign key proposals_namespace_id_id_submission_namespace_id_submissi_fkey on proposals to the server, since resources_select may hide rows of resources from the acting role
+the replica leaves the check of foreign key proposals_submission_namespace_id_submission_id_fork_names_fkey on proposals to the server, since resources_select may hide rows of resources from the acting role
+the replica leaves the check of foreign key proposals_savepoint_namespace_id_savepoint_id_fork_namespa_fkey on proposals to the server, since savepoints_select may hide rows of savepoints from the acting role
+the replica leaves the check of foreign key revisions_namespace_id_id_kind_fkey on revisions to the server, since resources_select may hide rows of resources from the acting role
+the replica leaves the check of foreign key revisions_namespace_id_id_root_namespace_id_root_id_fkey on revisions to the server, since resources_select may hide rows of resources from the acting role
+the replica leaves the check of foreign key submission_decisions_namespace_id_id_kind_fkey on submission_decisions to the server, since resources_select may hide rows of resources from the acting role
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 the replica leaves the check of foreign key grants_resource_fkey on grants to the server, since resources_select may hide rows of resources from the acting role
 the replica leaves the check of foreign key grants_resource_archive_fkey on grants to the server, since resources_select may hide rows of resources from the acting role
@@ -93,6 +102,10 @@ dropped CREATE FUNCTION: SQLite has no statement that defines a function. A trig
 dropped CREATE FUNCTION: SQLite has no statement that defines a function. A trigger function's body is inlined into the triggers that call it, and any other function must be registered by the host through SQLite's C API.
 dropped CREATE FUNCTION: SQLite has no statement that defines a function. A trigger function's body is inlined into the triggers that call it, and any other function must be registered by the host through SQLite's C API.
 dropped CREATE FUNCTION: SQLite has no statement that defines a function. A trigger function's body is inlined into the triggers that call it, and any other function must be registered by the host through SQLite's C API.
+dropped CREATE FUNCTION: SQLite has no statement that defines a function. A trigger function's body is inlined into the triggers that call it, and any other function must be registered by the host through SQLite's C API.
+dropped CREATE FUNCTION: SQLite has no statement that defines a function. A trigger function's body is inlined into the triggers that call it, and any other function must be registered by the host through SQLite's C API.
+dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
@@ -264,7 +277,9 @@ dropped GRANT: SQLite has no role or privilege model, so there is nothing for th
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
@@ -314,6 +329,7 @@ dropped GRANT: SQLite has no role or privilege model, so there is nothing for th
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER DEFAULT PRIVILEGES: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER DEFAULT PRIVILEGES: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
@@ -344,6 +360,9 @@ dropped CREATE FUNCTION: SQLite has no statement that defines a function. A trig
 dropped CREATE FUNCTION: SQLite has no statement that defines a function. A trigger function's body is inlined into the triggers that call it, and any other function must be registered by the host through SQLite's C API.
 left TRIGGER organizations_admin_required on organizations to the server, since has_active_admin(), called through check_founded(), decides on what it reads of memberships as the owner of SECURITY DEFINER check_founded(), while the acting role reads no row of memberships, which the replica leaves off
 left TRIGGER organizations_identifier_retired on organizations to the server, since check_organization_identifier() decides on what it reads of audit_events as the owner of SECURITY DEFINER check_organization_identifier(), while the acting role reads no row of audit_events, which the replica leaves off
+dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
@@ -485,7 +504,6 @@ dropped GRANT: SQLite has no role or privilege model, so there is nothing for th
 dropped CREATE ROLE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
-dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 downgraded FOREIGN KEY at every connection that writes from always enforced to enforced under PRAGMA foreign_keys: SQLite enforces a foreign key only while the connection carries PRAGMA foreign_keys = ON, which is off by default and is connection state rather than database state. The script's setup part sets it, and every connection that writes to the replica has to run that part, or the delete PostgreSQL refuses will leave an orphan row with no error.
 [authenticated]
 dropped CREATE ROLE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
@@ -527,6 +545,15 @@ the replica leaves the check of foreign key resources_parent_fkey on resources t
 the replica leaves the check of foreign key resources_parent_archive_fkey on resources to the server, since resources_select, resources_platform_user_block may hide rows of resources from the acting role
 downgraded index INCLUDE at index resources_organization_namespace_id_organization_id_namespa_idx on resources from (organization_namespace_id, organization_id) INCLUDE (namespace_id, id) to (organization_namespace_id, organization_id): SQLite has no covering index, so a query PostgreSQL answers from the index alone, an index-only scan, visits the table here instead. An INCLUDE column is payload rather than key, so nothing about which rows the index accepts changes.
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+the replica leaves the check of foreign key savepoints_namespace_id_id_kind_fkey on savepoints to the server, since resources_select, resources_platform_user_block may hide rows of resources from the acting role
+the replica leaves the check of foreign key savepoints_namespace_id_id_fork_namespace_id_fork_id_fkey on savepoints to the server, since resources_select, resources_platform_user_block may hide rows of resources from the acting role
+the replica leaves the check of foreign key proposals_namespace_id_id_kind_fkey on proposals to the server, since resources_select, resources_platform_user_block may hide rows of resources from the acting role
+the replica leaves the check of foreign key proposals_namespace_id_id_submission_namespace_id_submissi_fkey on proposals to the server, since resources_select, resources_platform_user_block may hide rows of resources from the acting role
+the replica leaves the check of foreign key proposals_submission_namespace_id_submission_id_fork_names_fkey on proposals to the server, since resources_select, resources_platform_user_block may hide rows of resources from the acting role
+the replica leaves the check of foreign key proposals_savepoint_namespace_id_savepoint_id_fork_namespa_fkey on proposals to the server, since savepoints_select, savepoints_platform_user_block may hide rows of savepoints from the acting role
+the replica leaves the check of foreign key revisions_namespace_id_id_kind_fkey on revisions to the server, since resources_select, resources_platform_user_block may hide rows of resources from the acting role
+the replica leaves the check of foreign key revisions_namespace_id_id_root_namespace_id_root_id_fkey on revisions to the server, since resources_select, resources_platform_user_block may hide rows of resources from the acting role
+the replica leaves the check of foreign key submission_decisions_namespace_id_id_kind_fkey on submission_decisions to the server, since resources_select, resources_platform_user_block may hide rows of resources from the acting role
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 the replica leaves the check of foreign key grants_resource_fkey on grants to the server, since resources_select, resources_platform_user_block may hide rows of resources from the acting role
 the replica leaves the check of foreign key grants_resource_archive_fkey on grants to the server, since resources_select, resources_platform_user_block may hide rows of resources from the acting role
@@ -609,6 +636,10 @@ dropped CREATE FUNCTION: SQLite has no statement that defines a function. A trig
 dropped CREATE FUNCTION: SQLite has no statement that defines a function. A trigger function's body is inlined into the triggers that call it, and any other function must be registered by the host through SQLite's C API.
 dropped CREATE FUNCTION: SQLite has no statement that defines a function. A trigger function's body is inlined into the triggers that call it, and any other function must be registered by the host through SQLite's C API.
 dropped CREATE FUNCTION: SQLite has no statement that defines a function. A trigger function's body is inlined into the triggers that call it, and any other function must be registered by the host through SQLite's C API.
+dropped CREATE FUNCTION: SQLite has no statement that defines a function. A trigger function's body is inlined into the triggers that call it, and any other function must be registered by the host through SQLite's C API.
+dropped CREATE FUNCTION: SQLite has no statement that defines a function. A trigger function's body is inlined into the triggers that call it, and any other function must be registered by the host through SQLite's C API.
+dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
@@ -780,7 +811,9 @@ dropped GRANT: SQLite has no role or privilege model, so there is nothing for th
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
@@ -830,6 +863,7 @@ dropped GRANT: SQLite has no role or privilege model, so there is nothing for th
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER DEFAULT PRIVILEGES: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER DEFAULT PRIVILEGES: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
@@ -872,6 +906,9 @@ left TRIGGER user_grants_last_admin on user_grants to the server, since lock_org
 left TRIGGER memberships_last_admin on memberships to the server, since lock_organization(), called through require_organization_admin(), check_membership_admin(), reads organizations as the owner of SECURITY DEFINER lock_organization(), past row-level security, in `SELECT organization.id FROM public.organizations organization WHERE organization.namespace_id = target_namespace AND organization.id = target_organization FOR NO KEY UPDATE`, and no fact the read rests on implies the restrictive policy organizations_blocked, while the replica holds only the rows the acting role reads
 left TRIGGER organizations_admin_required on organizations to the server, since has_active_admin(), called through check_founded(), reads user_grants as the owner of SECURITY DEFINER has_active_admin(), past row-level security, in `SELECT EXISTS (SELECT 1 FROM public.user_grants permission JOIN public.memberships membership ON membership.organization_namespace_id = permission.organization_namespace_id AND membership.organization_id = permission.organization_id AND membership.user_id = permission.user_id WHERE permission.resource_namespace_id = target_namespace AND permission.resource_id = target_organization AND permission.organization_namespace_id = target_namespace AND permission.organization_id = target_organization AND permission.role = 'admin'::authz.role AND permission.expires_at IS NULL AND membership.state = 'active'::authz.membership_state)`, and no fact the read rests on implies the restrictive policy user_grants_blocked, while the replica holds only the rows the acting role reads
 left TRIGGER memberships_invitation_accepted on memberships to the server, since accept_invitation() reads invitations as the owner of SECURITY DEFINER accept_invitation(), past row-level security, in `UPDATE public.invitations SET accepted_by_id = NEW.user_id WHERE namespace_id = NEW.invitation_namespace_id AND id = NEW.invitation_id AND accepted_by_id IS NULL`, and no fact the read rests on implies the restrictive policy invitations_blocked, while the replica holds only the rows the acting role reads
+dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
@@ -1027,7 +1064,6 @@ dropped GRANT: SQLite has no role or privilege model, so there is nothing for th
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped CREATE ROLE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
-dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 kept POLICY invitations_select on invitations reads rows of invitations, which TRIGGER memberships_invitation_accepted on memberships changes on the server alone, so the replica decides on them as they were before
 kept POLICY invitations_blocked on invitations reads rows of invitations, which TRIGGER memberships_invitation_accepted on memberships changes on the server alone, so the replica decides on them as they were before
@@ -1256,6 +1292,15 @@ the replica leaves the check of foreign key resources_parent_fkey on resources t
 the replica leaves the check of foreign key resources_parent_archive_fkey on resources to the server, since resources_select, resources_bot_block, resources_bot_read may hide rows of resources from the acting role
 downgraded index INCLUDE at index resources_organization_namespace_id_organization_id_namespa_idx on resources from (organization_namespace_id, organization_id) INCLUDE (namespace_id, id) to (organization_namespace_id, organization_id): SQLite has no covering index, so a query PostgreSQL answers from the index alone, an index-only scan, visits the table here instead. An INCLUDE column is payload rather than key, so nothing about which rows the index accepts changes.
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+the replica leaves the check of foreign key savepoints_namespace_id_id_kind_fkey on savepoints to the server, since resources_select, resources_bot_block, resources_bot_read may hide rows of resources from the acting role
+the replica leaves the check of foreign key savepoints_namespace_id_id_fork_namespace_id_fork_id_fkey on savepoints to the server, since resources_select, resources_bot_block, resources_bot_read may hide rows of resources from the acting role
+the replica leaves the check of foreign key proposals_namespace_id_id_kind_fkey on proposals to the server, since resources_select, resources_bot_block, resources_bot_read may hide rows of resources from the acting role
+the replica leaves the check of foreign key proposals_namespace_id_id_submission_namespace_id_submissi_fkey on proposals to the server, since resources_select, resources_bot_block, resources_bot_read may hide rows of resources from the acting role
+the replica leaves the check of foreign key proposals_submission_namespace_id_submission_id_fork_names_fkey on proposals to the server, since resources_select, resources_bot_block, resources_bot_read may hide rows of resources from the acting role
+the replica leaves the check of foreign key proposals_savepoint_namespace_id_savepoint_id_fork_namespa_fkey on proposals to the server, since savepoints_select, savepoints_bot_block, savepoints_bot_read may hide rows of savepoints from the acting role
+the replica leaves the check of foreign key revisions_namespace_id_id_kind_fkey on revisions to the server, since resources_select, resources_bot_block, resources_bot_read may hide rows of resources from the acting role
+the replica leaves the check of foreign key revisions_namespace_id_id_root_namespace_id_root_id_fkey on revisions to the server, since resources_select, resources_bot_block, resources_bot_read may hide rows of resources from the acting role
+the replica leaves the check of foreign key submission_decisions_namespace_id_id_kind_fkey on submission_decisions to the server, since resources_select, resources_bot_block, resources_bot_read may hide rows of resources from the acting role
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 the replica leaves the check of foreign key grants_resource_fkey on grants to the server, since resources_select, resources_bot_block, resources_bot_read may hide rows of resources from the acting role
 the replica leaves the check of foreign key grants_resource_archive_fkey on grants to the server, since resources_select, resources_bot_block, resources_bot_read may hide rows of resources from the acting role
@@ -1331,6 +1376,10 @@ dropped CREATE FUNCTION: SQLite has no statement that defines a function. A trig
 dropped CREATE FUNCTION: SQLite has no statement that defines a function. A trigger function's body is inlined into the triggers that call it, and any other function must be registered by the host through SQLite's C API.
 dropped CREATE FUNCTION: SQLite has no statement that defines a function. A trigger function's body is inlined into the triggers that call it, and any other function must be registered by the host through SQLite's C API.
 dropped CREATE FUNCTION: SQLite has no statement that defines a function. A trigger function's body is inlined into the triggers that call it, and any other function must be registered by the host through SQLite's C API.
+dropped CREATE FUNCTION: SQLite has no statement that defines a function. A trigger function's body is inlined into the triggers that call it, and any other function must be registered by the host through SQLite's C API.
+dropped CREATE FUNCTION: SQLite has no statement that defines a function. A trigger function's body is inlined into the triggers that call it, and any other function must be registered by the host through SQLite's C API.
+dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
@@ -1502,7 +1551,9 @@ dropped GRANT: SQLite has no role or privilege model, so there is nothing for th
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
@@ -1552,6 +1603,7 @@ dropped GRANT: SQLite has no role or privilege model, so there is nothing for th
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER DEFAULT PRIVILEGES: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER DEFAULT PRIVILEGES: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
@@ -1605,6 +1657,9 @@ dropped empty trigger body: the translated trigger body has no statements left, 
 dropped empty trigger body: the translated trigger body has no statements left, so the trigger does nothing. SQLite rejects an empty BEGIN END, so it carries SELECT NULL instead.
 dropped empty trigger body: the translated trigger body has no statements left, so the trigger does nothing. SQLite rejects an empty BEGIN END, so it carries SELECT NULL instead.
 dropped empty trigger body: the translated trigger body has no statements left, so the trigger does nothing. SQLite rejects an empty BEGIN END, so it carries SELECT NULL instead.
+dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
@@ -1748,7 +1803,6 @@ dropped GRANT: SQLite has no role or privilege model, so there is nothing for th
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped CREATE ROLE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
-dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 kept POLICY namespaces_select on namespaces reads rows of users through caller_namespace() calling caller_namespace(), which TRIGGER user_grants_support_expiry on user_grants changes on the server alone, so the replica decides on them as they were before
 kept POLICY namespaces_bot_read on namespaces reads rows of users through caller_namespace() calling caller_namespace(), which TRIGGER user_grants_support_expiry on user_grants changes on the server alone, so the replica decides on them as they were before
@@ -1942,6 +1996,10 @@ dropped CREATE FUNCTION: SQLite has no statement that defines a function. A trig
 dropped CREATE FUNCTION: SQLite has no statement that defines a function. A trigger function's body is inlined into the triggers that call it, and any other function must be registered by the host through SQLite's C API.
 dropped CREATE FUNCTION: SQLite has no statement that defines a function. A trigger function's body is inlined into the triggers that call it, and any other function must be registered by the host through SQLite's C API.
 dropped CREATE FUNCTION: SQLite has no statement that defines a function. A trigger function's body is inlined into the triggers that call it, and any other function must be registered by the host through SQLite's C API.
+dropped CREATE FUNCTION: SQLite has no statement that defines a function. A trigger function's body is inlined into the triggers that call it, and any other function must be registered by the host through SQLite's C API.
+dropped CREATE FUNCTION: SQLite has no statement that defines a function. A trigger function's body is inlined into the triggers that call it, and any other function must be registered by the host through SQLite's C API.
+dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
@@ -2113,7 +2171,9 @@ dropped GRANT: SQLite has no role or privilege model, so there is nothing for th
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
@@ -2180,12 +2240,16 @@ dropped GRANT: SQLite has no role or privilege model, so there is nothing for th
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped CREATE FUNCTION: SQLite has no statement that defines a function. A trigger function's body is inlined into the triggers that call it, and any other function must be registered by the host through SQLite's C API.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped CREATE FUNCTION: SQLite has no statement that defines a function. A trigger function's body is inlined into the triggers that call it, and any other function must be registered by the host through SQLite's C API.
 dropped CREATE FUNCTION: SQLite has no statement that defines a function. A trigger function's body is inlined into the triggers that call it, and any other function must be registered by the host through SQLite's C API.
 dropped CREATE FUNCTION: SQLite has no statement that defines a function. A trigger function's body is inlined into the triggers that call it, and any other function must be registered by the host through SQLite's C API.
+dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
@@ -2330,7 +2394,6 @@ dropped GRANT: SQLite has no role or privilege model, so there is nothing for th
 dropped CREATE ROLE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
-dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 [delegated]
 dropped CREATE ROLE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped CREATE ROLE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
@@ -2369,6 +2432,15 @@ the replica leaves the check of foreign key resources_parent_fkey on resources t
 the replica leaves the check of foreign key resources_parent_archive_fkey on resources to the server, since resources_select, resources_bot_block, resources_bot_read, resources_delegated_consent, resources_platform_user_block may hide rows of resources from the acting role
 downgraded index INCLUDE at index resources_organization_namespace_id_organization_id_namespa_idx on resources from (organization_namespace_id, organization_id) INCLUDE (namespace_id, id) to (organization_namespace_id, organization_id): SQLite has no covering index, so a query PostgreSQL answers from the index alone, an index-only scan, visits the table here instead. An INCLUDE column is payload rather than key, so nothing about which rows the index accepts changes.
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+the replica leaves the check of foreign key savepoints_namespace_id_id_kind_fkey on savepoints to the server, since resources_select, resources_bot_block, resources_bot_read, resources_delegated_consent, resources_platform_user_block may hide rows of resources from the acting role
+the replica leaves the check of foreign key savepoints_namespace_id_id_fork_namespace_id_fork_id_fkey on savepoints to the server, since resources_select, resources_bot_block, resources_bot_read, resources_delegated_consent, resources_platform_user_block may hide rows of resources from the acting role
+the replica leaves the check of foreign key proposals_namespace_id_id_kind_fkey on proposals to the server, since resources_select, resources_bot_block, resources_bot_read, resources_delegated_consent, resources_platform_user_block may hide rows of resources from the acting role
+the replica leaves the check of foreign key proposals_namespace_id_id_submission_namespace_id_submissi_fkey on proposals to the server, since resources_select, resources_bot_block, resources_bot_read, resources_delegated_consent, resources_platform_user_block may hide rows of resources from the acting role
+the replica leaves the check of foreign key proposals_submission_namespace_id_submission_id_fork_names_fkey on proposals to the server, since resources_select, resources_bot_block, resources_bot_read, resources_delegated_consent, resources_platform_user_block may hide rows of resources from the acting role
+the replica leaves the check of foreign key proposals_savepoint_namespace_id_savepoint_id_fork_namespa_fkey on proposals to the server, since savepoints_select, savepoints_bot_block, savepoints_bot_read, savepoints_delegated_consent, savepoints_platform_user_block may hide rows of savepoints from the acting role
+the replica leaves the check of foreign key revisions_namespace_id_id_kind_fkey on revisions to the server, since resources_select, resources_bot_block, resources_bot_read, resources_delegated_consent, resources_platform_user_block may hide rows of resources from the acting role
+the replica leaves the check of foreign key revisions_namespace_id_id_root_namespace_id_root_id_fkey on revisions to the server, since resources_select, resources_bot_block, resources_bot_read, resources_delegated_consent, resources_platform_user_block may hide rows of resources from the acting role
+the replica leaves the check of foreign key submission_decisions_namespace_id_id_kind_fkey on submission_decisions to the server, since resources_select, resources_bot_block, resources_bot_read, resources_delegated_consent, resources_platform_user_block may hide rows of resources from the acting role
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 the replica leaves the check of foreign key grants_resource_fkey on grants to the server, since resources_select, resources_bot_block, resources_bot_read, resources_delegated_consent, resources_platform_user_block may hide rows of resources from the acting role
 the replica leaves the check of foreign key grants_resource_archive_fkey on grants to the server, since resources_select, resources_bot_block, resources_bot_read, resources_delegated_consent, resources_platform_user_block may hide rows of resources from the acting role
@@ -2439,6 +2511,10 @@ dropped CREATE FUNCTION: SQLite has no statement that defines a function. A trig
 dropped CREATE FUNCTION: SQLite has no statement that defines a function. A trigger function's body is inlined into the triggers that call it, and any other function must be registered by the host through SQLite's C API.
 dropped CREATE FUNCTION: SQLite has no statement that defines a function. A trigger function's body is inlined into the triggers that call it, and any other function must be registered by the host through SQLite's C API.
 dropped CREATE FUNCTION: SQLite has no statement that defines a function. A trigger function's body is inlined into the triggers that call it, and any other function must be registered by the host through SQLite's C API.
+dropped CREATE FUNCTION: SQLite has no statement that defines a function. A trigger function's body is inlined into the triggers that call it, and any other function must be registered by the host through SQLite's C API.
+dropped CREATE FUNCTION: SQLite has no statement that defines a function. A trigger function's body is inlined into the triggers that call it, and any other function must be registered by the host through SQLite's C API.
+dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
@@ -2610,7 +2686,9 @@ dropped GRANT: SQLite has no role or privilege model, so there is nothing for th
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
@@ -2660,6 +2738,7 @@ dropped GRANT: SQLite has no role or privilege model, so there is nothing for th
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER DEFAULT PRIVILEGES: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER DEFAULT PRIVILEGES: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
@@ -2713,6 +2792,9 @@ dropped empty trigger body: the translated trigger body has no statements left, 
 dropped empty trigger body: the translated trigger body has no statements left, so the trigger does nothing. SQLite rejects an empty BEGIN END, so it carries SELECT NULL instead.
 dropped empty trigger body: the translated trigger body has no statements left, so the trigger does nothing. SQLite rejects an empty BEGIN END, so it carries SELECT NULL instead.
 dropped empty trigger body: the translated trigger body has no statements left, so the trigger does nothing. SQLite rejects an empty BEGIN END, so it carries SELECT NULL instead.
+dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
@@ -2858,7 +2940,6 @@ dropped GRANT: SQLite has no role or privilege model, so there is nothing for th
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped CREATE ROLE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
-dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 kept POLICY namespaces_select on namespaces reads rows of users through caller_namespace() calling caller_namespace(), which TRIGGER user_grants_support_expiry on user_grants changes on the server alone, so the replica decides on them as they were before
 kept POLICY namespaces_bot_read on namespaces reads rows of users through caller_namespace() calling caller_namespace(), which TRIGGER user_grants_support_expiry on user_grants changes on the server alone, so the replica decides on them as they were before

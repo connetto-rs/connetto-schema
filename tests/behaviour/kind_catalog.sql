@@ -26,6 +26,10 @@ FROM (VALUES
   ('team_members', '{*}', '{team_role}', TRUE),
   ('resources', '{namespace_id,id,kind,organization_namespace_id,organization_id,parent_namespace_id,parent_id,parent_kind,created_by_id,archived_at,writers_can_share}', '{archived_at,writers_can_share}', TRUE),
   ('resource_moves', '{}', '{parent_namespace_id,parent_id}', FALSE),
+  ('savepoints', '{}', '{}', FALSE),
+  ('proposals', '{}', '{}', FALSE),
+  ('revisions', '{}', '{}', FALSE),
+  ('submission_decisions', '{}', '{}', FALSE),
   ('grants', '{resource_namespace_id,resource_id,resource_kind,organization_namespace_id,organization_id,grantee_namespace_id,grantee_id,grantee_kind,role,expires_at}', '{role,expires_at}', TRUE),
   ('user_grants', '{resource_namespace_id,resource_id,resource_kind,organization_namespace_id,organization_id,user_id,role,expires_at}', '{role,expires_at}', TRUE),
   ('share_links', '{*}', '{revoked_at,expires_at}', TRUE),
@@ -71,11 +75,12 @@ FROM expected_access
 CROSS JOIN unnest(ARRAY['bot_installation', 'delegated']) AS kinds(kind)
 WHERE expected_access.kind = 'authenticated'
   AND relation IN ('namespaces', 'grantees', 'users', 'organizations', 'memberships', 'teams', 'team_members',
-    'resources', 'resource_moves', 'grants', 'user_grants', 'user_blocks', 'installation_blocks', 'audit_events');
+    'resources', 'resource_moves', 'savepoints', 'proposals', 'revisions', 'submission_decisions', 'grants', 'user_grants',
+    'user_blocks', 'installation_blocks', 'audit_events');
 
 INSERT INTO expected_access (kind, relation, readable)
 SELECT 'anon', relation, ARRAY['*']
-FROM unnest(ARRAY['grantees', 'grants', 'namespaces', 'organizations', 'resources', 'share_links', 'teams', 'apps', 'app_list_versions', 'app_list_entries', 'installation_blocks', 'installation_permissions']) AS relations(relation);
+FROM unnest(ARRAY['grantees', 'grants', 'namespaces', 'organizations', 'resources', 'savepoints', 'proposals', 'revisions', 'submission_decisions', 'share_links', 'teams', 'apps', 'app_list_versions', 'app_list_entries', 'installation_blocks', 'installation_permissions']) AS relations(relation);
 
 INSERT INTO expected_access (kind, relation, readable)
 SELECT kind, relation, ARRAY['*']
@@ -91,10 +96,6 @@ VALUES ('bot_installation', 'installation_permissions', '{*}'),
 INSERT INTO expected_access (kind, relation, readable, updatable, deletable)
 VALUES ('bot_installation', 'invitations', '{*}', '{}', TRUE),
   ('bot_installation', 'share_links', '{*}', '{revoked_at,expires_at}', TRUE);
--- Copy records are open to no caller kind.
-INSERT INTO expected_access (kind, relation)
-SELECT 'authenticated', relation
-FROM unnest(ARRAY['savepoints', 'proposals', 'revisions', 'submission_decisions']) AS relations(relation);
 -- The connetto layer, when applied, opens only file attachments, the state of attached files and each principal's own key to caller kinds.
 INSERT INTO expected_access (kind, relation)
 SELECT 'authenticated', relation

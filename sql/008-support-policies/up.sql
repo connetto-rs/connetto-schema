@@ -8,7 +8,10 @@ CREATE POLICY team_members_own_support ON team_members FOR SELECT TO delegated
     OR (organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('admin')));
 -- The organization arm comes last, so a refused row costs no more than an admitted one.
 CREATE POLICY user_grants_own_support ON user_grants FOR SELECT TO delegated
-  USING (user_id = (SELECT authz.user_id())
+  USING ((user_id = (SELECT authz.user_id())
+      AND (resource_kind IN ('organization'::authz.resource_kind, 'folder'::authz.resource_kind, 'project'::authz.resource_kind,
+          'ownable'::authz.resource_kind)
+        OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('reader', true))))
     OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('admin', true))
     OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.writer_sharable_resources())
     OR (organization_namespace_id, organization_id, resource_kind) IN (SELECT * FROM authz.organization_kinds_with('admin')));

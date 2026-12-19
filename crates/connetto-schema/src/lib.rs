@@ -3757,6 +3757,20 @@ pub mod audit_events_model {
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
         installation_id: Option<::rosetta_uuid::Uuid>,
+        ///Namespace of the resource the change concerns, absent when it concerns none.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        resource_namespace_id: Option<::rosetta_uuid::Uuid>,
+        ///Identifier of the resource the change concerns, absent when it concerns none.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        resource_id: Option<::rosetta_uuid::Uuid>,
+        ///Category of the resource the change concerns, absent when it concerns none.
+        #[infallible]
+        #[diesel(
+            sql_type = ::connetto_schema::authz_resource_kind::sql_types::ResourceKind
+        )]
+        resource_kind: Option<::connetto_schema::authz_resource_kind::ResourceKind>,
         ///Name of the changed table, limited to 63 characters.
         table_name: String,
         ///Recorded operation, one of `INSERT`, `UPDATE` or `DELETE`.
@@ -3824,6 +3838,46 @@ pub mod audit_events_model {
                         "(installation_namespace_id IS NULL) = (installation_id IS NULL)",
                     ),
                 );
+            }
+            if let (
+                Some(resource_namespace_id),
+                Some(resource_id),
+                Some(resource_kind),
+            ) = (
+                <Self as diesel_builders::MayGetColumn<
+                    audit_events::resource_namespace_id,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    audit_events::resource_id,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    audit_events::resource_kind,
+                >>::may_get_column_ref(self),
+            ) {
+                if (*resource_namespace_id).is_none() != (*resource_id).is_none() {
+                    return Err(
+                        ::validation_errors::ValidationError::check_violated(
+                            <crate::audit_events::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                            &[
+                                crate::audit_events::resource_namespace_id::NAME,
+                                crate::audit_events::resource_id::NAME,
+                            ],
+                            "(resource_namespace_id IS NULL) = (resource_id IS NULL)",
+                        ),
+                    );
+                }
+                if (*resource_id).is_none() != (*resource_kind).is_none() {
+                    return Err(
+                        ::validation_errors::ValidationError::check_violated(
+                            <crate::audit_events::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                            &[
+                                crate::audit_events::resource_id::NAME,
+                                crate::audit_events::resource_kind::NAME,
+                            ],
+                            "(resource_id IS NULL) = (resource_kind IS NULL)",
+                        ),
+                    );
+                }
             }
             if let (Some(operation), Some(old_row), Some(new_row)) = (
                 <Self as diesel_builders::MayGetColumn<

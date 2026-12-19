@@ -271,16 +271,11 @@ pub fn reader_bootstrap() -> String {
     )
 }
 
-/// Revokes the reader's possible rewrites of the audit trail and its
-/// possible access to the copy records no policy opens, run once the schema
-/// exists.
+/// Revokes the reader's possible rewrites of the audit trail, run once the
+/// schema exists.
 #[must_use]
 pub fn reader_revokes() -> String {
-    format!(
-        "REVOKE UPDATE, DELETE, TRUNCATE ON public.account_events FROM {READER_ROLE}; \
-         REVOKE ALL ON public.savepoints, public.proposals, public.revisions, \
-         public.submission_decisions FROM {READER_ROLE};"
-    )
+    format!("REVOKE UPDATE, DELETE, TRUNCATE ON public.account_events FROM {READER_ROLE};")
 }
 
 /// The deployment connetto-schema is written for, over the parsed cluster
@@ -310,6 +305,16 @@ pub fn deployment(cluster: &ParserDB) -> Deployment {
         .with_audit_function(
             "authz_write",
             "record_audit_event",
+            [WriteEvent::Insert, WriteEvent::Update, WriteEvent::Delete],
+        )
+        .with_audit_function(
+            "authz_write",
+            "record_resource_audit_event",
+            [WriteEvent::Insert, WriteEvent::Delete],
+        )
+        .with_audit_function(
+            "authz_write",
+            "record_grant_audit_event",
             [WriteEvent::Insert, WriteEvent::Update, WriteEvent::Delete],
         )
         .with_audit_function(
@@ -444,11 +449,34 @@ fn allow(constrainer: &mut DefaultConstrainer<ParserDB>) {
         "team_members_organization_namespace_id_organization_id_use_fkey",
         ReferentialEvent::Delete,
     );
-    // Deleting a resource, an archived root included, takes its subtree and grants
+    // Deleting a resource, an archived root included, takes its subtree, its grants and the records of its copies
     for (key_table, key) in [
         ("grants", "grants_resource_fkey"),
         ("user_grants", "user_grants_resource_fkey"),
         ("resources", "resources_parent_fkey"),
+        ("savepoints", "savepoints_namespace_id_id_kind_fkey"),
+        (
+            "savepoints",
+            "savepoints_namespace_id_id_fork_namespace_id_fork_id_fkey",
+        ),
+        ("proposals", "proposals_namespace_id_id_kind_fkey"),
+        (
+            "proposals",
+            "proposals_namespace_id_id_submission_namespace_id_submissi_fkey",
+        ),
+        (
+            "proposals",
+            "proposals_submission_namespace_id_submission_id_fork_names_fkey",
+        ),
+        ("revisions", "revisions_namespace_id_id_kind_fkey"),
+        (
+            "revisions",
+            "revisions_namespace_id_id_root_namespace_id_root_id_fkey",
+        ),
+        (
+            "submission_decisions",
+            "submission_decisions_namespace_id_id_kind_fkey",
+        ),
     ] {
         constrainer.allow_referential_action(
             "cascade_into_row_level_security_table",
@@ -457,6 +485,8 @@ fn allow(constrainer: &mut DefaultConstrainer<ParserDB>) {
             ReferentialEvent::Delete,
         );
     }
+    // An audit event outlives the resource it concerns, so no foreign key checks that resource
+    constrainer.allow_table("polymorphic_reference", table("audit_events"));
     // A bearer reads back only the link ids it presented, kept while unrevoked and unexpired, which share_links_select hides from it
     constrainer.allow_function(
         "exposed_definer_over_protected_table",

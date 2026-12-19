@@ -19,7 +19,7 @@ ALTER DEFAULT PRIVILEGES FOR ROLE authz_owner REVOKE EXECUTE ON FUNCTIONS FROM P
 
 GRANT SELECT ON grantees, users, platform_operators, organizations, memberships, invitations, teams, team_members,
   share_links, resources, grants, user_grants, user_blocks, installation_blocks, app_installations, installation_permissions TO authz_owner;
-GRANT SELECT ON namespaces TO authz_owner;
+GRANT SELECT ON namespaces, proposals TO authz_owner;
 
 -- Reads the active role for authorization wrappers.
 CREATE FUNCTION authz.caller_kind() RETURNS TEXT
@@ -129,6 +129,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 $$;
 
 -- Finds unblocked installation permissions meeting the requested role for resource access helpers.
+-- A permission names only live kinds, and one on ownables covers their copies.
 CREATE FUNCTION authz_private.capped_kinds(caller_kind TEXT, min_role authz.role)
 RETURNS TABLE (organization_namespace_id UUID, organization_id UUID, kind authz.resource_kind)
 LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -136,6 +137,17 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_tem
   FROM public.installation_permissions permission
   WHERE permission.installation_namespace_id = (SELECT authz.acting_installation_namespace_id())
     AND permission.installation_id = (SELECT authz.acting_installation_id())
+    AND permission.max_role >= min_role
+    AND NOT ((permission.organization_namespace_id, permission.organization_id)
+      IN (SELECT * FROM authz_private.blocking_organizations(caller_kind)))
+  UNION ALL
+  SELECT permission.organization_namespace_id, permission.organization_id, copies.kind
+  FROM public.installation_permissions permission
+  CROSS JOIN (VALUES ('fork'::authz.resource_kind), ('savepoint'::authz.resource_kind), ('submission'::authz.resource_kind),
+    ('proposal'::authz.resource_kind), ('revision'::authz.resource_kind)) copies (kind)
+  WHERE permission.installation_namespace_id = (SELECT authz.acting_installation_namespace_id())
+    AND permission.installation_id = (SELECT authz.acting_installation_id())
+    AND permission.kind = 'ownable'::authz.resource_kind
     AND permission.max_role >= min_role
     AND NOT ((permission.organization_namespace_id, permission.organization_id)
       IN (SELECT * FROM authz_private.blocking_organizations(caller_kind)))
@@ -272,7 +284,8 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog
   SELECT containers.namespace_id, containers.id FROM containers
 $$;
 
--- Adds immediate children of reachable containers for residual resource access checks.
+-- Adds immediate live children of reachable containers for residual resource access checks, so no grant on a live
+-- resource reaches a copy.
 CREATE FUNCTION authz_private.residual_read_reached(caller_kind TEXT, min_role authz.role, audiences BOOLEAN) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
   WITH containers AS MATERIALIZED (
@@ -282,16 +295,105 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog
   UNION
   SELECT child.namespace_id, child.id FROM public.resources child
   WHERE (child.parent_namespace_id, child.parent_id) IN (SELECT * FROM containers)
+    AND child.kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind, 'ownable'::authz.resource_kind)
 $$;
 
--- Applies installation kind caps to residual resource access for the supplied caller kind.
-CREATE FUNCTION authz_private.residual_read_resources(caller_kind TEXT, min_role authz.role, audiences BOOLEAN) RETURNS TABLE (namespace_id UUID, id UUID)
+-- Applies installation kind caps to residual live resource access for the supplied caller kind.
+CREATE FUNCTION authz_private.residual_live_resources(caller_kind TEXT, min_role authz.role, audiences BOOLEAN) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
   SELECT resource.namespace_id, resource.id FROM public.resources resource
   WHERE (resource.namespace_id, resource.id) IN (SELECT * FROM authz_private.residual_read_reached(caller_kind, min_role, audiences))
     AND ((SELECT authz.acting_installation_id()) IS NULL
       OR (resource.organization_namespace_id, resource.organization_id, resource.kind)
         IN (SELECT * FROM authz_private.capped_kinds(caller_kind, min_role)))
+$$;
+
+-- Pairs each organization granted at the requested role with every live resource kind its installation cap allows
+-- there, so organization grants never reach a copy.
+CREATE FUNCTION authz_private.organization_kinds_with(caller_kind TEXT, min_role authz.role)
+RETURNS TABLE (namespace_id UUID, id UUID, kind authz.resource_kind)
+LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 40 SET search_path = pg_catalog, pg_temp AS $$
+  WITH organizations AS MATERIALIZED (
+    SELECT * FROM authz_private.organization_grants(caller_kind, min_role, true)
+  )
+  SELECT organizations.namespace_id, organizations.id, allowed.kind FROM organizations
+  CROSS JOIN (VALUES ('organization'::authz.resource_kind), ('folder'::authz.resource_kind), ('project'::authz.resource_kind),
+    ('ownable'::authz.resource_kind)) allowed (kind)
+  WHERE (SELECT authz.acting_installation_id()) IS NULL
+    OR (organizations.namespace_id, organizations.id, allowed.kind)
+      IN (SELECT * FROM authz_private.capped_kinds(caller_kind, min_role))
+$$;
+
+-- Finds the copies a caller reaches while it reads their live root. Grants on a fork act on the fork and its submissions
+-- at their role, grants on a submission on the submission. Grantees of a submission or its fork read the submission's
+-- proposals and the savepoints they name, grantees of a fork its savepoints, and readers of a live root its revisions,
+-- but never above reader.
+CREATE FUNCTION authz_private.copy_resources(caller_kind TEXT, min_role authz.role, audiences BOOLEAN) RETURNS TABLE (namespace_id UUID, id UUID)
+LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
+  WITH granted AS MATERIALIZED (
+    SELECT * FROM authz_private.granted_resources(caller_kind, min_role, audiences)
+  ), organizations AS MATERIALIZED (
+    SELECT * FROM authz_private.organization_kinds_with(caller_kind, 'reader')
+  ), live AS MATERIALIZED (
+    SELECT * FROM authz_private.residual_live_resources(caller_kind, 'reader', true)
+  ), capped AS MATERIALIZED (
+    SELECT * FROM authz_private.capped_kinds(caller_kind, min_role)
+  ), forks AS MATERIALIZED (
+    SELECT fork.namespace_id, fork.id FROM public.resources fork
+    WHERE fork.kind = 'fork'::authz.resource_kind AND (fork.namespace_id, fork.id) IN (SELECT * FROM granted)
+      AND ((fork.organization_namespace_id, fork.organization_id, fork.parent_kind) IN (SELECT * FROM organizations)
+        OR (fork.parent_namespace_id, fork.parent_id) IN (SELECT * FROM live))
+  ), submissions AS MATERIALIZED (
+    SELECT submission.namespace_id, submission.id FROM public.resources submission
+    WHERE submission.kind = 'submission'::authz.resource_kind
+      AND (submission.parent_namespace_id, submission.parent_id) IN (SELECT * FROM forks)
+    UNION
+    SELECT submission.namespace_id, submission.id FROM public.resources submission
+    JOIN public.resources fork ON fork.namespace_id = submission.parent_namespace_id AND fork.id = submission.parent_id
+    WHERE submission.kind = 'submission'::authz.resource_kind
+      AND (submission.namespace_id, submission.id) IN (SELECT * FROM granted)
+      AND ((fork.organization_namespace_id, fork.organization_id, fork.parent_kind) IN (SELECT * FROM organizations)
+        OR (fork.parent_namespace_id, fork.parent_id) IN (SELECT * FROM live))
+  )
+  SELECT resource.namespace_id, resource.id FROM public.resources resource
+  WHERE ((resource.namespace_id, resource.id) IN (SELECT * FROM forks) OR (resource.namespace_id, resource.id) IN (SELECT * FROM submissions))
+    AND ((SELECT authz.acting_installation_id()) IS NULL
+      OR (resource.organization_namespace_id, resource.organization_id, resource.kind) IN (SELECT * FROM capped))
+  UNION
+  SELECT resource.namespace_id, resource.id FROM public.resources resource
+  WHERE min_role = 'reader'::authz.role AND resource.kind = 'proposal'::authz.resource_kind
+    AND (resource.parent_namespace_id, resource.parent_id) IN (SELECT * FROM submissions)
+    AND ((SELECT authz.acting_installation_id()) IS NULL
+      OR (resource.organization_namespace_id, resource.organization_id, resource.kind) IN (SELECT * FROM capped))
+  UNION
+  SELECT resource.namespace_id, resource.id FROM public.resources resource
+  WHERE min_role = 'reader'::authz.role AND resource.kind = 'savepoint'::authz.resource_kind
+    AND (resource.parent_namespace_id, resource.parent_id) IN (SELECT * FROM forks)
+    AND ((SELECT authz.acting_installation_id()) IS NULL
+      OR (resource.organization_namespace_id, resource.organization_id, resource.kind) IN (SELECT * FROM capped))
+  UNION
+  SELECT resource.namespace_id, resource.id FROM public.resources resource
+  JOIN public.proposals proposal
+    ON proposal.savepoint_namespace_id = resource.namespace_id AND proposal.savepoint_id = resource.id
+  WHERE min_role = 'reader'::authz.role
+    AND (proposal.submission_namespace_id, proposal.submission_id) IN (SELECT * FROM submissions)
+    AND ((SELECT authz.acting_installation_id()) IS NULL
+      OR (resource.organization_namespace_id, resource.organization_id, resource.kind) IN (SELECT * FROM capped))
+  UNION
+  SELECT resource.namespace_id, resource.id FROM public.resources resource
+  WHERE min_role = 'reader'::authz.role AND resource.kind = 'revision'::authz.resource_kind
+    AND ((resource.organization_namespace_id, resource.organization_id, resource.parent_kind) IN (SELECT * FROM organizations)
+      OR (resource.parent_namespace_id, resource.parent_id) IN (SELECT * FROM live))
+    AND ((SELECT authz.acting_installation_id()) IS NULL
+      OR (resource.organization_namespace_id, resource.organization_id, resource.kind) IN (SELECT * FROM capped))
+$$;
+
+-- Finds the live resources residual grants reach and the copies the copy rules admit.
+CREATE FUNCTION authz_private.residual_read_resources(caller_kind TEXT, min_role authz.role, audiences BOOLEAN) RETURNS TABLE (namespace_id UUID, id UUID)
+LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
+  SELECT * FROM authz_private.residual_live_resources(caller_kind, min_role, audiences)
+  UNION
+  SELECT * FROM authz_private.copy_resources(caller_kind, min_role, audiences)
 $$;
 
 -- Finds organization grants satisfying the requested resource kind cap for access helpers.
@@ -304,20 +406,6 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog
       IN (SELECT * FROM authz_private.capped_kinds(caller_kind, min_role))
 $$;
 
--- Pairs each organization granted at the requested role with every resource kind its installation cap allows there.
-CREATE FUNCTION authz_private.organization_kinds_with(caller_kind TEXT, min_role authz.role)
-RETURNS TABLE (namespace_id UUID, id UUID, kind authz.resource_kind)
-LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 40 SET search_path = pg_catalog, pg_temp AS $$
-  WITH organizations AS MATERIALIZED (
-    SELECT * FROM authz_private.organization_grants(caller_kind, min_role, true)
-  )
-  SELECT organizations.namespace_id, organizations.id, allowed.kind FROM organizations
-  CROSS JOIN unnest(enum_range(NULL::authz.resource_kind)) allowed (kind)
-  WHERE (SELECT authz.acting_installation_id()) IS NULL
-    OR (organizations.namespace_id, organizations.id, allowed.kind)
-      IN (SELECT * FROM authz_private.capped_kinds(caller_kind, min_role))
-$$;
-
 -- Writers share only through a grant naming them, so an audience or a link never mints a grant that outlives it.
 CREATE FUNCTION authz_private.writer_sharable_resources(caller_kind TEXT) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
@@ -326,6 +414,8 @@ LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_te
   )
   SELECT resource.namespace_id, resource.id FROM public.resources resource
   WHERE resource.writers_can_share
+    AND resource.kind IN ('organization'::authz.resource_kind, 'folder'::authz.resource_kind, 'project'::authz.resource_kind,
+      'ownable'::authz.resource_kind)
     AND (resource.organization_namespace_id, resource.organization_id) IN (SELECT * FROM organizations)
     AND ((SELECT authz.acting_installation_id()) IS NULL
       OR (resource.organization_namespace_id, resource.organization_id, resource.kind)
@@ -374,6 +464,7 @@ $$;
 
 -- Finds organizations containing accessible resources at the requested role for policy wrappers.
 -- Without an acting installation the residual resources keep the grant roots residual_read_containers starts from, and a subtree stays in one organization, so the roots name the same organizations.
+-- A copy shows only with its live root, so copies add no organization.
 CREATE FUNCTION authz_private.organizations_reaching(caller_kind TEXT, min_role authz.role) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
   SELECT organization.namespace_id, organization.id FROM authz_private.organization_kinds_with(caller_kind, min_role) organization
@@ -495,6 +586,8 @@ ALTER FUNCTION authz_private.is_platform_operator(TEXT) OWNER TO authz_owner;
 ALTER FUNCTION authz.refuse_repeatable_read() OWNER TO authz_owner;
 ALTER FUNCTION authz_private.residual_read_containers(TEXT, authz.role, BOOLEAN) OWNER TO authz_owner;
 ALTER FUNCTION authz_private.residual_read_reached(TEXT, authz.role, BOOLEAN) OWNER TO authz_owner;
+ALTER FUNCTION authz_private.residual_live_resources(TEXT, authz.role, BOOLEAN) OWNER TO authz_owner;
+ALTER FUNCTION authz_private.copy_resources(TEXT, authz.role, BOOLEAN) OWNER TO authz_owner;
 ALTER FUNCTION authz_private.residual_read_resources(TEXT, authz.role, BOOLEAN) OWNER TO authz_owner;
 ALTER FUNCTION authz_private.organization_resources_with(TEXT, authz.resource_kind, authz.role) OWNER TO authz_owner;
 ALTER FUNCTION authz_private.resource_organizations(TEXT, authz.role) OWNER TO authz_owner;

@@ -164,7 +164,7 @@ CREATE POLICY resources_update ON resources FOR UPDATE TO authenticated, bot_ins
 CREATE POLICY resources_delete ON resources FOR DELETE TO authenticated, bot_installation, delegated
   USING (((organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.organization_kinds_with('admin'))
       OR (namespace_id, id) IN (SELECT * FROM authz.residual_read_resources('admin', true)))
-    AND (kind IN ('organization'::authz.resource_kind, 'ownable'::authz.resource_kind)
+    AND (kind IN ('organization'::authz.resource_kind, 'ownable'::authz.resource_kind, 'fork'::authz.resource_kind)
       OR (kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind)
         AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('admin')))));
 
@@ -201,6 +201,17 @@ CREATE POLICY resources_move_update ON resources FOR UPDATE TO authz_mover
   USING ((SELECT authz.scope_allows('resource_moves', 'update'::authz.list_verb)))
   WITH CHECK ((SELECT authz.scope_allows('resource_moves', 'update'::authz.list_verb)));
 
+-- A copy record shows with the resource of its copy.
+GRANT SELECT ON savepoints, proposals, revisions, submission_decisions TO authenticated;
+CREATE POLICY savepoints_select ON savepoints FOR SELECT TO authenticated, anon, bot_installation, delegated
+  USING ((namespace_id, id) IN (SELECT * FROM authz.residual_read_resources('reader', true)));
+CREATE POLICY proposals_select ON proposals FOR SELECT TO authenticated, anon, bot_installation, delegated
+  USING ((namespace_id, id) IN (SELECT * FROM authz.residual_read_resources('reader', true)));
+CREATE POLICY revisions_select ON revisions FOR SELECT TO authenticated, anon, bot_installation, delegated
+  USING ((namespace_id, id) IN (SELECT * FROM authz.residual_read_resources('reader', true)));
+CREATE POLICY submission_decisions_select ON submission_decisions FOR SELECT TO authenticated, anon, bot_installation, delegated
+  USING ((namespace_id, id) IN (SELECT * FROM authz.residual_read_resources('reader', true)));
+
 GRANT SELECT,
   INSERT (resource_namespace_id, resource_id, resource_kind, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id,
     grantee_kind, role, expires_at),
@@ -211,6 +222,9 @@ CREATE POLICY grants_select ON grants FOR SELECT TO authenticated, anon, bot_ins
   USING ((resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('admin', true))
     OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.writer_sharable_resources())
     OR ((grantee_namespace_id, grantee_id) IN (SELECT * FROM authz.caller_grantees())
+      AND (resource_kind IN ('organization'::authz.resource_kind, 'folder'::authz.resource_kind, 'project'::authz.resource_kind,
+          'ownable'::authz.resource_kind)
+        OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('reader', true)))
       AND ((SELECT authz.acting_installation_id()) IS NULL
         OR (organization_namespace_id, organization_id, 'organization'::authz.resource_kind)
           IN (SELECT * FROM authz.capped_kinds('reader'))))
@@ -246,6 +260,9 @@ CREATE POLICY user_grants_select ON user_grants FOR SELECT TO authenticated, bot
   USING ((resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('admin', true))
     OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.writer_sharable_resources())
     OR (user_id = (SELECT authz.user_id())
+      AND (resource_kind IN ('organization'::authz.resource_kind, 'folder'::authz.resource_kind, 'project'::authz.resource_kind,
+          'ownable'::authz.resource_kind)
+        OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('reader', true)))
       AND ((SELECT authz.acting_installation_id()) IS NULL
         OR (organization_namespace_id, organization_id, 'organization'::authz.resource_kind)
           IN (SELECT * FROM authz.capped_kinds('reader'))))
@@ -459,6 +476,12 @@ CREATE POLICY app_installations_blocked ON app_installations AS RESTRICTIVE FOR 
 CREATE POLICY audit_events_blocked ON audit_events AS RESTRICTIVE FOR ALL TO authenticated, bot_installation, delegated
   USING (NOT ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.blocking_organizations())))
   WITH CHECK (NOT ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.blocking_organizations())));
+-- Events about a copy show only while the caller reads the copy, so deleting it hides them.
+CREATE POLICY audit_events_copies ON audit_events AS RESTRICTIVE FOR SELECT TO authenticated, bot_installation, delegated
+  USING (resource_kind IS NULL
+    OR resource_kind IN ('organization'::authz.resource_kind, 'folder'::authz.resource_kind, 'project'::authz.resource_kind,
+      'ownable'::authz.resource_kind)
+    OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('reader', true)));
 CREATE POLICY installation_permissions_blocked ON installation_permissions AS RESTRICTIVE FOR ALL TO authenticated
   USING (NOT ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.blocking_organizations())))
   WITH CHECK (NOT ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.blocking_organizations())));

@@ -38,6 +38,22 @@ CREATE POLICY resources_platform_user_block ON resources AS RESTRICTIVE FOR ALL 
   USING ((SELECT authz.user_unblocked()))
   WITH CHECK ((SELECT authz.user_unblocked()));
 
+CREATE POLICY savepoints_platform_user_block ON savepoints AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked()))
+  WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY proposals_platform_user_block ON proposals AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked()))
+  WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY revisions_platform_user_block ON revisions AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked()))
+  WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY submission_decisions_platform_user_block ON submission_decisions AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked()))
+  WITH CHECK ((SELECT authz.user_unblocked()));
+
 CREATE POLICY grants_platform_user_block ON grants AS RESTRICTIVE FOR ALL TO authenticated, delegated
   USING ((SELECT authz.user_unblocked()))
   WITH CHECK ((SELECT authz.user_unblocked()));

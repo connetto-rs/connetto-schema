@@ -2206,6 +2206,12 @@ CREATE TABLE audit_events (
   installation_namespace_id UUID,
   -- Identifier of the acting installation, when present.
   installation_id UUID,
+  -- Namespace of the resource the change concerns, absent when it concerns none.
+  resource_namespace_id UUID,
+  -- Identifier of the resource the change concerns, absent when it concerns none.
+  resource_id UUID,
+  -- Category of the resource the change concerns, absent when it concerns none.
+  resource_kind authz.resource_kind,
   -- Name of the changed table, limited to 63 characters.
   table_name TEXT NOT NULL CHECK (table_name <> '' AND length(table_name) <= 63),
   -- Recorded operation, one of `INSERT`, `UPDATE` or `DELETE`.
@@ -2215,6 +2221,7 @@ CREATE TABLE audit_events (
   -- Row contents after the change, absent for a `DELETE`.
   new_row JSONB,
   CHECK ((installation_namespace_id IS NULL) = (installation_id IS NULL)),
+  CHECK ((resource_namespace_id IS NULL) = (resource_id IS NULL) AND (resource_id IS NULL) = (resource_kind IS NULL)),
   CHECK ((operation = 'INSERT'::authz.audit_operation) = (old_row IS NULL) AND (operation = 'DELETE'::authz.audit_operation) = (new_row IS NULL))
 );
 -- Supports chronological audit queries within an organization.
@@ -2276,7 +2283,7 @@ ALTER DEFAULT PRIVILEGES FOR ROLE authz_owner REVOKE EXECUTE ON FUNCTIONS FROM P
 
 GRANT SELECT ON grantees, users, platform_operators, organizations, memberships, invitations, teams, team_members,
   share_links, resources, grants, user_grants, user_blocks, installation_blocks, app_installations, installation_permissions TO authz_owner;
-GRANT SELECT ON namespaces TO authz_owner;
+GRANT SELECT ON namespaces, proposals TO authz_owner;
 
 -- Reads the active role for authorization wrappers.
 CREATE FUNCTION authz.caller_kind() RETURNS TEXT
@@ -2386,6 +2393,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 $$;
 
 -- Finds unblocked installation permissions meeting the requested role for resource access helpers.
+-- A permission names only live kinds, and one on ownables covers their copies.
 CREATE FUNCTION authz_private.capped_kinds(caller_kind TEXT, min_role authz.role)
 RETURNS TABLE (organization_namespace_id UUID, organization_id UUID, kind authz.resource_kind)
 LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -2393,6 +2401,17 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_tem
   FROM public.installation_permissions permission
   WHERE permission.installation_namespace_id = (SELECT authz.acting_installation_namespace_id())
     AND permission.installation_id = (SELECT authz.acting_installation_id())
+    AND permission.max_role >= min_role
+    AND NOT ((permission.organization_namespace_id, permission.organization_id)
+      IN (SELECT * FROM authz_private.blocking_organizations(caller_kind)))
+  UNION ALL
+  SELECT permission.organization_namespace_id, permission.organization_id, copies.kind
+  FROM public.installation_permissions permission
+  CROSS JOIN (VALUES ('fork'::authz.resource_kind), ('savepoint'::authz.resource_kind), ('submission'::authz.resource_kind),
+    ('proposal'::authz.resource_kind), ('revision'::authz.resource_kind)) copies (kind)
+  WHERE permission.installation_namespace_id = (SELECT authz.acting_installation_namespace_id())
+    AND permission.installation_id = (SELECT authz.acting_installation_id())
+    AND permission.kind = 'ownable'::authz.resource_kind
     AND permission.max_role >= min_role
     AND NOT ((permission.organization_namespace_id, permission.organization_id)
       IN (SELECT * FROM authz_private.blocking_organizations(caller_kind)))
@@ -2529,7 +2548,8 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog
   SELECT containers.namespace_id, containers.id FROM containers
 $$;
 
--- Adds immediate children of reachable containers for residual resource access checks.
+-- Adds immediate live children of reachable containers for residual resource access checks, so no grant on a live
+-- resource reaches a copy.
 CREATE FUNCTION authz_private.residual_read_reached(caller_kind TEXT, min_role authz.role, audiences BOOLEAN) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
   WITH containers AS MATERIALIZED (
@@ -2539,16 +2559,105 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog
   UNION
   SELECT child.namespace_id, child.id FROM public.resources child
   WHERE (child.parent_namespace_id, child.parent_id) IN (SELECT * FROM containers)
+    AND child.kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind, 'ownable'::authz.resource_kind)
 $$;
 
--- Applies installation kind caps to residual resource access for the supplied caller kind.
-CREATE FUNCTION authz_private.residual_read_resources(caller_kind TEXT, min_role authz.role, audiences BOOLEAN) RETURNS TABLE (namespace_id UUID, id UUID)
+-- Applies installation kind caps to residual live resource access for the supplied caller kind.
+CREATE FUNCTION authz_private.residual_live_resources(caller_kind TEXT, min_role authz.role, audiences BOOLEAN) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
   SELECT resource.namespace_id, resource.id FROM public.resources resource
   WHERE (resource.namespace_id, resource.id) IN (SELECT * FROM authz_private.residual_read_reached(caller_kind, min_role, audiences))
     AND ((SELECT authz.acting_installation_id()) IS NULL
       OR (resource.organization_namespace_id, resource.organization_id, resource.kind)
         IN (SELECT * FROM authz_private.capped_kinds(caller_kind, min_role)))
+$$;
+
+-- Pairs each organization granted at the requested role with every live resource kind its installation cap allows
+-- there, so organization grants never reach a copy.
+CREATE FUNCTION authz_private.organization_kinds_with(caller_kind TEXT, min_role authz.role)
+RETURNS TABLE (namespace_id UUID, id UUID, kind authz.resource_kind)
+LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 40 SET search_path = pg_catalog, pg_temp AS $$
+  WITH organizations AS MATERIALIZED (
+    SELECT * FROM authz_private.organization_grants(caller_kind, min_role, true)
+  )
+  SELECT organizations.namespace_id, organizations.id, allowed.kind FROM organizations
+  CROSS JOIN (VALUES ('organization'::authz.resource_kind), ('folder'::authz.resource_kind), ('project'::authz.resource_kind),
+    ('ownable'::authz.resource_kind)) allowed (kind)
+  WHERE (SELECT authz.acting_installation_id()) IS NULL
+    OR (organizations.namespace_id, organizations.id, allowed.kind)
+      IN (SELECT * FROM authz_private.capped_kinds(caller_kind, min_role))
+$$;
+
+-- Finds the copies a caller reaches while it reads their live root. Grants on a fork act on the fork and its submissions
+-- at their role, grants on a submission on the submission. Grantees of a submission or its fork read the submission's
+-- proposals and the savepoints they name, grantees of a fork its savepoints, and readers of a live root its revisions,
+-- but never above reader.
+CREATE FUNCTION authz_private.copy_resources(caller_kind TEXT, min_role authz.role, audiences BOOLEAN) RETURNS TABLE (namespace_id UUID, id UUID)
+LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
+  WITH granted AS MATERIALIZED (
+    SELECT * FROM authz_private.granted_resources(caller_kind, min_role, audiences)
+  ), organizations AS MATERIALIZED (
+    SELECT * FROM authz_private.organization_kinds_with(caller_kind, 'reader')
+  ), live AS MATERIALIZED (
+    SELECT * FROM authz_private.residual_live_resources(caller_kind, 'reader', true)
+  ), capped AS MATERIALIZED (
+    SELECT * FROM authz_private.capped_kinds(caller_kind, min_role)
+  ), forks AS MATERIALIZED (
+    SELECT fork.namespace_id, fork.id FROM public.resources fork
+    WHERE fork.kind = 'fork'::authz.resource_kind AND (fork.namespace_id, fork.id) IN (SELECT * FROM granted)
+      AND ((fork.organization_namespace_id, fork.organization_id, fork.parent_kind) IN (SELECT * FROM organizations)
+        OR (fork.parent_namespace_id, fork.parent_id) IN (SELECT * FROM live))
+  ), submissions AS MATERIALIZED (
+    SELECT submission.namespace_id, submission.id FROM public.resources submission
+    WHERE submission.kind = 'submission'::authz.resource_kind
+      AND (submission.parent_namespace_id, submission.parent_id) IN (SELECT * FROM forks)
+    UNION
+    SELECT submission.namespace_id, submission.id FROM public.resources submission
+    JOIN public.resources fork ON fork.namespace_id = submission.parent_namespace_id AND fork.id = submission.parent_id
+    WHERE submission.kind = 'submission'::authz.resource_kind
+      AND (submission.namespace_id, submission.id) IN (SELECT * FROM granted)
+      AND ((fork.organization_namespace_id, fork.organization_id, fork.parent_kind) IN (SELECT * FROM organizations)
+        OR (fork.parent_namespace_id, fork.parent_id) IN (SELECT * FROM live))
+  )
+  SELECT resource.namespace_id, resource.id FROM public.resources resource
+  WHERE ((resource.namespace_id, resource.id) IN (SELECT * FROM forks) OR (resource.namespace_id, resource.id) IN (SELECT * FROM submissions))
+    AND ((SELECT authz.acting_installation_id()) IS NULL
+      OR (resource.organization_namespace_id, resource.organization_id, resource.kind) IN (SELECT * FROM capped))
+  UNION
+  SELECT resource.namespace_id, resource.id FROM public.resources resource
+  WHERE min_role = 'reader'::authz.role AND resource.kind = 'proposal'::authz.resource_kind
+    AND (resource.parent_namespace_id, resource.parent_id) IN (SELECT * FROM submissions)
+    AND ((SELECT authz.acting_installation_id()) IS NULL
+      OR (resource.organization_namespace_id, resource.organization_id, resource.kind) IN (SELECT * FROM capped))
+  UNION
+  SELECT resource.namespace_id, resource.id FROM public.resources resource
+  WHERE min_role = 'reader'::authz.role AND resource.kind = 'savepoint'::authz.resource_kind
+    AND (resource.parent_namespace_id, resource.parent_id) IN (SELECT * FROM forks)
+    AND ((SELECT authz.acting_installation_id()) IS NULL
+      OR (resource.organization_namespace_id, resource.organization_id, resource.kind) IN (SELECT * FROM capped))
+  UNION
+  SELECT resource.namespace_id, resource.id FROM public.resources resource
+  JOIN public.proposals proposal
+    ON proposal.savepoint_namespace_id = resource.namespace_id AND proposal.savepoint_id = resource.id
+  WHERE min_role = 'reader'::authz.role
+    AND (proposal.submission_namespace_id, proposal.submission_id) IN (SELECT * FROM submissions)
+    AND ((SELECT authz.acting_installation_id()) IS NULL
+      OR (resource.organization_namespace_id, resource.organization_id, resource.kind) IN (SELECT * FROM capped))
+  UNION
+  SELECT resource.namespace_id, resource.id FROM public.resources resource
+  WHERE min_role = 'reader'::authz.role AND resource.kind = 'revision'::authz.resource_kind
+    AND ((resource.organization_namespace_id, resource.organization_id, resource.parent_kind) IN (SELECT * FROM organizations)
+      OR (resource.parent_namespace_id, resource.parent_id) IN (SELECT * FROM live))
+    AND ((SELECT authz.acting_installation_id()) IS NULL
+      OR (resource.organization_namespace_id, resource.organization_id, resource.kind) IN (SELECT * FROM capped))
+$$;
+
+-- Finds the live resources residual grants reach and the copies the copy rules admit.
+CREATE FUNCTION authz_private.residual_read_resources(caller_kind TEXT, min_role authz.role, audiences BOOLEAN) RETURNS TABLE (namespace_id UUID, id UUID)
+LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
+  SELECT * FROM authz_private.residual_live_resources(caller_kind, min_role, audiences)
+  UNION
+  SELECT * FROM authz_private.copy_resources(caller_kind, min_role, audiences)
 $$;
 
 -- Finds organization grants satisfying the requested resource kind cap for access helpers.
@@ -2561,20 +2670,6 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog
       IN (SELECT * FROM authz_private.capped_kinds(caller_kind, min_role))
 $$;
 
--- Pairs each organization granted at the requested role with every resource kind its installation cap allows there.
-CREATE FUNCTION authz_private.organization_kinds_with(caller_kind TEXT, min_role authz.role)
-RETURNS TABLE (namespace_id UUID, id UUID, kind authz.resource_kind)
-LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 40 SET search_path = pg_catalog, pg_temp AS $$
-  WITH organizations AS MATERIALIZED (
-    SELECT * FROM authz_private.organization_grants(caller_kind, min_role, true)
-  )
-  SELECT organizations.namespace_id, organizations.id, allowed.kind FROM organizations
-  CROSS JOIN unnest(enum_range(NULL::authz.resource_kind)) allowed (kind)
-  WHERE (SELECT authz.acting_installation_id()) IS NULL
-    OR (organizations.namespace_id, organizations.id, allowed.kind)
-      IN (SELECT * FROM authz_private.capped_kinds(caller_kind, min_role))
-$$;
-
 -- Writers share only through a grant naming them, so an audience or a link never mints a grant that outlives it.
 CREATE FUNCTION authz_private.writer_sharable_resources(caller_kind TEXT) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
@@ -2583,6 +2678,8 @@ LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_te
   )
   SELECT resource.namespace_id, resource.id FROM public.resources resource
   WHERE resource.writers_can_share
+    AND resource.kind IN ('organization'::authz.resource_kind, 'folder'::authz.resource_kind, 'project'::authz.resource_kind,
+      'ownable'::authz.resource_kind)
     AND (resource.organization_namespace_id, resource.organization_id) IN (SELECT * FROM organizations)
     AND ((SELECT authz.acting_installation_id()) IS NULL
       OR (resource.organization_namespace_id, resource.organization_id, resource.kind)
@@ -2631,6 +2728,7 @@ $$;
 
 -- Finds organizations containing accessible resources at the requested role for policy wrappers.
 -- Without an acting installation the residual resources keep the grant roots residual_read_containers starts from, and a subtree stays in one organization, so the roots name the same organizations.
+-- A copy shows only with its live root, so copies add no organization.
 CREATE FUNCTION authz_private.organizations_reaching(caller_kind TEXT, min_role authz.role) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
   SELECT organization.namespace_id, organization.id FROM authz_private.organization_kinds_with(caller_kind, min_role) organization
@@ -2752,6 +2850,8 @@ ALTER FUNCTION authz_private.is_platform_operator(TEXT) OWNER TO authz_owner;
 ALTER FUNCTION authz.refuse_repeatable_read() OWNER TO authz_owner;
 ALTER FUNCTION authz_private.residual_read_containers(TEXT, authz.role, BOOLEAN) OWNER TO authz_owner;
 ALTER FUNCTION authz_private.residual_read_reached(TEXT, authz.role, BOOLEAN) OWNER TO authz_owner;
+ALTER FUNCTION authz_private.residual_live_resources(TEXT, authz.role, BOOLEAN) OWNER TO authz_owner;
+ALTER FUNCTION authz_private.copy_resources(TEXT, authz.role, BOOLEAN) OWNER TO authz_owner;
 ALTER FUNCTION authz_private.residual_read_resources(TEXT, authz.role, BOOLEAN) OWNER TO authz_owner;
 ALTER FUNCTION authz_private.organization_resources_with(TEXT, authz.resource_kind, authz.role) OWNER TO authz_owner;
 ALTER FUNCTION authz_private.resource_organizations(TEXT, authz.role) OWNER TO authz_owner;
@@ -3299,7 +3399,7 @@ CREATE POLICY resources_update ON resources FOR UPDATE TO authenticated, bot_ins
 CREATE POLICY resources_delete ON resources FOR DELETE TO authenticated, bot_installation, delegated
   USING (((organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.organization_kinds_with('admin'))
       OR (namespace_id, id) IN (SELECT * FROM authz.residual_read_resources('admin', true)))
-    AND (kind IN ('organization'::authz.resource_kind, 'ownable'::authz.resource_kind)
+    AND (kind IN ('organization'::authz.resource_kind, 'ownable'::authz.resource_kind, 'fork'::authz.resource_kind)
       OR (kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind)
         AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('admin')))));
 
@@ -3336,6 +3436,17 @@ CREATE POLICY resources_move_update ON resources FOR UPDATE TO authz_mover
   USING ((SELECT authz.scope_allows('resource_moves', 'update'::authz.list_verb)))
   WITH CHECK ((SELECT authz.scope_allows('resource_moves', 'update'::authz.list_verb)));
 
+-- A copy record shows with the resource of its copy.
+GRANT SELECT ON savepoints, proposals, revisions, submission_decisions TO authenticated;
+CREATE POLICY savepoints_select ON savepoints FOR SELECT TO authenticated, anon, bot_installation, delegated
+  USING ((namespace_id, id) IN (SELECT * FROM authz.residual_read_resources('reader', true)));
+CREATE POLICY proposals_select ON proposals FOR SELECT TO authenticated, anon, bot_installation, delegated
+  USING ((namespace_id, id) IN (SELECT * FROM authz.residual_read_resources('reader', true)));
+CREATE POLICY revisions_select ON revisions FOR SELECT TO authenticated, anon, bot_installation, delegated
+  USING ((namespace_id, id) IN (SELECT * FROM authz.residual_read_resources('reader', true)));
+CREATE POLICY submission_decisions_select ON submission_decisions FOR SELECT TO authenticated, anon, bot_installation, delegated
+  USING ((namespace_id, id) IN (SELECT * FROM authz.residual_read_resources('reader', true)));
+
 GRANT SELECT,
   INSERT (resource_namespace_id, resource_id, resource_kind, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id,
     grantee_kind, role, expires_at),
@@ -3346,6 +3457,9 @@ CREATE POLICY grants_select ON grants FOR SELECT TO authenticated, anon, bot_ins
   USING ((resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('admin', true))
     OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.writer_sharable_resources())
     OR ((grantee_namespace_id, grantee_id) IN (SELECT * FROM authz.caller_grantees())
+      AND (resource_kind IN ('organization'::authz.resource_kind, 'folder'::authz.resource_kind, 'project'::authz.resource_kind,
+          'ownable'::authz.resource_kind)
+        OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('reader', true)))
       AND ((SELECT authz.acting_installation_id()) IS NULL
         OR (organization_namespace_id, organization_id, 'organization'::authz.resource_kind)
           IN (SELECT * FROM authz.capped_kinds('reader'))))
@@ -3381,6 +3495,9 @@ CREATE POLICY user_grants_select ON user_grants FOR SELECT TO authenticated, bot
   USING ((resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('admin', true))
     OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.writer_sharable_resources())
     OR (user_id = (SELECT authz.user_id())
+      AND (resource_kind IN ('organization'::authz.resource_kind, 'folder'::authz.resource_kind, 'project'::authz.resource_kind,
+          'ownable'::authz.resource_kind)
+        OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('reader', true)))
       AND ((SELECT authz.acting_installation_id()) IS NULL
         OR (organization_namespace_id, organization_id, 'organization'::authz.resource_kind)
           IN (SELECT * FROM authz.capped_kinds('reader'))))
@@ -3594,6 +3711,12 @@ CREATE POLICY app_installations_blocked ON app_installations AS RESTRICTIVE FOR 
 CREATE POLICY audit_events_blocked ON audit_events AS RESTRICTIVE FOR ALL TO authenticated, bot_installation, delegated
   USING (NOT ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.blocking_organizations())))
   WITH CHECK (NOT ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.blocking_organizations())));
+-- Events about a copy show only while the caller reads the copy, so deleting it hides them.
+CREATE POLICY audit_events_copies ON audit_events AS RESTRICTIVE FOR SELECT TO authenticated, bot_installation, delegated
+  USING (resource_kind IS NULL
+    OR resource_kind IN ('organization'::authz.resource_kind, 'folder'::authz.resource_kind, 'project'::authz.resource_kind,
+      'ownable'::authz.resource_kind)
+    OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('reader', true)));
 CREATE POLICY installation_permissions_blocked ON installation_permissions AS RESTRICTIVE FOR ALL TO authenticated
   USING (NOT ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.blocking_organizations())))
   WITH CHECK (NOT ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.blocking_organizations())));
@@ -3719,6 +3842,7 @@ CREATE POLICY app_wake_endpoints_blocked ON app_wake_endpoints AS RESTRICTIVE FO
   WITH CHECK (NOT ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.blocking_organizations())));
 
 GRANT SELECT ON grantees, grants, namespaces, organizations, resources, share_links, teams TO anon;
+GRANT SELECT ON savepoints, proposals, revisions, submission_decisions TO anon, bot_installation, delegated;
 
 CREATE POLICY grantees_select_anon ON grantees FOR SELECT TO anon
   USING ((namespace_id, id) IN (SELECT * FROM authz.caller_grantees())
@@ -4135,6 +4259,50 @@ CREATE POLICY resources_bot_delete ON resources AS RESTRICTIVE FOR DELETE TO bot
   USING ((SELECT authz.list_allows('resources', 'delete'::authz.list_verb))
     AND (SELECT authz.list_allows('resources', 'read'::authz.list_verb)));
 
+CREATE POLICY savepoints_bot_block ON savepoints AS RESTRICTIVE FOR ALL TO bot, bot_installation, delegated
+  USING ((SELECT authz.app_unblocked()))
+  WITH CHECK ((SELECT authz.app_unblocked()));
+
+CREATE POLICY savepoints_delegated_consent ON savepoints AS RESTRICTIVE FOR ALL TO delegated
+  USING ((SELECT authz.has_live_consent()))
+  WITH CHECK ((SELECT authz.has_live_consent()));
+
+CREATE POLICY savepoints_bot_read ON savepoints AS RESTRICTIVE FOR SELECT TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('savepoints', 'read'::authz.list_verb)));
+
+CREATE POLICY proposals_bot_block ON proposals AS RESTRICTIVE FOR ALL TO bot, bot_installation, delegated
+  USING ((SELECT authz.app_unblocked()))
+  WITH CHECK ((SELECT authz.app_unblocked()));
+
+CREATE POLICY proposals_delegated_consent ON proposals AS RESTRICTIVE FOR ALL TO delegated
+  USING ((SELECT authz.has_live_consent()))
+  WITH CHECK ((SELECT authz.has_live_consent()));
+
+CREATE POLICY proposals_bot_read ON proposals AS RESTRICTIVE FOR SELECT TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('proposals', 'read'::authz.list_verb)));
+
+CREATE POLICY revisions_bot_block ON revisions AS RESTRICTIVE FOR ALL TO bot, bot_installation, delegated
+  USING ((SELECT authz.app_unblocked()))
+  WITH CHECK ((SELECT authz.app_unblocked()));
+
+CREATE POLICY revisions_delegated_consent ON revisions AS RESTRICTIVE FOR ALL TO delegated
+  USING ((SELECT authz.has_live_consent()))
+  WITH CHECK ((SELECT authz.has_live_consent()));
+
+CREATE POLICY revisions_bot_read ON revisions AS RESTRICTIVE FOR SELECT TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('revisions', 'read'::authz.list_verb)));
+
+CREATE POLICY submission_decisions_bot_block ON submission_decisions AS RESTRICTIVE FOR ALL TO bot, bot_installation, delegated
+  USING ((SELECT authz.app_unblocked()))
+  WITH CHECK ((SELECT authz.app_unblocked()));
+
+CREATE POLICY submission_decisions_delegated_consent ON submission_decisions AS RESTRICTIVE FOR ALL TO delegated
+  USING ((SELECT authz.has_live_consent()))
+  WITH CHECK ((SELECT authz.has_live_consent()));
+
+CREATE POLICY submission_decisions_bot_read ON submission_decisions AS RESTRICTIVE FOR SELECT TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('submission_decisions', 'read'::authz.list_verb)));
+
 CREATE POLICY grants_bot_block ON grants AS RESTRICTIVE FOR ALL TO bot, bot_installation, delegated
   USING ((SELECT authz.app_unblocked()))
   WITH CHECK ((SELECT authz.app_unblocked()));
@@ -4500,7 +4668,10 @@ CREATE POLICY team_members_own_support ON team_members FOR SELECT TO delegated
     OR (organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('admin')));
 -- The organization arm comes last, so a refused row costs no more than an admitted one.
 CREATE POLICY user_grants_own_support ON user_grants FOR SELECT TO delegated
-  USING (user_id = (SELECT authz.user_id())
+  USING ((user_id = (SELECT authz.user_id())
+      AND (resource_kind IN ('organization'::authz.resource_kind, 'folder'::authz.resource_kind, 'project'::authz.resource_kind,
+          'ownable'::authz.resource_kind)
+        OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('reader', true))))
     OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('admin', true))
     OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.writer_sharable_resources())
     OR (organization_namespace_id, organization_id, resource_kind) IN (SELECT * FROM authz.organization_kinds_with('admin')));
@@ -4577,6 +4748,9 @@ GRANT SELECT ON audit_events TO authz_writer;
 GRANT DELETE ON user_grants TO authz_writer;
 GRANT INSERT (organization_namespace_id, organization_id, resource_namespace_id, resource_id, resource_kind, user_id, role)
   ON user_grants TO authz_writer;
+GRANT INSERT (organization_namespace_id, organization_id, resource_namespace_id, resource_id, resource_kind, grantee_namespace_id,
+    grantee_id, grantee_kind, role)
+  ON grants TO authz_writer;
 GRANT DELETE ON resources TO authz_writer;
 
 -- Serializes operator grant checks and requires finite support expiry for grant and operator triggers.
@@ -5131,6 +5305,31 @@ $$;
 CREATE TRIGGER memberships_founder_admin AFTER INSERT ON memberships
   FOR EACH ROW WHEN (NEW.invitation_id IS NULL) EXECUTE FUNCTION authz_write.grant_founder_admin();
 
+-- Grants a fork's creator administration of it, the user when one is named and the installation acting alone otherwise.
+CREATE FUNCTION authz_write.grant_fork_creator_admin() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  IF NEW.created_by_id IS NOT NULL THEN
+    INSERT INTO public.user_grants
+      (organization_namespace_id, organization_id, resource_namespace_id, resource_id, resource_kind, user_id, role)
+      VALUES (NEW.organization_namespace_id, NEW.organization_id, NEW.namespace_id, NEW.id, NEW.kind, NEW.created_by_id,
+        'admin'::authz.role);
+  ELSE
+    INSERT INTO public.grants
+      (organization_namespace_id, organization_id, resource_namespace_id, resource_id, resource_kind, grantee_namespace_id,
+        grantee_id, grantee_kind, role)
+      VALUES (NEW.organization_namespace_id, NEW.organization_id, NEW.namespace_id, NEW.id, NEW.kind,
+        NEW.created_by_installation_namespace_id, NEW.created_by_installation_id, 'installation'::authz.grantee_kind,
+        'admin'::authz.role);
+  END IF;
+  RETURN NULL;
+END
+$$;
+
+-- After fork insertion, grants its creator administration of it.
+CREATE TRIGGER resources_fork_creator_admin AFTER INSERT ON resources
+  FOR EACH ROW WHEN (NEW.kind = 'fork') EXECUTE FUNCTION authz_write.grant_fork_creator_admin();
+
 -- Removes a user's organization grants after membership deletion.
 CREATE FUNCTION authz_write.delete_membership_grants() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -5210,6 +5409,62 @@ BEGIN
 END
 $$;
 
+-- Records actor, installation, the resource row's own key and row images for resource audit triggers.
+CREATE FUNCTION authz_write.record_resource_audit_event() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  changed RECORD;
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    changed := OLD;
+  ELSE
+    changed := NEW;
+  END IF;
+  INSERT INTO public.audit_events
+    (at, organization_namespace_id, organization_id, actor_id,
+      installation_namespace_id, installation_id, resource_namespace_id, resource_id, resource_kind,
+      table_name, operation, old_row, new_row)
+  VALUES (
+    now(), changed.organization_namespace_id, changed.organization_id,
+    authz.caller_id(),
+    authz.acting_installation_namespace_id(), authz.acting_installation_id(),
+    changed.namespace_id, changed.id, changed.kind,
+    TG_TABLE_NAME, TG_OP::authz.audit_operation,
+    CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE to_jsonb(OLD) END,
+    CASE WHEN TG_OP = 'DELETE' THEN NULL ELSE to_jsonb(NEW) END
+  );
+  RETURN NULL;
+END
+$$;
+
+-- Records actor, installation, the granted resource and row images for grant audit triggers.
+CREATE FUNCTION authz_write.record_grant_audit_event() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  changed RECORD;
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    changed := OLD;
+  ELSE
+    changed := NEW;
+  END IF;
+  INSERT INTO public.audit_events
+    (at, organization_namespace_id, organization_id, actor_id,
+      installation_namespace_id, installation_id, resource_namespace_id, resource_id, resource_kind,
+      table_name, operation, old_row, new_row)
+  VALUES (
+    now(), changed.organization_namespace_id, changed.organization_id,
+    authz.caller_id(),
+    authz.acting_installation_namespace_id(), authz.acting_installation_id(),
+    changed.resource_namespace_id, changed.resource_id, changed.resource_kind,
+    TG_TABLE_NAME, TG_OP::authz.audit_operation,
+    CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE to_jsonb(OLD) END,
+    CASE WHEN TG_OP = 'DELETE' THEN NULL ELSE to_jsonb(NEW) END
+  );
+  RETURN NULL;
+END
+$$;
+
 -- Records actor, installation and row images for platform-scoped audit triggers.
 CREATE FUNCTION authz_write.record_platform_audit_event() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -5249,18 +5504,18 @@ CREATE TRIGGER team_members_update_audit AFTER UPDATE ON team_members
   FOR EACH ROW WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION authz_write.record_audit_event();
 -- After grant insertion or deletion, records an organization audit event.
 CREATE TRIGGER grants_audit AFTER INSERT OR DELETE ON grants
-  FOR EACH ROW EXECUTE FUNCTION authz_write.record_audit_event();
+  FOR EACH ROW EXECUTE FUNCTION authz_write.record_grant_audit_event();
 -- After grant updates beyond resource archive propagation, records an organization audit event.
 CREATE TRIGGER grants_update_audit AFTER UPDATE ON grants
   FOR EACH ROW WHEN (to_jsonb(OLD) - 'resource_archived' IS DISTINCT FROM to_jsonb(NEW) - 'resource_archived')
-  EXECUTE FUNCTION authz_write.record_audit_event();
+  EXECUTE FUNCTION authz_write.record_grant_audit_event();
 -- After user grant insertion or deletion, records an organization audit event.
 CREATE TRIGGER user_grants_audit AFTER INSERT OR DELETE ON user_grants
-  FOR EACH ROW EXECUTE FUNCTION authz_write.record_audit_event();
+  FOR EACH ROW EXECUTE FUNCTION authz_write.record_grant_audit_event();
 -- After user grant updates beyond resource archive propagation, records an organization audit event.
 CREATE TRIGGER user_grants_update_audit AFTER UPDATE ON user_grants
   FOR EACH ROW WHEN (to_jsonb(OLD) - 'resource_archived' IS DISTINCT FROM to_jsonb(NEW) - 'resource_archived')
-  EXECUTE FUNCTION authz_write.record_audit_event();
+  EXECUTE FUNCTION authz_write.record_grant_audit_event();
 -- After share link insertion or deletion, records an organization audit event.
 CREATE TRIGGER share_links_audit AFTER INSERT OR DELETE ON share_links
   FOR EACH ROW EXECUTE FUNCTION authz_write.record_audit_event();
@@ -5299,7 +5554,7 @@ CREATE TRIGGER teams_update_audit AFTER UPDATE ON teams
   FOR EACH ROW WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION authz_write.record_audit_event();
 -- After resource insertion or deletion, records an organization audit event.
 CREATE TRIGGER resources_audit AFTER INSERT OR DELETE ON resources
-  FOR EACH ROW EXECUTE FUNCTION authz_write.record_audit_event();
+  FOR EACH ROW EXECUTE FUNCTION authz_write.record_resource_audit_event();
 -- Records one organization audit event per resource row a statement changes beyond its derived archive state.
 -- Nested loops are off since the plan cached from a session's first, possibly one-row, statement would rescan one transition table per row of the other.
 CREATE FUNCTION authz_write.record_resource_update_audit_events() RETURNS TRIGGER
@@ -5307,10 +5562,10 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET enab
 BEGIN
   INSERT INTO public.audit_events
     (at, organization_namespace_id, organization_id, actor_id,
-      installation_namespace_id, installation_id,
+      installation_namespace_id, installation_id, resource_namespace_id, resource_id, resource_kind,
       table_name, operation, old_row, new_row)
   SELECT now(), changed.organization_namespace_id, changed.organization_id, caller.actor_id,
-    caller.installation_namespace_id, caller.installation_id,
+    caller.installation_namespace_id, caller.installation_id, changed.namespace_id, changed.id, changed.kind,
     TG_TABLE_NAME, 'UPDATE'::authz.audit_operation, to_jsonb(previous), to_jsonb(changed)
   FROM old_rows previous JOIN new_rows changed USING (namespace_id, id)
   CROSS JOIN (SELECT authz.caller_id() AS actor_id,
@@ -5337,10 +5592,10 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
   INSERT INTO public.audit_events
     (at, organization_namespace_id, organization_id, actor_id,
-      installation_namespace_id, installation_id,
+      installation_namespace_id, installation_id, resource_namespace_id, resource_id, resource_kind,
       table_name, operation, old_row, new_row)
   SELECT now(), submission.organization_namespace_id, submission.organization_id, authz.caller_id(),
-    authz.acting_installation_namespace_id(), authz.acting_installation_id(),
+    authz.acting_installation_namespace_id(), authz.acting_installation_id(), submission.namespace_id, submission.id, submission.kind,
     TG_TABLE_NAME, 'INSERT'::authz.audit_operation, NULL, to_jsonb(NEW)
   FROM public.resources submission
   WHERE submission.namespace_id = NEW.namespace_id AND submission.id = NEW.id;
@@ -5415,7 +5670,10 @@ ALTER FUNCTION authz_write.check_founded() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.check_organization_identifier() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.stamp_founded_at() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.grant_founder_admin() OWNER TO authz_writer;
+ALTER FUNCTION authz_write.grant_fork_creator_admin() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.record_audit_event() OWNER TO authz_writer;
+ALTER FUNCTION authz_write.record_resource_audit_event() OWNER TO authz_writer;
+ALTER FUNCTION authz_write.record_grant_audit_event() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.record_platform_audit_event() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.record_resource_update_audit_events() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.record_submission_decision_audit_event() OWNER TO authz_writer;
@@ -5656,6 +5914,22 @@ CREATE POLICY team_members_platform_user_block ON team_members AS RESTRICTIVE FO
   WITH CHECK ((SELECT authz.user_unblocked()));
 
 CREATE POLICY resources_platform_user_block ON resources AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked()))
+  WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY savepoints_platform_user_block ON savepoints AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked()))
+  WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY proposals_platform_user_block ON proposals AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked()))
+  WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY revisions_platform_user_block ON revisions AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked()))
+  WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY submission_decisions_platform_user_block ON submission_decisions AS RESTRICTIVE FOR ALL TO authenticated, delegated
   USING ((SELECT authz.user_unblocked()))
   WITH CHECK ((SELECT authz.user_unblocked()));
 

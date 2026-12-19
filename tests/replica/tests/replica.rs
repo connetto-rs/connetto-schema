@@ -243,6 +243,10 @@ fn sqlippy_reports_nothing() {
         {
             constrainer.allow_table("polymorphic_reference", TargetName::new(table, false));
         }
+        // An audit event outlives the resource it concerns, as the lint allows on the source
+        if let Some(table) = held(translation, "audit_events") {
+            constrainer.allow_table("polymorphic_reference", TargetName::new(table, false));
+        }
         // A membership names the invitation that admitted it, and none when it was not invited, as the lint allows on the source.
         if held(translation, "memberships").is_some() {
             constrainer.allow_table(

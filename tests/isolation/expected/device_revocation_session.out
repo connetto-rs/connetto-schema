@@ -1,0 +1,73 @@
+Parsed test spec with 3 sessions
+
+starting permutation: account_begin device_begin session_revoke device_revoke account_commit device_commit
+enrol_device
+------------
+t           
+(1 row)
+
+step account_begin: BEGIN; SET ROLE account_service;
+step device_begin: BEGIN; SET ROLE enrolment_service;
+step session_revoke: SELECT authz.revoke_login_session('30000000-0000-7000-8000-000000000001');
+revoke_login_session
+--------------------
+t                   
+(1 row)
+
+step device_revoke: SELECT device_revoked,ended_session FROM authz.revoke_device(sha256('public key'::bytea)); <waiting ...>
+step account_commit: COMMIT;
+step device_revoke: <... completed>
+device_revoked|ended_session
+--------------+-------------
+t             |             
+(1 row)
+
+step device_commit: COMMIT;
+
+starting permutation: account_begin device_begin device_revoke session_revoke device_commit account_commit
+enrol_device
+------------
+t           
+(1 row)
+
+step account_begin: BEGIN; SET ROLE account_service;
+step device_begin: BEGIN; SET ROLE enrolment_service;
+step device_revoke: SELECT device_revoked,ended_session FROM authz.revoke_device(sha256('public key'::bytea));
+device_revoked|                       ended_session
+--------------+------------------------------------
+t             |30000000-0000-7000-8000-000000000001
+(1 row)
+
+step session_revoke: SELECT authz.revoke_login_session('30000000-0000-7000-8000-000000000001'); <waiting ...>
+step device_commit: COMMIT;
+step session_revoke: <... completed>
+revoke_login_session
+--------------------
+f                   
+(1 row)
+
+step account_commit: COMMIT;
+
+starting permutation: renew_begin device_begin renew device_revoke renew_commit device_commit
+enrol_device
+------------
+t           
+(1 row)
+
+step renew_begin: BEGIN; SET ROLE enrolment_service;
+step device_begin: BEGIN; SET ROLE enrolment_service;
+step renew: SELECT authz.renew_device(sha256('public key'::bytea),'10000000-0000-7000-8000-000000000001','30000000-0000-7000-8000-000000000002','');
+renew_device
+------------
+            
+(1 row)
+
+step device_revoke: SELECT device_revoked,ended_session FROM authz.revoke_device(sha256('public key'::bytea)); <waiting ...>
+step renew_commit: COMMIT;
+step device_revoke: <... completed>
+device_revoked|                       ended_session
+--------------+------------------------------------
+t             |30000000-0000-7000-8000-000000000002
+(1 row)
+
+step device_commit: COMMIT;

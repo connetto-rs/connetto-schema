@@ -1,0 +1,181 @@
+Parsed test spec with 7 sessions
+
+starting permutation: bind_begin revoke_begin lock revoke bind_commit revoke_commit observe
+enrol_device
+------------
+t           
+(1 row)
+
+step bind_begin: BEGIN; SET ROLE account_service;
+step revoke_begin: BEGIN; SET ROLE account_service;
+step lock: SELECT authz.lock_login_session('30000000-0000-7000-8000-000000000001');
+lock_login_session
+------------------
+t                 
+(1 row)
+
+step revoke: SELECT authz.revoke_login_session('30000000-0000-7000-8000-000000000001'); <waiting ...>
+step bind_commit: COMMIT;
+step revoke: <... completed>
+revoke_login_session
+--------------------
+t                   
+(1 row)
+
+step revoke_commit: COMMIT;
+step observe: SELECT revoked_at IS NOT NULL AS revoked FROM login_sessions;
+revoked
+-------
+t      
+(1 row)
+
+
+starting permutation: bind_begin revoke_begin revoke lock revoke_commit bind_commit observe
+enrol_device
+------------
+t           
+(1 row)
+
+step bind_begin: BEGIN; SET ROLE account_service;
+step revoke_begin: BEGIN; SET ROLE account_service;
+step revoke: SELECT authz.revoke_login_session('30000000-0000-7000-8000-000000000001');
+revoke_login_session
+--------------------
+t                   
+(1 row)
+
+step lock: SELECT authz.lock_login_session('30000000-0000-7000-8000-000000000001'); <waiting ...>
+step revoke_commit: COMMIT;
+step lock: <... completed>
+lock_login_session
+------------------
+f                 
+(1 row)
+
+step bind_commit: COMMIT;
+step observe: SELECT revoked_at IS NOT NULL AS revoked FROM login_sessions;
+revoked
+-------
+t      
+(1 row)
+
+
+starting permutation: bind_begin restore_begin lock restore bind_commit restore_commit observe
+enrol_device
+------------
+t           
+(1 row)
+
+step bind_begin: BEGIN; SET ROLE account_service;
+step restore_begin: BEGIN; SET ROLE account_service;
+step lock: SELECT authz.lock_login_session('30000000-0000-7000-8000-000000000001');
+lock_login_session
+------------------
+t                 
+(1 row)
+
+step restore: SELECT session_id FROM authz.revoke_every_login_session(); <waiting ...>
+step bind_commit: COMMIT;
+step restore: <... completed>
+                          session_id
+------------------------------------
+30000000-0000-7000-8000-000000000001
+(1 row)
+
+step restore_commit: COMMIT;
+step observe: SELECT revoked_at IS NOT NULL AS revoked FROM login_sessions;
+revoked
+-------
+t      
+(1 row)
+
+
+starting permutation: bind_begin replay_begin lock replay bind_commit replay_commit observe
+enrol_device
+------------
+t           
+(1 row)
+
+step bind_begin: BEGIN; SET ROLE account_service;
+step replay_begin: BEGIN; SET ROLE account_service;
+step lock: SELECT authz.lock_login_session('30000000-0000-7000-8000-000000000001');
+lock_login_session
+------------------
+t                 
+(1 row)
+
+step replay: SELECT authz.refresh_login_session('30000000-0000-7000-8000-000000000001',sha256('stolen'::bytea),sha256('next'::bytea),now()+interval '2 hours'); <waiting ...>
+step bind_commit: COMMIT;
+step replay: <... completed>
+refresh_login_session
+---------------------
+replayed             
+(1 row)
+
+step replay_commit: COMMIT;
+step observe: SELECT revoked_at IS NOT NULL AS revoked FROM login_sessions;
+revoked
+-------
+t      
+(1 row)
+
+
+starting permutation: bind_begin device_begin lock device bind_commit device_commit observe
+enrol_device
+------------
+t           
+(1 row)
+
+step bind_begin: BEGIN; SET ROLE account_service;
+step device_begin: BEGIN; SET ROLE enrolment_service;
+step lock: SELECT authz.lock_login_session('30000000-0000-7000-8000-000000000001');
+lock_login_session
+------------------
+t                 
+(1 row)
+
+step device: SELECT device_revoked FROM authz.revoke_device(sha256('public key'::bytea)); <waiting ...>
+step bind_commit: COMMIT;
+step device: <... completed>
+device_revoked
+--------------
+t             
+(1 row)
+
+step device_commit: COMMIT;
+step observe: SELECT revoked_at IS NOT NULL AS revoked FROM login_sessions;
+revoked
+-------
+t      
+(1 row)
+
+
+starting permutation: bind_begin block_begin lock block bind_commit block_commit observe
+enrol_device
+------------
+t           
+(1 row)
+
+step bind_begin: BEGIN; SET ROLE account_service;
+step block_begin: BEGIN; SET ROLE abuse_service;
+step lock: SELECT authz.lock_login_session('30000000-0000-7000-8000-000000000001');
+lock_login_session
+------------------
+t                 
+(1 row)
+
+step block: SELECT authz.impose_platform_user_block('10000000-0000-7000-8000-000000000001',NULL,'refused_grant 3 per 60s',NULL); <waiting ...>
+step bind_commit: COMMIT;
+step block: <... completed>
+impose_platform_user_block
+--------------------------
+                          
+(1 row)
+
+step block_commit: COMMIT;
+step observe: SELECT revoked_at IS NOT NULL AS revoked FROM login_sessions;
+revoked
+-------
+t      
+(1 row)
+

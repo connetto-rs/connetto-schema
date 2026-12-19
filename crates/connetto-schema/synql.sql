@@ -4928,6 +4928,23 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
     ORDER BY session.created_at, session.id
 $$;
 
+-- Locks a session's user, and the session when it is live, until the transaction ends, so every revocation of the session
+-- waits for that end, and answers `account_service` whether the session is unrevoked with both deadlines ahead.
+CREATE FUNCTION authz.lock_login_session(target_session UUID) RETURNS BOOLEAN
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  target_user UUID;
+BEGIN
+  PERFORM authz.refuse_repeatable_read();
+  SELECT stored.user_id INTO target_user FROM public.login_sessions stored WHERE stored.id = target_session;
+  PERFORM person.id FROM public.users person WHERE person.id = target_user FOR UPDATE;
+  PERFORM stored.id FROM public.login_sessions stored
+    WHERE stored.id = target_session AND stored.revoked_at IS NULL
+      AND stored.idle_deadline > now() AND stored.absolute_deadline > now() FOR UPDATE;
+  RETURN FOUND;
+END
+$$;
+
 -- Rotates a live session's refresh hash for `account_service`, revoking it on a hash mismatch, and answers the case it met.
 CREATE FUNCTION authz.refresh_login_session(target_session UUID, expected_hash BYTEA, next_hash BYTEA, idle_until TIMESTAMPTZ) RETURNS authz.login_refresh
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -5061,6 +5078,7 @@ $$;
 ALTER FUNCTION authz.create_login_session(UUID,UUID,BYTEA,TIMESTAMPTZ,TIMESTAMPTZ,TEXT,TEXT) OWNER TO authz_owner;
 ALTER FUNCTION authz.login_session(UUID) OWNER TO authz_owner;
 ALTER FUNCTION authz.login_sessions_of(UUID) OWNER TO authz_owner;
+ALTER FUNCTION authz.lock_login_session(UUID) OWNER TO authz_owner;
 ALTER FUNCTION authz.refresh_login_session(UUID,BYTEA,BYTEA,TIMESTAMPTZ) OWNER TO authz_owner;
 ALTER FUNCTION authz.revoke_login_session(UUID) OWNER TO authz_owner;
 ALTER FUNCTION authz.revoke_login_sessions(UUID,UUID) OWNER TO authz_owner;
@@ -5071,7 +5089,8 @@ ALTER FUNCTION authz.delete_provider_tokens(UUID) OWNER TO authz_owner;
 ALTER FUNCTION authz.record_account_event(authz.account_operation,UUID,UUID,UUID,UUID,UUID,UUID,UUID,TEXT,UUID,UUID,UUID,UUID,TEXT,TEXT,TEXT) OWNER TO authz_owner;
 ALTER FUNCTION authz.account_events_for_session(UUID) OWNER TO authz_owner;
 REVOKE ALL ON FUNCTION authz.create_login_session(UUID,UUID,BYTEA,TIMESTAMPTZ,TIMESTAMPTZ,TEXT,TEXT),
-  authz.login_session(UUID), authz.login_sessions_of(UUID), authz.refresh_login_session(UUID,BYTEA,BYTEA,TIMESTAMPTZ),
+  authz.login_session(UUID), authz.login_sessions_of(UUID), authz.lock_login_session(UUID),
+  authz.refresh_login_session(UUID,BYTEA,BYTEA,TIMESTAMPTZ),
   authz.revoke_login_session(UUID), authz.revoke_login_sessions(UUID,UUID), authz.revoke_every_login_session(),
   authz.store_provider_tokens(UUID,TEXT,TEXT,TEXT,TIMESTAMPTZ),
   authz.provider_tokens(UUID), authz.delete_provider_tokens(UUID),
@@ -5080,7 +5099,8 @@ REVOKE ALL ON FUNCTION authz.create_login_session(UUID,UUID,BYTEA,TIMESTAMPTZ,TI
   FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar,
   account_service, enrolment_service, account_auditor, abuse_service;
 GRANT EXECUTE ON FUNCTION authz.create_login_session(UUID,UUID,BYTEA,TIMESTAMPTZ,TIMESTAMPTZ,TEXT,TEXT),
-  authz.login_session(UUID), authz.login_sessions_of(UUID), authz.refresh_login_session(UUID,BYTEA,BYTEA,TIMESTAMPTZ),
+  authz.login_session(UUID), authz.login_sessions_of(UUID), authz.lock_login_session(UUID),
+  authz.refresh_login_session(UUID,BYTEA,BYTEA,TIMESTAMPTZ),
   authz.revoke_login_session(UUID), authz.revoke_login_sessions(UUID,UUID), authz.revoke_every_login_session(),
   authz.store_provider_tokens(UUID,TEXT,TEXT,TEXT,TIMESTAMPTZ),
   authz.provider_tokens(UUID), authz.delete_provider_tokens(UUID) TO account_service;

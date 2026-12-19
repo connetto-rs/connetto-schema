@@ -21,7 +21,7 @@ SELECT authz.issue_device_certificate(decode(repeat('01',16),'hex'),sha256('publ
 
 --! server
 SELECT authz.revoke_device(sha256('public key'::bytea));
-INSERT INTO platform_user_blocks(id) VALUES ('10000000-0000-7000-8000-000000000001');
+INSERT INTO platform_user_blocks(id,reason) VALUES ('10000000-0000-7000-8000-000000000001','operator review');
 
 --! client kind=authenticated user=10000000-0000-7000-8000-000000000001 expect=ok
 

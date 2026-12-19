@@ -36,7 +36,7 @@ SELECT is_empty($query$SELECT * FROM authz.provider_tokens('30000000-0000-7000-8
 SELECT is(authz.refresh_login_session('30000000-0000-7000-8000-000000000002',sha256('rotated'::bytea),sha256('next'::bytea),now()+interval '2 hours'),
   'revoked'::authz.login_refresh,'the current hash no longer rotates a replayed session');
 RESET ROLE;
-INSERT INTO platform_user_blocks(id) VALUES ('10000000-0000-7000-8000-000000000002');
+INSERT INTO platform_user_blocks(id,reason) VALUES ('10000000-0000-7000-8000-000000000002','operator review');
 UPDATE login_sessions SET revoked_at=NULL WHERE id='30000000-0000-7000-8000-000000000005';
 SET ROLE account_service;
 SELECT is(authz.refresh_login_session('30000000-0000-7000-8000-000000000005',sha256('30000000-0000-7000-8000-000000000005'::bytea),sha256('next'::bytea),now()+interval '2 hours'),

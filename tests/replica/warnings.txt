@@ -515,6 +515,7 @@ dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothi
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
@@ -1051,6 +1052,7 @@ left TRIGGER platform_user_blocks_end_sessions on platform_user_blocks to the se
 left TRIGGER platform_user_blocks_update_sessions on platform_user_blocks to the server, since revoke_login_sessions(), called through end_blocked_sessions(), reads login_sessions as the owner of SECURITY DEFINER revoke_login_sessions(), past row-level security, in `UPDATE public.login_sessions SET revoked_at = now() WHERE user_id = target_user AND id IS DISTINCT FROM except_session AND revoked_at IS NULL RETURNING id`, and no fact the read rests on implies the restrictive policy login_sessions_platform_user_block, while the replica holds only the rows the acting role reads
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
@@ -1780,6 +1782,7 @@ dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothi
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
@@ -2379,6 +2382,7 @@ dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothi
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
@@ -2952,8 +2956,12 @@ dropped FOR UPDATE / FOR SHARE: SQLite locks the whole database for a write tran
 dropped FOR UPDATE / FOR SHARE: SQLite locks the whole database for a write transaction, which covers every row the clause would lock, so the clause is dropped. SKIP LOCKED and NOWAIT never meet a row another transaction holds, so they change no result.
 left TRIGGER platform_user_blocks_end_sessions on platform_user_blocks to the server, since revoke_login_sessions(), called through end_blocked_sessions(), decides on what it reads of login_sessions as the owner of SECURITY DEFINER end_blocked_sessions(), while the acting role reads no row of login_sessions, which the replica leaves off
 left TRIGGER platform_user_blocks_update_sessions on platform_user_blocks to the server, since revoke_login_sessions(), called through end_blocked_sessions(), decides on what it reads of login_sessions as the owner of SECURITY DEFINER end_blocked_sessions(), while the acting role reads no row of login_sessions, which the replica leaves off
+dropped empty trigger body: the translated trigger body has no statements left, so the trigger does nothing. SQLite rejects an empty BEGIN END, so it carries SELECT NULL instead.
+dropped empty trigger body: the translated trigger body has no statements left, so the trigger does nothing. SQLite rejects an empty BEGIN END, so it carries SELECT NULL instead.
+dropped empty trigger body: the translated trigger body has no statements left, so the trigger does nothing. SQLite rejects an empty BEGIN END, so it carries SELECT NULL instead.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.

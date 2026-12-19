@@ -145,12 +145,12 @@ $$;
 CREATE FUNCTION authz.record_account_event(event_operation authz.account_operation, event_session UUID, event_user UUID,
   event_app_namespace UUID, event_app UUID, event_installation_namespace UUID, event_installation UUID,
   event_operator UUID, event_table TEXT, event_row_namespace UUID, event_row UUID, event_subject_namespace UUID,
-  event_subject UUID, event_provider TEXT, event_issuer TEXT) RETURNS BIGINT
+  event_subject UUID, event_provider TEXT, event_issuer TEXT, event_reason TEXT) RETURNS BIGINT
 LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   INSERT INTO public.account_events(operation,session_id,user_id,app_namespace_id,app_id,installation_namespace_id,installation_id,
-    operator_id,table_name,row_namespace_id,row_id,subject_namespace_id,subject_id,provider,issuer)
+    operator_id,table_name,row_namespace_id,row_id,subject_namespace_id,subject_id,provider,issuer,reason)
   VALUES (event_operation,event_session,event_user,event_app_namespace,event_app,event_installation_namespace,event_installation,
-    event_operator,event_table,event_row_namespace,event_row,event_subject_namespace,event_subject,event_provider,event_issuer)
+    event_operator,event_table,event_row_namespace,event_row,event_subject_namespace,event_subject,event_provider,event_issuer,event_reason)
   RETURNING id
 $$;
 
@@ -170,14 +170,14 @@ ALTER FUNCTION authz.revoke_every_login_session() OWNER TO authz_owner;
 ALTER FUNCTION authz.store_provider_tokens(UUID,TEXT,TEXT,TEXT,TIMESTAMPTZ) OWNER TO authz_owner;
 ALTER FUNCTION authz.provider_tokens(UUID) OWNER TO authz_owner;
 ALTER FUNCTION authz.delete_provider_tokens(UUID) OWNER TO authz_owner;
-ALTER FUNCTION authz.record_account_event(authz.account_operation,UUID,UUID,UUID,UUID,UUID,UUID,UUID,TEXT,UUID,UUID,UUID,UUID,TEXT,TEXT) OWNER TO authz_owner;
+ALTER FUNCTION authz.record_account_event(authz.account_operation,UUID,UUID,UUID,UUID,UUID,UUID,UUID,TEXT,UUID,UUID,UUID,UUID,TEXT,TEXT,TEXT) OWNER TO authz_owner;
 ALTER FUNCTION authz.account_events_for_session(UUID) OWNER TO authz_owner;
 REVOKE ALL ON FUNCTION authz.create_login_session(UUID,UUID,BYTEA,TIMESTAMPTZ,TIMESTAMPTZ,TEXT,TEXT),
   authz.login_session(UUID), authz.login_sessions_of(UUID), authz.refresh_login_session(UUID,BYTEA,BYTEA,TIMESTAMPTZ),
   authz.revoke_login_session(UUID), authz.revoke_login_sessions(UUID,UUID), authz.revoke_every_login_session(),
   authz.store_provider_tokens(UUID,TEXT,TEXT,TEXT,TIMESTAMPTZ),
   authz.provider_tokens(UUID), authz.delete_provider_tokens(UUID),
-  authz.record_account_event(authz.account_operation,UUID,UUID,UUID,UUID,UUID,UUID,UUID,TEXT,UUID,UUID,UUID,UUID,TEXT,TEXT),
+  authz.record_account_event(authz.account_operation,UUID,UUID,UUID,UUID,UUID,UUID,UUID,TEXT,UUID,UUID,UUID,UUID,TEXT,TEXT,TEXT),
   authz.account_events_for_session(UUID)
   FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar,
   account_service, enrolment_service, account_auditor, abuse_service;
@@ -186,6 +186,6 @@ GRANT EXECUTE ON FUNCTION authz.create_login_session(UUID,UUID,BYTEA,TIMESTAMPTZ
   authz.revoke_login_session(UUID), authz.revoke_login_sessions(UUID,UUID), authz.revoke_every_login_session(),
   authz.store_provider_tokens(UUID,TEXT,TEXT,TEXT,TIMESTAMPTZ),
   authz.provider_tokens(UUID), authz.delete_provider_tokens(UUID) TO account_service;
-GRANT EXECUTE ON FUNCTION authz.record_account_event(authz.account_operation,UUID,UUID,UUID,UUID,UUID,UUID,UUID,TEXT,UUID,UUID,UUID,UUID,TEXT,TEXT),
+GRANT EXECUTE ON FUNCTION authz.record_account_event(authz.account_operation,UUID,UUID,UUID,UUID,UUID,UUID,UUID,TEXT,UUID,UUID,UUID,UUID,TEXT,TEXT,TEXT),
   authz.account_events_for_session(UUID) TO account_auditor;
 GRANT EXECUTE ON FUNCTION authz.account_events_for_session(UUID) TO account_service;

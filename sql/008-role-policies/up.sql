@@ -1,4 +1,5 @@
 GRANT SELECT ON grantees, grants, namespaces, organizations, resources, share_links, teams TO anon;
+GRANT SELECT ON savepoints, proposals, revisions, submission_decisions TO anon, bot_installation, delegated;
 
 CREATE POLICY grantees_select_anon ON grantees FOR SELECT TO anon
   USING ((namespace_id, id) IN (SELECT * FROM authz.caller_grantees())

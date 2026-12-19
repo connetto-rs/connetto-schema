@@ -22,6 +22,9 @@ GRANT SELECT ON audit_events TO authz_writer;
 GRANT DELETE ON user_grants TO authz_writer;
 GRANT INSERT (organization_namespace_id, organization_id, resource_namespace_id, resource_id, resource_kind, user_id, role)
   ON user_grants TO authz_writer;
+GRANT INSERT (organization_namespace_id, organization_id, resource_namespace_id, resource_id, resource_kind, grantee_namespace_id,
+    grantee_id, grantee_kind, role)
+  ON grants TO authz_writer;
 GRANT DELETE ON resources TO authz_writer;
 
 -- Serializes operator grant checks and requires finite support expiry for grant and operator triggers.
@@ -576,6 +579,31 @@ $$;
 CREATE TRIGGER memberships_founder_admin AFTER INSERT ON memberships
   FOR EACH ROW WHEN (NEW.invitation_id IS NULL) EXECUTE FUNCTION authz_write.grant_founder_admin();
 
+-- Grants a fork's creator administration of it, the user when one is named and the installation acting alone otherwise.
+CREATE FUNCTION authz_write.grant_fork_creator_admin() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  IF NEW.created_by_id IS NOT NULL THEN
+    INSERT INTO public.user_grants
+      (organization_namespace_id, organization_id, resource_namespace_id, resource_id, resource_kind, user_id, role)
+      VALUES (NEW.organization_namespace_id, NEW.organization_id, NEW.namespace_id, NEW.id, NEW.kind, NEW.created_by_id,
+        'admin'::authz.role);
+  ELSE
+    INSERT INTO public.grants
+      (organization_namespace_id, organization_id, resource_namespace_id, resource_id, resource_kind, grantee_namespace_id,
+        grantee_id, grantee_kind, role)
+      VALUES (NEW.organization_namespace_id, NEW.organization_id, NEW.namespace_id, NEW.id, NEW.kind,
+        NEW.created_by_installation_namespace_id, NEW.created_by_installation_id, 'installation'::authz.grantee_kind,
+        'admin'::authz.role);
+  END IF;
+  RETURN NULL;
+END
+$$;
+
+-- After fork insertion, grants its creator administration of it.
+CREATE TRIGGER resources_fork_creator_admin AFTER INSERT ON resources
+  FOR EACH ROW WHEN (NEW.kind = 'fork') EXECUTE FUNCTION authz_write.grant_fork_creator_admin();
+
 -- Removes a user's organization grants after membership deletion.
 CREATE FUNCTION authz_write.delete_membership_grants() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -655,6 +683,62 @@ BEGIN
 END
 $$;
 
+-- Records actor, installation, the resource row's own key and row images for resource audit triggers.
+CREATE FUNCTION authz_write.record_resource_audit_event() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  changed RECORD;
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    changed := OLD;
+  ELSE
+    changed := NEW;
+  END IF;
+  INSERT INTO public.audit_events
+    (at, organization_namespace_id, organization_id, actor_id,
+      installation_namespace_id, installation_id, resource_namespace_id, resource_id, resource_kind,
+      table_name, operation, old_row, new_row)
+  VALUES (
+    now(), changed.organization_namespace_id, changed.organization_id,
+    authz.caller_id(),
+    authz.acting_installation_namespace_id(), authz.acting_installation_id(),
+    changed.namespace_id, changed.id, changed.kind,
+    TG_TABLE_NAME, TG_OP::authz.audit_operation,
+    CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE to_jsonb(OLD) END,
+    CASE WHEN TG_OP = 'DELETE' THEN NULL ELSE to_jsonb(NEW) END
+  );
+  RETURN NULL;
+END
+$$;
+
+-- Records actor, installation, the granted resource and row images for grant audit triggers.
+CREATE FUNCTION authz_write.record_grant_audit_event() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  changed RECORD;
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    changed := OLD;
+  ELSE
+    changed := NEW;
+  END IF;
+  INSERT INTO public.audit_events
+    (at, organization_namespace_id, organization_id, actor_id,
+      installation_namespace_id, installation_id, resource_namespace_id, resource_id, resource_kind,
+      table_name, operation, old_row, new_row)
+  VALUES (
+    now(), changed.organization_namespace_id, changed.organization_id,
+    authz.caller_id(),
+    authz.acting_installation_namespace_id(), authz.acting_installation_id(),
+    changed.resource_namespace_id, changed.resource_id, changed.resource_kind,
+    TG_TABLE_NAME, TG_OP::authz.audit_operation,
+    CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE to_jsonb(OLD) END,
+    CASE WHEN TG_OP = 'DELETE' THEN NULL ELSE to_jsonb(NEW) END
+  );
+  RETURN NULL;
+END
+$$;
+
 -- Records actor, installation and row images for platform-scoped audit triggers.
 CREATE FUNCTION authz_write.record_platform_audit_event() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -694,18 +778,18 @@ CREATE TRIGGER team_members_update_audit AFTER UPDATE ON team_members
   FOR EACH ROW WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION authz_write.record_audit_event();
 -- After grant insertion or deletion, records an organization audit event.
 CREATE TRIGGER grants_audit AFTER INSERT OR DELETE ON grants
-  FOR EACH ROW EXECUTE FUNCTION authz_write.record_audit_event();
+  FOR EACH ROW EXECUTE FUNCTION authz_write.record_grant_audit_event();
 -- After grant updates beyond resource archive propagation, records an organization audit event.
 CREATE TRIGGER grants_update_audit AFTER UPDATE ON grants
   FOR EACH ROW WHEN (to_jsonb(OLD) - 'resource_archived' IS DISTINCT FROM to_jsonb(NEW) - 'resource_archived')
-  EXECUTE FUNCTION authz_write.record_audit_event();
+  EXECUTE FUNCTION authz_write.record_grant_audit_event();
 -- After user grant insertion or deletion, records an organization audit event.
 CREATE TRIGGER user_grants_audit AFTER INSERT OR DELETE ON user_grants
-  FOR EACH ROW EXECUTE FUNCTION authz_write.record_audit_event();
+  FOR EACH ROW EXECUTE FUNCTION authz_write.record_grant_audit_event();
 -- After user grant updates beyond resource archive propagation, records an organization audit event.
 CREATE TRIGGER user_grants_update_audit AFTER UPDATE ON user_grants
   FOR EACH ROW WHEN (to_jsonb(OLD) - 'resource_archived' IS DISTINCT FROM to_jsonb(NEW) - 'resource_archived')
-  EXECUTE FUNCTION authz_write.record_audit_event();
+  EXECUTE FUNCTION authz_write.record_grant_audit_event();
 -- After share link insertion or deletion, records an organization audit event.
 CREATE TRIGGER share_links_audit AFTER INSERT OR DELETE ON share_links
   FOR EACH ROW EXECUTE FUNCTION authz_write.record_audit_event();
@@ -744,7 +828,7 @@ CREATE TRIGGER teams_update_audit AFTER UPDATE ON teams
   FOR EACH ROW WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION authz_write.record_audit_event();
 -- After resource insertion or deletion, records an organization audit event.
 CREATE TRIGGER resources_audit AFTER INSERT OR DELETE ON resources
-  FOR EACH ROW EXECUTE FUNCTION authz_write.record_audit_event();
+  FOR EACH ROW EXECUTE FUNCTION authz_write.record_resource_audit_event();
 -- Records one organization audit event per resource row a statement changes beyond its derived archive state.
 -- Nested loops are off since the plan cached from a session's first, possibly one-row, statement would rescan one transition table per row of the other.
 CREATE FUNCTION authz_write.record_resource_update_audit_events() RETURNS TRIGGER
@@ -752,10 +836,10 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET enab
 BEGIN
   INSERT INTO public.audit_events
     (at, organization_namespace_id, organization_id, actor_id,
-      installation_namespace_id, installation_id,
+      installation_namespace_id, installation_id, resource_namespace_id, resource_id, resource_kind,
       table_name, operation, old_row, new_row)
   SELECT now(), changed.organization_namespace_id, changed.organization_id, caller.actor_id,
-    caller.installation_namespace_id, caller.installation_id,
+    caller.installation_namespace_id, caller.installation_id, changed.namespace_id, changed.id, changed.kind,
     TG_TABLE_NAME, 'UPDATE'::authz.audit_operation, to_jsonb(previous), to_jsonb(changed)
   FROM old_rows previous JOIN new_rows changed USING (namespace_id, id)
   CROSS JOIN (SELECT authz.caller_id() AS actor_id,
@@ -782,10 +866,10 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
   INSERT INTO public.audit_events
     (at, organization_namespace_id, organization_id, actor_id,
-      installation_namespace_id, installation_id,
+      installation_namespace_id, installation_id, resource_namespace_id, resource_id, resource_kind,
       table_name, operation, old_row, new_row)
   SELECT now(), submission.organization_namespace_id, submission.organization_id, authz.caller_id(),
-    authz.acting_installation_namespace_id(), authz.acting_installation_id(),
+    authz.acting_installation_namespace_id(), authz.acting_installation_id(), submission.namespace_id, submission.id, submission.kind,
     TG_TABLE_NAME, 'INSERT'::authz.audit_operation, NULL, to_jsonb(NEW)
   FROM public.resources submission
   WHERE submission.namespace_id = NEW.namespace_id AND submission.id = NEW.id;
@@ -860,7 +944,10 @@ ALTER FUNCTION authz_write.check_founded() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.check_organization_identifier() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.stamp_founded_at() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.grant_founder_admin() OWNER TO authz_writer;
+ALTER FUNCTION authz_write.grant_fork_creator_admin() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.record_audit_event() OWNER TO authz_writer;
+ALTER FUNCTION authz_write.record_resource_audit_event() OWNER TO authz_writer;
+ALTER FUNCTION authz_write.record_grant_audit_event() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.record_platform_audit_event() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.record_resource_update_audit_events() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.record_submission_decision_audit_event() OWNER TO authz_writer;

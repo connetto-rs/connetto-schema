@@ -250,6 +250,50 @@ CREATE POLICY resources_bot_delete ON resources AS RESTRICTIVE FOR DELETE TO bot
   USING ((SELECT authz.list_allows('resources', 'delete'::authz.list_verb))
     AND (SELECT authz.list_allows('resources', 'read'::authz.list_verb)));
 
+CREATE POLICY savepoints_bot_block ON savepoints AS RESTRICTIVE FOR ALL TO bot, bot_installation, delegated
+  USING ((SELECT authz.app_unblocked()))
+  WITH CHECK ((SELECT authz.app_unblocked()));
+
+CREATE POLICY savepoints_delegated_consent ON savepoints AS RESTRICTIVE FOR ALL TO delegated
+  USING ((SELECT authz.has_live_consent()))
+  WITH CHECK ((SELECT authz.has_live_consent()));
+
+CREATE POLICY savepoints_bot_read ON savepoints AS RESTRICTIVE FOR SELECT TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('savepoints', 'read'::authz.list_verb)));
+
+CREATE POLICY proposals_bot_block ON proposals AS RESTRICTIVE FOR ALL TO bot, bot_installation, delegated
+  USING ((SELECT authz.app_unblocked()))
+  WITH CHECK ((SELECT authz.app_unblocked()));
+
+CREATE POLICY proposals_delegated_consent ON proposals AS RESTRICTIVE FOR ALL TO delegated
+  USING ((SELECT authz.has_live_consent()))
+  WITH CHECK ((SELECT authz.has_live_consent()));
+
+CREATE POLICY proposals_bot_read ON proposals AS RESTRICTIVE FOR SELECT TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('proposals', 'read'::authz.list_verb)));
+
+CREATE POLICY revisions_bot_block ON revisions AS RESTRICTIVE FOR ALL TO bot, bot_installation, delegated
+  USING ((SELECT authz.app_unblocked()))
+  WITH CHECK ((SELECT authz.app_unblocked()));
+
+CREATE POLICY revisions_delegated_consent ON revisions AS RESTRICTIVE FOR ALL TO delegated
+  USING ((SELECT authz.has_live_consent()))
+  WITH CHECK ((SELECT authz.has_live_consent()));
+
+CREATE POLICY revisions_bot_read ON revisions AS RESTRICTIVE FOR SELECT TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('revisions', 'read'::authz.list_verb)));
+
+CREATE POLICY submission_decisions_bot_block ON submission_decisions AS RESTRICTIVE FOR ALL TO bot, bot_installation, delegated
+  USING ((SELECT authz.app_unblocked()))
+  WITH CHECK ((SELECT authz.app_unblocked()));
+
+CREATE POLICY submission_decisions_delegated_consent ON submission_decisions AS RESTRICTIVE FOR ALL TO delegated
+  USING ((SELECT authz.has_live_consent()))
+  WITH CHECK ((SELECT authz.has_live_consent()));
+
+CREATE POLICY submission_decisions_bot_read ON submission_decisions AS RESTRICTIVE FOR SELECT TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('submission_decisions', 'read'::authz.list_verb)));
+
 CREATE POLICY grants_bot_block ON grants AS RESTRICTIVE FOR ALL TO bot, bot_installation, delegated
   USING ((SELECT authz.app_unblocked()))
   WITH CHECK ((SELECT authz.app_unblocked()));

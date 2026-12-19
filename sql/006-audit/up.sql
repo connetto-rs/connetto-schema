@@ -14,6 +14,12 @@ CREATE TABLE audit_events (
   installation_namespace_id UUID,
   -- Identifier of the acting installation, when present.
   installation_id UUID,
+  -- Namespace of the resource the change concerns, absent when it concerns none.
+  resource_namespace_id UUID,
+  -- Identifier of the resource the change concerns, absent when it concerns none.
+  resource_id UUID,
+  -- Category of the resource the change concerns, absent when it concerns none.
+  resource_kind authz.resource_kind,
   -- Name of the changed table, limited to 63 characters.
   table_name TEXT NOT NULL CHECK (table_name <> '' AND length(table_name) <= 63),
   -- Recorded operation, one of `INSERT`, `UPDATE` or `DELETE`.
@@ -23,6 +29,7 @@ CREATE TABLE audit_events (
   -- Row contents after the change, absent for a `DELETE`.
   new_row JSONB,
   CHECK ((installation_namespace_id IS NULL) = (installation_id IS NULL)),
+  CHECK ((resource_namespace_id IS NULL) = (resource_id IS NULL) AND (resource_id IS NULL) = (resource_kind IS NULL)),
   CHECK ((operation = 'INSERT'::authz.audit_operation) = (old_row IS NULL) AND (operation = 'DELETE'::authz.audit_operation) = (new_row IS NULL))
 );
 -- Supports chronological audit queries within an organization.

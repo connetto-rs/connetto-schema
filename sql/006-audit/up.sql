@@ -1,65 +1,65 @@
--- No foreign keys, so the record outlives the rows, principals and organizations it names.
 CREATE TABLE audit_events (
-  -- Database-generated identifier for the organization audit event.
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  -- Time at which the audited change occurred.
   at TIMESTAMPTZ NOT NULL,
-  -- Namespace of the organization associated with the change.
   organization_namespace_id UUID NOT NULL,
-  -- Identifier of the organization associated with the change.
   organization_id UUID NOT NULL,
-  -- User identity associated with the change, when present.
   actor_id UUID,
-  -- Namespace of the acting installation, when present.
   installation_namespace_id UUID,
-  -- Identifier of the acting installation, when present.
   installation_id UUID,
-  -- Namespace of the resource the change concerns, absent when it concerns none.
   resource_namespace_id UUID,
-  -- Identifier of the resource the change concerns, absent when it concerns none.
   resource_id UUID,
-  -- Category of the resource the change concerns, absent when it concerns none.
   resource_kind authz.resource_kind,
-  -- Name of the changed table, limited to 63 characters.
   table_name TEXT NOT NULL CHECK (table_name <> '' AND length(table_name) <= 63),
-  -- Recorded operation, one of `INSERT`, `UPDATE` or `DELETE`.
   operation authz.audit_operation NOT NULL,
-  -- Row contents before the change, absent for an `INSERT`.
   old_row JSONB,
-  -- Row contents after the change, absent for a `DELETE`.
   new_row JSONB,
   CHECK ((installation_namespace_id IS NULL) = (installation_id IS NULL)),
   CHECK ((resource_namespace_id IS NULL) = (resource_id IS NULL) AND (resource_id IS NULL) = (resource_kind IS NULL)),
   CHECK ((operation = 'INSERT'::authz.audit_operation) = (old_row IS NULL) AND (operation = 'DELETE'::authz.audit_operation) = (new_row IS NULL))
 );
+COMMENT ON TABLE audit_events IS 'No foreign keys, so the record outlives the rows, principals and organizations it names.';
+COMMENT ON COLUMN audit_events.id IS 'Database-generated identifier for the organization audit event.';
+COMMENT ON COLUMN audit_events.at IS 'Time at which the audited change occurred.';
+COMMENT ON COLUMN audit_events.organization_namespace_id IS 'Namespace of the organization associated with the change.';
+COMMENT ON COLUMN audit_events.organization_id IS 'Identifier of the organization associated with the change.';
+COMMENT ON COLUMN audit_events.actor_id IS 'User identity associated with the change, when present.';
+COMMENT ON COLUMN audit_events.installation_namespace_id IS 'Namespace of the acting installation, when present.';
+COMMENT ON COLUMN audit_events.installation_id IS 'Identifier of the acting installation, when present.';
+COMMENT ON COLUMN audit_events.resource_namespace_id IS 'Namespace of the resource the change concerns, absent when it concerns none.';
+COMMENT ON COLUMN audit_events.resource_id IS 'Identifier of the resource the change concerns, absent when it concerns none.';
+COMMENT ON COLUMN audit_events.resource_kind IS 'Category of the resource the change concerns, absent when it concerns none.';
+COMMENT ON COLUMN audit_events.table_name IS 'Name of the changed table, limited to 63 characters.';
+COMMENT ON COLUMN audit_events.operation IS 'Recorded operation, one of `INSERT`, `UPDATE` or `DELETE`.';
+COMMENT ON COLUMN audit_events.old_row IS 'Row contents before the change, absent for an `INSERT`.';
+COMMENT ON COLUMN audit_events.new_row IS 'Row contents after the change, absent for a `DELETE`.';
 -- Supports chronological audit queries within an organization.
 CREATE INDEX ON audit_events (organization_namespace_id, organization_id, at);
 ALTER TABLE audit_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE audit_events FORCE ROW LEVEL SECURITY;
 
--- Changes to users, organizations and platform operators, which no organization can hold, since deleting an organization removes its admins.
 CREATE TABLE platform_audit_events (
-  -- Database-generated identifier for the platform audit event.
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  -- Time at which the audited platform change occurred.
   at TIMESTAMPTZ NOT NULL,
-  -- User identity associated with the platform change, when present.
   actor_id UUID,
-  -- Namespace of the installation acting on the platform, when present.
   installation_namespace_id UUID,
-  -- Identifier of the installation acting on the platform, when present.
   installation_id UUID,
-  -- Name of the changed platform table, limited to 63 characters.
   table_name TEXT NOT NULL CHECK (table_name <> '' AND length(table_name) <= 63),
-  -- Recorded platform operation, one of `INSERT`, `UPDATE` or `DELETE`.
   operation authz.audit_operation NOT NULL,
-  -- Platform row contents before the change, absent for an `INSERT`.
   old_row JSONB,
-  -- Platform row contents after the change, absent for a `DELETE`.
   new_row JSONB,
   CHECK ((installation_namespace_id IS NULL) = (installation_id IS NULL)),
   CHECK ((operation = 'INSERT'::authz.audit_operation) = (old_row IS NULL) AND (operation = 'DELETE'::authz.audit_operation) = (new_row IS NULL))
 );
+COMMENT ON TABLE platform_audit_events IS 'Changes to users, organizations and platform operators, which no organization can hold, since deleting an organization removes its admins.';
+COMMENT ON COLUMN platform_audit_events.id IS 'Database-generated identifier for the platform audit event.';
+COMMENT ON COLUMN platform_audit_events.at IS 'Time at which the audited platform change occurred.';
+COMMENT ON COLUMN platform_audit_events.actor_id IS 'User identity associated with the platform change, when present.';
+COMMENT ON COLUMN platform_audit_events.installation_namespace_id IS 'Namespace of the installation acting on the platform, when present.';
+COMMENT ON COLUMN platform_audit_events.installation_id IS 'Identifier of the installation acting on the platform, when present.';
+COMMENT ON COLUMN platform_audit_events.table_name IS 'Name of the changed platform table, limited to 63 characters.';
+COMMENT ON COLUMN platform_audit_events.operation IS 'Recorded platform operation, one of `INSERT`, `UPDATE` or `DELETE`.';
+COMMENT ON COLUMN platform_audit_events.old_row IS 'Platform row contents before the change, absent for an `INSERT`.';
+COMMENT ON COLUMN platform_audit_events.new_row IS 'Platform row contents after the change, absent for a `DELETE`.';
 -- Supports chronological platform audit queries.
 CREATE INDEX ON platform_audit_events (at);
 ALTER TABLE platform_audit_events ENABLE ROW LEVEL SECURITY;

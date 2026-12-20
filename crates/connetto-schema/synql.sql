@@ -32,32 +32,32 @@ CREATE TYPE authz.audit_operation AS ENUM ('INSERT', 'UPDATE', 'DELETE');
 -- Table operations requested by application access lists and checked by scope helpers.
 CREATE TYPE authz.list_verb AS ENUM ('read', 'insert', 'update', 'delete', 'propose');
 
--- Holds no reference to its owner, which names it through `owned_namespace_id`, so a namespace outlives its owner.
 CREATE TABLE namespaces (
-  -- Randomly generated namespace identifier.
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  -- Whether this is the fixed namespace for public audiences.
   reserved BOOLEAN NOT NULL DEFAULT false,
   CHECK (reserved = (id = 'bc3cf2e2-768c-4af9-bf86-65f23378a212'::uuid))
 );
+COMMENT ON TABLE namespaces IS 'Holds no reference to its owner, which names it through `owned_namespace_id`, so a namespace outlives its owner.';
+COMMENT ON COLUMN namespaces.id IS 'Randomly generated namespace identifier.';
+COMMENT ON COLUMN namespaces.reserved IS 'Whether this is the fixed namespace for public audiences.';
 -- Enforces a single reserved namespace for public audiences.
 CREATE UNIQUE INDEX ON namespaces (reserved) WHERE reserved;
 ALTER TABLE namespaces ENABLE ROW LEVEL SECURITY;
 ALTER TABLE namespaces FORCE ROW LEVEL SECURITY;
 INSERT INTO namespaces (id, reserved) VALUES ('bc3cf2e2-768c-4af9-bf86-65f23378a212', true);
 
--- The two audiences hold the reserved namespace, which no client creates in.
 CREATE TABLE grantees (
-  -- Namespace containing the grantee identity.
   namespace_id UUID NOT NULL REFERENCES namespaces (id),
-  -- Grantee identifier within its namespace.
   id UUID NOT NULL,
-  -- Principal category excluding individual users.
   kind authz.grantee_kind NOT NULL CHECK (kind <> 'user'::authz.grantee_kind),
   PRIMARY KEY (namespace_id, id),
   UNIQUE (namespace_id, id, kind),
   CHECK ((kind IN ('everyone'::authz.grantee_kind, 'signed_in'::authz.grantee_kind)) = (namespace_id = 'bc3cf2e2-768c-4af9-bf86-65f23378a212'::uuid))
 );
+COMMENT ON TABLE grantees IS 'The two audiences hold the reserved namespace, which no client creates in.';
+COMMENT ON COLUMN grantees.namespace_id IS 'Namespace containing the grantee identity.';
+COMMENT ON COLUMN grantees.id IS 'Grantee identifier within its namespace.';
+COMMENT ON COLUMN grantees.kind IS 'Principal category excluding individual users.';
 ALTER TABLE grantees ENABLE ROW LEVEL SECURITY;
 ALTER TABLE grantees FORCE ROW LEVEL SECURITY;
 
@@ -67,75 +67,75 @@ INSERT INTO grantees (namespace_id, id, kind) VALUES
   ('bc3cf2e2-768c-4af9-bf86-65f23378a212', gen_random_uuid(), 'everyone'),
   ('bc3cf2e2-768c-4af9-bf86-65f23378a212', gen_random_uuid(), 'signed_in');
 
--- `owned_namespace_id` is the namespace the user creates in, never the namespace of its own identity.
 CREATE TABLE users (
-  -- User identity shared by memberships and individual grants.
   id UUID NOT NULL,
-  -- Exclusive namespace in which this user creates objects.
   owned_namespace_id UUID NOT NULL UNIQUE DEFAULT gen_random_uuid(),
-  -- Percentage of the user's allowance reserved for agents, from 0 to 100.
   agent_share_percent INTEGER NOT NULL DEFAULT 50 CHECK (agent_share_percent BETWEEN 0 AND 100),
   PRIMARY KEY (id),
   FOREIGN KEY (owned_namespace_id) REFERENCES namespaces (id) DEFERRABLE INITIALLY DEFERRED
 );
+COMMENT ON TABLE users IS '`owned_namespace_id` is the namespace the user creates in, never the namespace of its own identity.';
+COMMENT ON COLUMN users.id IS 'User identity shared by memberships and individual grants.';
+COMMENT ON COLUMN users.owned_namespace_id IS 'Exclusive namespace in which this user creates objects.';
+COMMENT ON COLUMN users.agent_share_percent IS 'Percentage of the user''s allowance reserved for agents, from 0 to 100.';
 ALTER TABLE users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE users FORCE ROW LEVEL SECURITY;
 
--- Users authorized to administer the platform.
 CREATE TABLE platform_operators (
-  -- Identity of the user holding platform operator privileges.
   id UUID NOT NULL,
   PRIMARY KEY (id),
   FOREIGN KEY (id) REFERENCES users (id) ON DELETE CASCADE
 );
+COMMENT ON TABLE platform_operators IS 'Users authorized to administer the platform.';
+COMMENT ON COLUMN platform_operators.id IS 'Identity of the user holding platform operator privileges.';
 ALTER TABLE platform_operators ENABLE ROW LEVEL SECURITY;
 ALTER TABLE platform_operators FORCE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE namespaces, grantees, users, platform_operators
   FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
 
--- Organization identities that scope memberships, resources and applications.
 CREATE TABLE organizations (
-  -- Namespace containing the organization grantee.
   namespace_id UUID NOT NULL,
-  -- Organization identifier within its namespace.
   id UUID NOT NULL,
-  -- Constant `organization` discriminator for the grantee reference.
   kind authz.grantee_kind NOT NULL DEFAULT 'organization' CHECK (kind = 'organization'::authz.grantee_kind),
-  -- Identity of the user who created the organization.
   created_by_id UUID NOT NULL,
-  -- The founder membership writes the admin grant that stamps `founded_at`.
   founded_at TIMESTAMPTZ,
   PRIMARY KEY (namespace_id, id),
   FOREIGN KEY (namespace_id, id, kind) REFERENCES grantees (namespace_id, id, kind) ON DELETE CASCADE NOT DEFERRABLE
 );
+COMMENT ON TABLE organizations IS 'Organization identities that scope memberships, resources and applications.';
+COMMENT ON COLUMN organizations.namespace_id IS 'Namespace containing the organization grantee.';
+COMMENT ON COLUMN organizations.id IS 'Organization identifier within its namespace.';
+COMMENT ON COLUMN organizations.kind IS 'Constant `organization` discriminator for the grantee reference.';
+COMMENT ON COLUMN organizations.created_by_id IS 'Identity of the user who created the organization.';
+COMMENT ON COLUMN organizations.founded_at IS 'The founder membership writes the admin grant that stamps `founded_at`.';
 -- Supports founder access checks by the creating user.
 CREATE INDEX ON organizations (created_by_id);
 ALTER TABLE organizations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE organizations FORCE ROW LEVEL SECURITY;
 
--- Email invitations to join an organization.
 CREATE TABLE invitations (
-  -- Namespace containing the invitation.
   namespace_id UUID NOT NULL,
-  -- Invitation identifier within its namespace.
   id UUID NOT NULL,
-  -- Namespace of the organization offering membership.
   organization_namespace_id UUID NOT NULL,
-  -- Identifier of the organization offering membership.
   organization_id UUID NOT NULL,
-  -- Lowercase recipient email address, limited to 320 characters.
   email TEXT NOT NULL CHECK (email <> '' AND length(email) <= 320 AND email LIKE '%_@_%' AND email = lower(email)),
-  -- Time after which the invitation cannot be accepted.
   expires_at TIMESTAMPTZ NOT NULL,
-  -- Identity of the user who issued the invitation.
   invited_by_id UUID NOT NULL,
-  -- Identity of the accepting user, absent until acceptance.
   accepted_by_id UUID,
   PRIMARY KEY (namespace_id, id),
   UNIQUE (organization_namespace_id, organization_id, namespace_id, id),
   FOREIGN KEY (organization_namespace_id, organization_id) REFERENCES organizations (namespace_id, id) ON DELETE CASCADE
 );
+COMMENT ON TABLE invitations IS 'Email invitations to join an organization.';
+COMMENT ON COLUMN invitations.namespace_id IS 'Namespace containing the invitation.';
+COMMENT ON COLUMN invitations.id IS 'Invitation identifier within its namespace.';
+COMMENT ON COLUMN invitations.organization_namespace_id IS 'Namespace of the organization offering membership.';
+COMMENT ON COLUMN invitations.organization_id IS 'Identifier of the organization offering membership.';
+COMMENT ON COLUMN invitations.email IS 'Lowercase recipient email address, limited to 320 characters.';
+COMMENT ON COLUMN invitations.expires_at IS 'Time after which the invitation cannot be accepted.';
+COMMENT ON COLUMN invitations.invited_by_id IS 'Identity of the user who issued the invitation.';
+COMMENT ON COLUMN invitations.accepted_by_id IS 'Identity of the accepting user, absent until acceptance.';
 -- Supports invitation lookups by the issuing user.
 CREATE INDEX ON invitations (invited_by_id);
 -- Supports unaccepted invitation lookups for organization visibility.
@@ -145,19 +145,12 @@ CREATE INDEX ON invitations (email);
 ALTER TABLE invitations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE invitations FORCE ROW LEVEL SECURITY;
 
--- User membership and activation state within each organization.
 CREATE TABLE memberships (
-  -- Namespace of the organization the user belongs to.
   organization_namespace_id UUID NOT NULL,
-  -- Identifier of the organization the user belongs to.
   organization_id UUID NOT NULL,
-  -- Identity of the member user.
   user_id UUID NOT NULL,
-  -- Membership status, either `active` or `deactivated`.
   state authz.membership_state NOT NULL,
-  -- Namespace of the invitation associated with this membership, when present.
   invitation_namespace_id UUID,
-  -- Identifier of the invitation associated with this membership, when present.
   invitation_id UUID,
   CHECK ((invitation_namespace_id IS NULL) = (invitation_id IS NULL)),
   UNIQUE (invitation_namespace_id, invitation_id),
@@ -165,26 +158,25 @@ CREATE TABLE memberships (
   FOREIGN KEY (organization_namespace_id, organization_id) REFERENCES organizations (namespace_id, id) ON DELETE CASCADE,
   FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 );
+COMMENT ON TABLE memberships IS 'User membership and activation state within each organization.';
+COMMENT ON COLUMN memberships.organization_namespace_id IS 'Namespace of the organization the user belongs to.';
+COMMENT ON COLUMN memberships.organization_id IS 'Identifier of the organization the user belongs to.';
+COMMENT ON COLUMN memberships.user_id IS 'Identity of the member user.';
+COMMENT ON COLUMN memberships.state IS 'Membership status, either `active` or `deactivated`.';
+COMMENT ON COLUMN memberships.invitation_namespace_id IS 'Namespace of the invitation associated with this membership, when present.';
+COMMENT ON COLUMN memberships.invitation_id IS 'Identifier of the invitation associated with this membership, when present.';
 -- Supports caller membership lookups and cascading user deletion.
 CREATE INDEX ON memberships (user_id);
 ALTER TABLE memberships ENABLE ROW LEVEL SECURITY;
 ALTER TABLE memberships FORCE ROW LEVEL SECURITY;
 
--- Organization teams arranged in a parent hierarchy.
 CREATE TABLE teams (
-  -- Namespace containing the team grantee.
   namespace_id UUID NOT NULL,
-  -- Team identifier within its namespace.
   id UUID NOT NULL,
-  -- Constant `team` discriminator for the grantee reference.
   kind authz.grantee_kind NOT NULL DEFAULT 'team' CHECK (kind = 'team'::authz.grantee_kind),
-  -- Namespace of the organization containing the team.
   organization_namespace_id UUID NOT NULL,
-  -- Identifier of the organization containing the team.
   organization_id UUID NOT NULL,
-  -- Namespace of the parent team, absent for a root team.
   parent_namespace_id UUID,
-  -- Identifier of the parent team within the same organization.
   parent_id UUID,
   CHECK ((parent_namespace_id IS NULL) = (parent_id IS NULL)),
   CHECK ((parent_namespace_id, parent_id) <> (namespace_id, id)),
@@ -195,25 +187,26 @@ CREATE TABLE teams (
   FOREIGN KEY (organization_namespace_id, organization_id, parent_namespace_id, parent_id)
     REFERENCES teams (organization_namespace_id, organization_id, namespace_id, id) ON DELETE CASCADE
 );
+COMMENT ON TABLE teams IS 'Organization teams arranged in a parent hierarchy.';
+COMMENT ON COLUMN teams.namespace_id IS 'Namespace containing the team grantee.';
+COMMENT ON COLUMN teams.id IS 'Team identifier within its namespace.';
+COMMENT ON COLUMN teams.kind IS 'Constant `team` discriminator for the grantee reference.';
+COMMENT ON COLUMN teams.organization_namespace_id IS 'Namespace of the organization containing the team.';
+COMMENT ON COLUMN teams.organization_id IS 'Identifier of the organization containing the team.';
+COMMENT ON COLUMN teams.parent_namespace_id IS 'Namespace of the parent team, absent for a root team.';
+COMMENT ON COLUMN teams.parent_id IS 'Identifier of the parent team within the same organization.';
 -- Supports child-team lookups and cascading parent deletion.
 CREATE INDEX ON teams (parent_namespace_id, parent_id);
 ALTER TABLE teams ENABLE ROW LEVEL SECURITY;
 ALTER TABLE teams FORCE ROW LEVEL SECURITY;
 
 
--- Organization members assigned a role in a team.
 CREATE TABLE team_members (
-  -- Namespace of the team receiving the member.
   team_namespace_id UUID NOT NULL,
-  -- Identifier of the team receiving the member.
   team_id UUID NOT NULL,
-  -- Namespace of the organization shared by the team and membership.
   organization_namespace_id UUID NOT NULL,
-  -- Identifier of the organization shared by the team and membership.
   organization_id UUID NOT NULL,
-  -- Identity of the organization member assigned to the team.
   user_id UUID NOT NULL,
-  -- Team privilege level, either `member` or `admin`.
   team_role authz.team_role NOT NULL,
   PRIMARY KEY (team_namespace_id, team_id, user_id),
   FOREIGN KEY (organization_namespace_id, organization_id, team_namespace_id, team_id)
@@ -221,6 +214,13 @@ CREATE TABLE team_members (
   FOREIGN KEY (organization_namespace_id, organization_id, user_id)
     REFERENCES memberships (organization_namespace_id, organization_id, user_id) ON DELETE CASCADE
 );
+COMMENT ON TABLE team_members IS 'Organization members assigned a role in a team.';
+COMMENT ON COLUMN team_members.team_namespace_id IS 'Namespace of the team receiving the member.';
+COMMENT ON COLUMN team_members.team_id IS 'Identifier of the team receiving the member.';
+COMMENT ON COLUMN team_members.organization_namespace_id IS 'Namespace of the organization shared by the team and membership.';
+COMMENT ON COLUMN team_members.organization_id IS 'Identifier of the organization shared by the team and membership.';
+COMMENT ON COLUMN team_members.user_id IS 'Identity of the organization member assigned to the team.';
+COMMENT ON COLUMN team_members.team_role IS 'Team privilege level, either `member` or `admin`.';
 -- Supports caller team lookups within active organizations and membership deletion.
 CREATE INDEX ON team_members (user_id, organization_namespace_id, organization_id);
 ALTER TABLE team_members ENABLE ROW LEVEL SECURITY;
@@ -229,39 +229,22 @@ ALTER TABLE team_members FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE organizations, invitations, memberships, teams, team_members
   FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
 
--- Hierarchical authorization resources with organization scope and inherited archive state.
 CREATE TABLE resources (
-  -- Namespace containing the resource.
   namespace_id UUID NOT NULL,
-  -- Resource identifier within its namespace.
   id UUID NOT NULL,
-  -- Resource category, a live kind or a copy kind of an ownable.
   kind authz.resource_kind NOT NULL,
-  -- Namespace of the organization containing the resource.
   organization_namespace_id UUID NOT NULL,
-  -- Identifier of the organization containing the resource.
   organization_id UUID NOT NULL,
-  -- Namespace of the parent resource, absent for organizations.
   parent_namespace_id UUID,
-  -- Identifier of the parent resource within the same organization.
   parent_id UUID,
-  -- Parent category used to constrain the resource hierarchy.
   parent_kind authz.resource_kind,
-  -- Identity of the user who created an ownable or a fork, absent when an installation created it alone.
   created_by_id UUID,
-  -- Namespace of the installation that created an ownable or a fork, alone or acting for the user.
   created_by_installation_namespace_id UUID,
-  -- Identifier of the installation that created an ownable or a fork, alone or acting for the user.
   created_by_installation_id UUID,
-  -- Time of direct archival, absent when the resource is not directly archived.
   archived_at TIMESTAMPTZ,
-  -- Parent archive state maintained through cascading updates.
   parent_archived BOOLEAN NOT NULL DEFAULT FALSE,
-  -- Whether archival is inherited, constrained to match the parent archive state.
   inherits_archive BOOLEAN NOT NULL DEFAULT FALSE,
-  -- Generated effective archive state combining direct and inherited archival.
   archived BOOLEAN GENERATED ALWAYS AS (archived_at IS NOT NULL OR inherits_archive) STORED NOT NULL,
-  -- Whether writers may share this resource.
   writers_can_share BOOLEAN NOT NULL DEFAULT FALSE,
   PRIMARY KEY (namespace_id, id),
   -- Root keys of owned rows name their root's kind through this key.
@@ -300,6 +283,23 @@ CREATE TABLE resources (
     FOREIGN KEY (parent_namespace_id, parent_id, parent_archived)
     REFERENCES resources (namespace_id, id, archived) ON UPDATE CASCADE DEFERRABLE INITIALLY DEFERRED
 );
+COMMENT ON TABLE resources IS 'Hierarchical authorization resources with organization scope and inherited archive state.';
+COMMENT ON COLUMN resources.namespace_id IS 'Namespace containing the resource.';
+COMMENT ON COLUMN resources.id IS 'Resource identifier within its namespace.';
+COMMENT ON COLUMN resources.kind IS 'Resource category, a live kind or a copy kind of an ownable.';
+COMMENT ON COLUMN resources.organization_namespace_id IS 'Namespace of the organization containing the resource.';
+COMMENT ON COLUMN resources.organization_id IS 'Identifier of the organization containing the resource.';
+COMMENT ON COLUMN resources.parent_namespace_id IS 'Namespace of the parent resource, absent for organizations.';
+COMMENT ON COLUMN resources.parent_id IS 'Identifier of the parent resource within the same organization.';
+COMMENT ON COLUMN resources.parent_kind IS 'Parent category used to constrain the resource hierarchy.';
+COMMENT ON COLUMN resources.created_by_id IS 'Identity of the user who created an ownable or a fork, absent when an installation created it alone.';
+COMMENT ON COLUMN resources.created_by_installation_namespace_id IS 'Namespace of the installation that created an ownable or a fork, alone or acting for the user.';
+COMMENT ON COLUMN resources.created_by_installation_id IS 'Identifier of the installation that created an ownable or a fork, alone or acting for the user.';
+COMMENT ON COLUMN resources.archived_at IS 'Time of direct archival, absent when the resource is not directly archived.';
+COMMENT ON COLUMN resources.parent_archived IS 'Parent archive state maintained through cascading updates.';
+COMMENT ON COLUMN resources.inherits_archive IS 'Whether archival is inherited, constrained to match the parent archive state.';
+COMMENT ON COLUMN resources.archived IS 'Generated effective archive state combining direct and inherited archival.';
+COMMENT ON COLUMN resources.writers_can_share IS 'Whether writers may share this resource.';
 -- Supports descendant access traversal and cascading parent archival and deletion.
 CREATE INDEX ON resources (parent_namespace_id, parent_id);
 -- Supports ownable lookups by the creating user.
@@ -323,19 +323,12 @@ ALTER TABLE resources FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE resources
   FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
 
--- Order of the base savepoints frozen for a fork, the highest numbered being its base.
 CREATE TABLE savepoints (
-  -- Namespace of the savepoint resource.
   namespace_id UUID NOT NULL,
-  -- Identifier of the savepoint resource within its namespace.
   id UUID NOT NULL,
-  -- Resource category of the savepoint, always `savepoint`.
   kind authz.resource_kind GENERATED ALWAYS AS ('savepoint'::authz.resource_kind) STORED NOT NULL,
-  -- Namespace of the fork the savepoint sits under.
   fork_namespace_id UUID NOT NULL,
-  -- Identifier of the fork the savepoint sits under.
   fork_id UUID NOT NULL,
-  -- Position of the savepoint among its fork's savepoints, starting at one.
   number BIGINT NOT NULL CHECK (number > 0),
   PRIMARY KEY (namespace_id, id),
   UNIQUE (fork_namespace_id, fork_id, number),
@@ -345,30 +338,26 @@ CREATE TABLE savepoints (
   FOREIGN KEY (namespace_id, id, fork_namespace_id, fork_id)
     REFERENCES resources (namespace_id, id, parent_namespace_id, parent_id) ON DELETE CASCADE
 );
+COMMENT ON TABLE savepoints IS 'Order of the base savepoints frozen for a fork, the highest numbered being its base.';
+COMMENT ON COLUMN savepoints.namespace_id IS 'Namespace of the savepoint resource.';
+COMMENT ON COLUMN savepoints.id IS 'Identifier of the savepoint resource within its namespace.';
+COMMENT ON COLUMN savepoints.kind IS 'Resource category of the savepoint, always `savepoint`.';
+COMMENT ON COLUMN savepoints.fork_namespace_id IS 'Namespace of the fork the savepoint sits under.';
+COMMENT ON COLUMN savepoints.fork_id IS 'Identifier of the fork the savepoint sits under.';
+COMMENT ON COLUMN savepoints.number IS 'Position of the savepoint among its fork''s savepoints, starting at one.';
 ALTER TABLE savepoints ENABLE ROW LEVEL SECURITY;
 ALTER TABLE savepoints FORCE ROW LEVEL SECURITY;
 
--- Order of the frozen copies submitted for review under a submission, the highest numbered being the one under review.
 CREATE TABLE proposals (
-  -- Namespace of the proposal resource.
   namespace_id UUID NOT NULL,
-  -- Identifier of the proposal resource within its namespace.
   id UUID NOT NULL,
-  -- Resource category of the proposal, always `proposal`.
   kind authz.resource_kind GENERATED ALWAYS AS ('proposal'::authz.resource_kind) STORED NOT NULL,
-  -- Namespace of the submission the proposal sits under.
   submission_namespace_id UUID NOT NULL,
-  -- Identifier of the submission the proposal sits under.
   submission_id UUID NOT NULL,
-  -- Namespace of the fork the submission sits under.
   fork_namespace_id UUID NOT NULL,
-  -- Identifier of the fork the submission sits under.
   fork_id UUID NOT NULL,
-  -- Position of the proposal among its submission's proposals, starting at one.
   number BIGINT NOT NULL CHECK (number > 0),
-  -- Namespace of the savepoint the proposal was taken against.
   savepoint_namespace_id UUID NOT NULL,
-  -- Identifier of the savepoint the proposal was taken against.
   savepoint_id UUID NOT NULL,
   PRIMARY KEY (namespace_id, id),
   UNIQUE (submission_namespace_id, submission_id, number),
@@ -381,24 +370,28 @@ CREATE TABLE proposals (
   FOREIGN KEY (savepoint_namespace_id, savepoint_id, fork_namespace_id, fork_id)
     REFERENCES savepoints (namespace_id, id, fork_namespace_id, fork_id)
 );
+COMMENT ON TABLE proposals IS 'Order of the frozen copies submitted for review under a submission, the highest numbered being the one under review.';
+COMMENT ON COLUMN proposals.namespace_id IS 'Namespace of the proposal resource.';
+COMMENT ON COLUMN proposals.id IS 'Identifier of the proposal resource within its namespace.';
+COMMENT ON COLUMN proposals.kind IS 'Resource category of the proposal, always `proposal`.';
+COMMENT ON COLUMN proposals.submission_namespace_id IS 'Namespace of the submission the proposal sits under.';
+COMMENT ON COLUMN proposals.submission_id IS 'Identifier of the submission the proposal sits under.';
+COMMENT ON COLUMN proposals.fork_namespace_id IS 'Namespace of the fork the submission sits under.';
+COMMENT ON COLUMN proposals.fork_id IS 'Identifier of the fork the submission sits under.';
+COMMENT ON COLUMN proposals.number IS 'Position of the proposal among its submission''s proposals, starting at one.';
+COMMENT ON COLUMN proposals.savepoint_namespace_id IS 'Namespace of the savepoint the proposal was taken against.';
+COMMENT ON COLUMN proposals.savepoint_id IS 'Identifier of the savepoint the proposal was taken against.';
 -- Supports the foreign key keeping a savepoint while a proposal names it.
 CREATE INDEX ON proposals (savepoint_namespace_id, savepoint_id, fork_namespace_id, fork_id);
 ALTER TABLE proposals ENABLE ROW LEVEL SECURITY;
 ALTER TABLE proposals FORCE ROW LEVEL SECURITY;
 
--- Order of the published copies of a live root, the highest numbered being the newest.
 CREATE TABLE revisions (
-  -- Namespace of the revision resource.
   namespace_id UUID NOT NULL,
-  -- Identifier of the revision resource within its namespace.
   id UUID NOT NULL,
-  -- Resource category of the revision, always `revision`.
   kind authz.resource_kind GENERATED ALWAYS AS ('revision'::authz.resource_kind) STORED NOT NULL,
-  -- Namespace of the live root the revision was published from.
   root_namespace_id UUID NOT NULL,
-  -- Identifier of the live root the revision was published from.
   root_id UUID NOT NULL,
-  -- Position of the revision among its live root's revisions, starting at one.
   number BIGINT NOT NULL CHECK (number > 0),
   PRIMARY KEY (namespace_id, id),
   UNIQUE (root_namespace_id, root_id, number),
@@ -406,68 +399,63 @@ CREATE TABLE revisions (
   FOREIGN KEY (namespace_id, id, root_namespace_id, root_id)
     REFERENCES resources (namespace_id, id, parent_namespace_id, parent_id) ON DELETE CASCADE
 );
+COMMENT ON TABLE revisions IS 'Order of the published copies of a live root, the highest numbered being the newest.';
+COMMENT ON COLUMN revisions.namespace_id IS 'Namespace of the revision resource.';
+COMMENT ON COLUMN revisions.id IS 'Identifier of the revision resource within its namespace.';
+COMMENT ON COLUMN revisions.kind IS 'Resource category of the revision, always `revision`.';
+COMMENT ON COLUMN revisions.root_namespace_id IS 'Namespace of the live root the revision was published from.';
+COMMENT ON COLUMN revisions.root_id IS 'Identifier of the live root the revision was published from.';
+COMMENT ON COLUMN revisions.number IS 'Position of the revision among its live root''s revisions, starting at one.';
 ALTER TABLE revisions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE revisions FORCE ROW LEVEL SECURITY;
 
 -- How a submission was closed.
 CREATE TYPE authz.submission_outcome AS ENUM ('accepted', 'dismissed', 'withdrawn');
 
--- The closing decision of a submission, absent while the submission is open.
 CREATE TABLE submission_decisions (
-  -- Namespace of the decided submission.
   namespace_id UUID NOT NULL,
-  -- Identifier of the decided submission.
   id UUID NOT NULL,
-  -- Resource category of the decided submission, always `submission`.
   kind authz.resource_kind GENERATED ALWAYS AS ('submission'::authz.resource_kind) STORED NOT NULL,
-  -- How the submission was closed, one of `accepted`, `dismissed` or `withdrawn`.
   outcome authz.submission_outcome NOT NULL,
-  -- Identity of the user who decided, absent when an installation decided alone.
   decided_by_id UUID,
-  -- Namespace of the installation that decided, alone or acting for the user.
   decided_by_installation_namespace_id UUID,
-  -- Identifier of the installation that decided, alone or acting for the user.
   decided_by_installation_id UUID,
-  -- Time of the decision.
   decided_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  -- Namespace of the proposal the decision was taken on, which closing deletes.
   proposal_namespace_id UUID NOT NULL,
-  -- Identifier of the proposal the decision was taken on, which closing deletes.
   proposal_id UUID NOT NULL,
   PRIMARY KEY (namespace_id, id),
   CHECK ((decided_by_installation_namespace_id IS NULL) = (decided_by_installation_id IS NULL)),
   CHECK (decided_by_id IS NOT NULL OR decided_by_installation_id IS NOT NULL),
   FOREIGN KEY (namespace_id, id, kind) REFERENCES resources (namespace_id, id, kind) ON DELETE CASCADE
 );
+COMMENT ON TABLE submission_decisions IS 'The closing decision of a submission, absent while the submission is open.';
+COMMENT ON COLUMN submission_decisions.namespace_id IS 'Namespace of the decided submission.';
+COMMENT ON COLUMN submission_decisions.id IS 'Identifier of the decided submission.';
+COMMENT ON COLUMN submission_decisions.kind IS 'Resource category of the decided submission, always `submission`.';
+COMMENT ON COLUMN submission_decisions.outcome IS 'How the submission was closed, one of `accepted`, `dismissed` or `withdrawn`.';
+COMMENT ON COLUMN submission_decisions.decided_by_id IS 'Identity of the user who decided, absent when an installation decided alone.';
+COMMENT ON COLUMN submission_decisions.decided_by_installation_namespace_id IS 'Namespace of the installation that decided, alone or acting for the user.';
+COMMENT ON COLUMN submission_decisions.decided_by_installation_id IS 'Identifier of the installation that decided, alone or acting for the user.';
+COMMENT ON COLUMN submission_decisions.decided_at IS 'Time of the decision.';
+COMMENT ON COLUMN submission_decisions.proposal_namespace_id IS 'Namespace of the proposal the decision was taken on, which closing deletes.';
+COMMENT ON COLUMN submission_decisions.proposal_id IS 'Identifier of the proposal the decision was taken on, which closing deletes.';
 ALTER TABLE submission_decisions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE submission_decisions FORCE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE savepoints, proposals, revisions, submission_decisions
   FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
 
--- Resource roles assigned to non-user grantees.
 CREATE TABLE grants (
-  -- Namespace of the resource covered by the grant.
   resource_namespace_id UUID NOT NULL,
-  -- Identifier of the resource covered by the grant.
   resource_id UUID NOT NULL,
-  -- Kind of the resource covered by the grant.
   resource_kind authz.resource_kind NOT NULL,
-  -- Namespace of the organization containing the granted resource.
   organization_namespace_id UUID NOT NULL,
-  -- Identifier of the organization containing the granted resource.
   organization_id UUID NOT NULL,
-  -- Namespace of the principal receiving the grant.
   grantee_namespace_id UUID NOT NULL,
-  -- Identifier of the principal receiving the grant.
   grantee_id UUID NOT NULL,
-  -- Grantee category used to restrict audience and link privileges.
   grantee_kind authz.grantee_kind NOT NULL,
-  -- Granted access level, one of `reader`, `writer` or `admin`.
   role authz.role NOT NULL,
-  -- Grant expiration time, absent for an indefinite grant.
   expires_at TIMESTAMPTZ,
-  -- Resource archive state maintained through cascading updates.
   resource_archived BOOLEAN NOT NULL DEFAULT FALSE,
   PRIMARY KEY (resource_namespace_id, resource_id, grantee_namespace_id, grantee_id),
   CONSTRAINT grants_resource_fkey
@@ -479,6 +467,18 @@ CREATE TABLE grants (
   FOREIGN KEY (grantee_namespace_id, grantee_id, grantee_kind) REFERENCES grantees (namespace_id, id, kind) ON DELETE CASCADE,
   CHECK (grantee_kind NOT IN ('everyone'::authz.grantee_kind, 'signed_in'::authz.grantee_kind, 'link'::authz.grantee_kind) OR role < 'admin'::authz.role)
 );
+COMMENT ON TABLE grants IS 'Resource roles assigned to non-user grantees.';
+COMMENT ON COLUMN grants.resource_namespace_id IS 'Namespace of the resource covered by the grant.';
+COMMENT ON COLUMN grants.resource_id IS 'Identifier of the resource covered by the grant.';
+COMMENT ON COLUMN grants.resource_kind IS 'Kind of the resource covered by the grant.';
+COMMENT ON COLUMN grants.organization_namespace_id IS 'Namespace of the organization containing the granted resource.';
+COMMENT ON COLUMN grants.organization_id IS 'Identifier of the organization containing the granted resource.';
+COMMENT ON COLUMN grants.grantee_namespace_id IS 'Namespace of the principal receiving the grant.';
+COMMENT ON COLUMN grants.grantee_id IS 'Identifier of the principal receiving the grant.';
+COMMENT ON COLUMN grants.grantee_kind IS 'Grantee category used to restrict audience and link privileges.';
+COMMENT ON COLUMN grants.role IS 'Granted access level, one of `reader`, `writer` or `admin`.';
+COMMENT ON COLUMN grants.expires_at IS 'Grant expiration time, absent for an indefinite grant.';
+COMMENT ON COLUMN grants.resource_archived IS 'Resource archive state maintained through cascading updates.';
 -- Supports caller grantee access checks and cascading grantee deletion.
 CREATE INDEX ON grants (grantee_namespace_id, grantee_id);
 -- Supports the organization grants of a caller grantee.
@@ -486,25 +486,15 @@ CREATE INDEX ON grants (grantee_namespace_id, grantee_id) WHERE resource_kind = 
 ALTER TABLE grants ENABLE ROW LEVEL SECURITY;
 ALTER TABLE grants FORCE ROW LEVEL SECURITY;
 
--- Resource roles granted directly to individual users.
 CREATE TABLE user_grants (
-  -- Namespace of the resource covered by the user grant.
   resource_namespace_id UUID NOT NULL,
-  -- Identifier of the resource covered by the user grant.
   resource_id UUID NOT NULL,
-  -- Kind of the resource covered by the user grant.
   resource_kind authz.resource_kind NOT NULL,
-  -- Namespace of the organization containing the granted resource.
   organization_namespace_id UUID NOT NULL,
-  -- Identifier of the organization containing the granted resource.
   organization_id UUID NOT NULL,
-  -- Identity of the user receiving access.
   user_id UUID NOT NULL REFERENCES users (id) ON DELETE CASCADE,
-  -- User access level, one of `reader`, `writer` or `admin`.
   role authz.role NOT NULL,
-  -- User grant expiration time, absent for indefinite access.
   expires_at TIMESTAMPTZ,
-  -- Resource archive state maintained through cascading updates.
   resource_archived BOOLEAN NOT NULL DEFAULT FALSE,
   PRIMARY KEY (resource_namespace_id, resource_id, user_id),
   CONSTRAINT user_grants_resource_fkey
@@ -514,6 +504,16 @@ CREATE TABLE user_grants (
     FOREIGN KEY (resource_namespace_id, resource_id, resource_archived)
     REFERENCES resources (namespace_id, id, archived) ON UPDATE CASCADE DEFERRABLE INITIALLY DEFERRED
 );
+COMMENT ON TABLE user_grants IS 'Resource roles granted directly to individual users.';
+COMMENT ON COLUMN user_grants.resource_namespace_id IS 'Namespace of the resource covered by the user grant.';
+COMMENT ON COLUMN user_grants.resource_id IS 'Identifier of the resource covered by the user grant.';
+COMMENT ON COLUMN user_grants.resource_kind IS 'Kind of the resource covered by the user grant.';
+COMMENT ON COLUMN user_grants.organization_namespace_id IS 'Namespace of the organization containing the granted resource.';
+COMMENT ON COLUMN user_grants.organization_id IS 'Identifier of the organization containing the granted resource.';
+COMMENT ON COLUMN user_grants.user_id IS 'Identity of the user receiving access.';
+COMMENT ON COLUMN user_grants.role IS 'User access level, one of `reader`, `writer` or `admin`.';
+COMMENT ON COLUMN user_grants.expires_at IS 'User grant expiration time, absent for indefinite access.';
+COMMENT ON COLUMN user_grants.resource_archived IS 'Resource archive state maintained through cascading updates.';
 -- Supports direct user access checks and cascading user deletion.
 CREATE INDEX ON user_grants (user_id);
 -- Supports a user's organization grants.
@@ -521,28 +521,28 @@ CREATE INDEX ON user_grants (user_id) WHERE resource_kind = 'organization';
 ALTER TABLE user_grants ENABLE ROW LEVEL SECURITY;
 ALTER TABLE user_grants FORCE ROW LEVEL SECURITY;
 
--- Revocable share-link identities used as grant recipients.
 CREATE TABLE share_links (
-  -- Namespace containing the share-link grantee.
   namespace_id UUID NOT NULL,
-  -- Share-link identifier within its namespace.
   id UUID NOT NULL,
-  -- Generated `link` discriminator for the grantee reference.
   kind authz.grantee_kind GENERATED ALWAYS AS ('link') STORED NOT NULL,
-  -- Namespace of the organization containing the share link.
   organization_namespace_id UUID NOT NULL,
-  -- Identifier of the organization containing the share link.
   organization_id UUID NOT NULL,
-  -- Link expiration time, absent for a link without an expiration.
   expires_at TIMESTAMPTZ,
-  -- Time of link revocation, absent while unrevoked.
   revoked_at TIMESTAMPTZ,
-  -- Identity of the user who created the share link.
   created_by_id UUID NOT NULL,
   PRIMARY KEY (namespace_id, id),
   FOREIGN KEY (namespace_id, id, kind) REFERENCES grantees (namespace_id, id, kind) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
   FOREIGN KEY (organization_namespace_id, organization_id) REFERENCES organizations (namespace_id, id) ON DELETE CASCADE
 );
+COMMENT ON TABLE share_links IS 'Revocable share-link identities used as grant recipients.';
+COMMENT ON COLUMN share_links.namespace_id IS 'Namespace containing the share-link grantee.';
+COMMENT ON COLUMN share_links.id IS 'Share-link identifier within its namespace.';
+COMMENT ON COLUMN share_links.kind IS 'Generated `link` discriminator for the grantee reference.';
+COMMENT ON COLUMN share_links.organization_namespace_id IS 'Namespace of the organization containing the share link.';
+COMMENT ON COLUMN share_links.organization_id IS 'Identifier of the organization containing the share link.';
+COMMENT ON COLUMN share_links.expires_at IS 'Link expiration time, absent for a link without an expiration.';
+COMMENT ON COLUMN share_links.revoked_at IS 'Time of link revocation, absent while unrevoked.';
+COMMENT ON COLUMN share_links.created_by_id IS 'Identity of the user who created the share link.';
 -- Supports organization-admin link access and cascading organization deletion.
 CREATE INDEX ON share_links (organization_namespace_id, organization_id);
 -- Supports creator visibility and revocation of share links.
@@ -550,18 +550,18 @@ CREATE INDEX ON share_links (created_by_id);
 ALTER TABLE share_links ENABLE ROW LEVEL SECURITY;
 ALTER TABLE share_links FORCE ROW LEVEL SECURITY;
 
--- Organization-specific access blocks for user identities.
 CREATE TABLE user_blocks (
-  -- Namespace of the organization applying the user block.
   organization_namespace_id UUID NOT NULL,
-  -- Identifier of the organization applying the user block.
   organization_id UUID NOT NULL,
-  -- Identity of the blocked user.
   user_id UUID NOT NULL,
-  -- User block expiration time, absent for an indefinite block.
   expires_at TIMESTAMPTZ,
   PRIMARY KEY (organization_namespace_id, organization_id, user_id)
 );
+COMMENT ON TABLE user_blocks IS 'Organization-specific access blocks for user identities.';
+COMMENT ON COLUMN user_blocks.organization_namespace_id IS 'Namespace of the organization applying the user block.';
+COMMENT ON COLUMN user_blocks.organization_id IS 'Identifier of the organization applying the user block.';
+COMMENT ON COLUMN user_blocks.user_id IS 'Identity of the blocked user.';
+COMMENT ON COLUMN user_blocks.expires_at IS 'User block expiration time, absent for an indefinite block.';
 -- Supports caller block lookups across organizations.
 CREATE INDEX ON user_blocks (user_id);
 ALTER TABLE user_blocks ENABLE ROW LEVEL SECURITY;
@@ -570,74 +570,74 @@ ALTER TABLE user_blocks FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE grants, user_grants, share_links, user_blocks
   FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
 
--- Registered applications owned by organizations.
 CREATE TABLE apps (
-  -- Namespace containing the application.
   namespace_id UUID NOT NULL,
-  -- Application identifier within its namespace.
   id UUID NOT NULL,
-  -- Namespace of the organization owning the application.
   organization_namespace_id UUID NOT NULL,
-  -- Identifier of the organization owning the application.
   organization_id UUID NOT NULL,
-  -- Nonempty application name, limited to 200 characters.
   name TEXT NOT NULL CHECK (name <> '' AND length(name) <= 200),
-  -- Optional 32-byte application public key.
   public_key BYTEA CHECK (octet_length(public_key) = 32),
-  -- Whether the application is visible to signed-in and anonymous callers.
   listed BOOLEAN NOT NULL DEFAULT FALSE,
   PRIMARY KEY (namespace_id, id),
   UNIQUE (organization_namespace_id, organization_id, namespace_id, id),
   FOREIGN KEY (organization_namespace_id, organization_id) REFERENCES organizations (namespace_id, id) ON DELETE CASCADE
 );
+COMMENT ON TABLE apps IS 'Registered applications owned by organizations.';
+COMMENT ON COLUMN apps.namespace_id IS 'Namespace containing the application.';
+COMMENT ON COLUMN apps.id IS 'Application identifier within its namespace.';
+COMMENT ON COLUMN apps.organization_namespace_id IS 'Namespace of the organization owning the application.';
+COMMENT ON COLUMN apps.organization_id IS 'Identifier of the organization owning the application.';
+COMMENT ON COLUMN apps.name IS 'Nonempty application name, limited to 200 characters.';
+COMMENT ON COLUMN apps.public_key IS 'Optional 32-byte application public key.';
+COMMENT ON COLUMN apps.listed IS 'Whether the application is visible to signed-in and anonymous callers.';
 ALTER TABLE apps ENABLE ROW LEVEL SECURITY;
 ALTER TABLE apps FORCE ROW LEVEL SECURITY;
 
--- Application wake endpoints associated with their owning organizations.
 CREATE TABLE app_wake_endpoints (
-  -- Namespace of the application to wake.
   app_namespace_id UUID NOT NULL,
-  -- Identifier of the application to wake.
   app_id UUID NOT NULL,
-  -- Namespace of the organization owning the endpoint's application.
   organization_namespace_id UUID NOT NULL,
-  -- Identifier of the organization owning the endpoint's application.
   organization_id UUID NOT NULL,
-  -- HTTPS wake endpoint address, limited to 2048 characters.
   wake_url TEXT NOT NULL CHECK ((wake_url ~ '^https://[^[:space:]/?#]+') AND length(wake_url) <= 2048),
   PRIMARY KEY (app_namespace_id, app_id),
   FOREIGN KEY (organization_namespace_id, organization_id, app_namespace_id, app_id)
     REFERENCES apps (organization_namespace_id, organization_id, namespace_id, id) ON DELETE CASCADE
 );
+COMMENT ON TABLE app_wake_endpoints IS 'Application wake endpoints associated with their owning organizations.';
+COMMENT ON COLUMN app_wake_endpoints.app_namespace_id IS 'Namespace of the application to wake.';
+COMMENT ON COLUMN app_wake_endpoints.app_id IS 'Identifier of the application to wake.';
+COMMENT ON COLUMN app_wake_endpoints.organization_namespace_id IS 'Namespace of the organization owning the endpoint''s application.';
+COMMENT ON COLUMN app_wake_endpoints.organization_id IS 'Identifier of the organization owning the endpoint''s application.';
+COMMENT ON COLUMN app_wake_endpoints.wake_url IS 'HTTPS wake endpoint address, limited to 2048 characters.';
 -- Supports endpoint lookups by owning organization and cascading application deletion.
 CREATE INDEX ON app_wake_endpoints (organization_namespace_id, organization_id, app_namespace_id, app_id);
 ALTER TABLE app_wake_endpoints ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app_wake_endpoints FORCE ROW LEVEL SECURITY;
 
--- Expiring hashed codes for application registration.
 CREATE TABLE app_registration_codes (
-  -- Namespace containing the registration code.
   namespace_id UUID NOT NULL,
-  -- Registration code identifier within its namespace.
   id UUID NOT NULL,
-  -- Namespace of the application being registered.
   app_namespace_id UUID NOT NULL,
-  -- Identifier of the application being registered.
   app_id UUID NOT NULL,
-  -- Namespace of the organization owning the registering application.
   organization_namespace_id UUID NOT NULL,
-  -- Identifier of the organization owning the registering application.
   organization_id UUID NOT NULL,
-  -- 32-byte hash of the registration code.
   code_hash BYTEA NOT NULL CHECK (octet_length(code_hash) = 32),
-  -- Identity of the user who issued the registration code.
   created_by_id UUID NOT NULL,
-  -- Code expiration time, required to fall within one hour of validation.
   expires_at TIMESTAMPTZ NOT NULL,
   PRIMARY KEY (namespace_id, id),
   FOREIGN KEY (organization_namespace_id, organization_id, app_namespace_id, app_id)
     REFERENCES apps (organization_namespace_id, organization_id, namespace_id, id) ON DELETE CASCADE
 );
+COMMENT ON TABLE app_registration_codes IS 'Expiring hashed codes for application registration.';
+COMMENT ON COLUMN app_registration_codes.namespace_id IS 'Namespace containing the registration code.';
+COMMENT ON COLUMN app_registration_codes.id IS 'Registration code identifier within its namespace.';
+COMMENT ON COLUMN app_registration_codes.app_namespace_id IS 'Namespace of the application being registered.';
+COMMENT ON COLUMN app_registration_codes.app_id IS 'Identifier of the application being registered.';
+COMMENT ON COLUMN app_registration_codes.organization_namespace_id IS 'Namespace of the organization owning the registering application.';
+COMMENT ON COLUMN app_registration_codes.organization_id IS 'Identifier of the organization owning the registering application.';
+COMMENT ON COLUMN app_registration_codes.code_hash IS '32-byte hash of the registration code.';
+COMMENT ON COLUMN app_registration_codes.created_by_id IS 'Identity of the user who issued the registration code.';
+COMMENT ON COLUMN app_registration_codes.expires_at IS 'Code expiration time, required to fall within one hour of validation.';
 -- Supports registration-code cleanup when the owning application is deleted.
 CREATE INDEX ON app_registration_codes (organization_namespace_id, organization_id, app_namespace_id, app_id);
 -- Supports registration-code visibility for the issuing user.
@@ -645,72 +645,62 @@ CREATE INDEX ON app_registration_codes (created_by_id);
 ALTER TABLE app_registration_codes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app_registration_codes FORCE ROW LEVEL SECURITY;
 
--- Published versions of an application's table access list.
 CREATE TABLE app_list_versions (
-  -- Namespace of the application publishing the list.
   app_namespace_id UUID NOT NULL,
-  -- Identifier of the application publishing the list.
   app_id UUID NOT NULL,
-  -- Namespace of the organization owning the publishing application.
   organization_namespace_id UUID NOT NULL,
-  -- Identifier of the organization owning the publishing application.
   organization_id UUID NOT NULL,
-  -- Positive version number identifying this application's access list.
   version BIGINT NOT NULL CHECK (version > 0),
   PRIMARY KEY (app_namespace_id, app_id, version),
   UNIQUE (organization_namespace_id, organization_id, app_namespace_id, app_id, version),
   FOREIGN KEY (organization_namespace_id, organization_id, app_namespace_id, app_id)
     REFERENCES apps (organization_namespace_id, organization_id, namespace_id, id) ON DELETE CASCADE
 );
+COMMENT ON TABLE app_list_versions IS 'Published versions of an application''s table access list.';
+COMMENT ON COLUMN app_list_versions.app_namespace_id IS 'Namespace of the application publishing the list.';
+COMMENT ON COLUMN app_list_versions.app_id IS 'Identifier of the application publishing the list.';
+COMMENT ON COLUMN app_list_versions.organization_namespace_id IS 'Namespace of the organization owning the publishing application.';
+COMMENT ON COLUMN app_list_versions.organization_id IS 'Identifier of the organization owning the publishing application.';
+COMMENT ON COLUMN app_list_versions.version IS 'Positive version number identifying this application''s access list.';
 ALTER TABLE app_list_versions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app_list_versions FORCE ROW LEVEL SECURITY;
 
--- Requested table operations within a published application access list.
 CREATE TABLE app_list_entries (
-  -- Namespace of the application requesting table access.
   app_namespace_id UUID NOT NULL,
-  -- Identifier of the application requesting table access.
   app_id UUID NOT NULL,
-  -- Namespace of the organization owning the requesting application.
   organization_namespace_id UUID NOT NULL,
-  -- Identifier of the organization owning the requesting application.
   organization_id UUID NOT NULL,
-  -- Published access-list version containing this entry.
   version BIGINT NOT NULL,
-  -- Lowercase table identifier covered by the entry, limited to 63 characters.
   table_name TEXT NOT NULL CHECK ((table_name ~ '^[a-z_][a-z0-9_]*$') AND length(table_name) <= 63),
-  -- Requested operation, one of `read`, `insert`, `update` or `delete`.
   verb authz.list_verb NOT NULL,
-  -- Whether table access requires optional acceptance by the installation.
   optional BOOLEAN NOT NULL,
   PRIMARY KEY (app_namespace_id, app_id, version, table_name, verb),
   FOREIGN KEY (organization_namespace_id, organization_id, app_namespace_id, app_id, version)
     REFERENCES app_list_versions (organization_namespace_id, organization_id, app_namespace_id, app_id, version) ON DELETE CASCADE
 );
+COMMENT ON TABLE app_list_entries IS 'Requested table operations within a published application access list.';
+COMMENT ON COLUMN app_list_entries.app_namespace_id IS 'Namespace of the application requesting table access.';
+COMMENT ON COLUMN app_list_entries.app_id IS 'Identifier of the application requesting table access.';
+COMMENT ON COLUMN app_list_entries.organization_namespace_id IS 'Namespace of the organization owning the requesting application.';
+COMMENT ON COLUMN app_list_entries.organization_id IS 'Identifier of the organization owning the requesting application.';
+COMMENT ON COLUMN app_list_entries.version IS 'Published access-list version containing this entry.';
+COMMENT ON COLUMN app_list_entries.table_name IS 'Lowercase table identifier covered by the entry, limited to 63 characters.';
+COMMENT ON COLUMN app_list_entries.verb IS 'Requested operation, one of `read`, `insert`, `update` or `delete`.';
+COMMENT ON COLUMN app_list_entries.optional IS 'Whether table access requires optional acceptance by the installation.';
 -- Supports access-list entry cleanup when a published version is deleted.
 CREATE INDEX ON app_list_entries (organization_namespace_id, organization_id, app_namespace_id, app_id, version);
 ALTER TABLE app_list_entries ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app_list_entries FORCE ROW LEVEL SECURITY;
 
--- `owned_namespace_id` is the namespace the installation creates in when it acts alone.
 CREATE TABLE app_installations (
-  -- Namespace containing the installation grantee.
   namespace_id UUID NOT NULL,
-  -- Installation identifier within its namespace.
   id UUID NOT NULL,
-  -- Generated `installation` discriminator for the grantee reference.
   kind authz.grantee_kind GENERATED ALWAYS AS ('installation') STORED NOT NULL,
-  -- Namespace of the installed application.
   app_namespace_id UUID NOT NULL,
-  -- Identifier of the installed application.
   app_id UUID NOT NULL,
-  -- Namespace of the organization hosting the installation.
   organization_namespace_id UUID NOT NULL,
-  -- Identifier of the organization hosting the installation.
   organization_id UUID NOT NULL,
-  -- Exclusive namespace in which the installation creates objects when acting alone.
   owned_namespace_id UUID NOT NULL UNIQUE DEFAULT gen_random_uuid(),
-  -- Published application access-list version accepted by the installation.
   accepted_version BIGINT NOT NULL,
   PRIMARY KEY (namespace_id, id),
   UNIQUE (organization_namespace_id, organization_id, namespace_id, id),
@@ -719,106 +709,116 @@ CREATE TABLE app_installations (
   FOREIGN KEY (organization_namespace_id, organization_id) REFERENCES organizations (namespace_id, id) ON DELETE CASCADE,
   FOREIGN KEY (owned_namespace_id) REFERENCES namespaces (id) DEFERRABLE INITIALLY DEFERRED
 );
+COMMENT ON TABLE app_installations IS '`owned_namespace_id` is the namespace the installation creates in when it acts alone.';
+COMMENT ON COLUMN app_installations.namespace_id IS 'Namespace containing the installation grantee.';
+COMMENT ON COLUMN app_installations.id IS 'Installation identifier within its namespace.';
+COMMENT ON COLUMN app_installations.kind IS 'Generated `installation` discriminator for the grantee reference.';
+COMMENT ON COLUMN app_installations.app_namespace_id IS 'Namespace of the installed application.';
+COMMENT ON COLUMN app_installations.app_id IS 'Identifier of the installed application.';
+COMMENT ON COLUMN app_installations.organization_namespace_id IS 'Namespace of the organization hosting the installation.';
+COMMENT ON COLUMN app_installations.organization_id IS 'Identifier of the organization hosting the installation.';
+COMMENT ON COLUMN app_installations.owned_namespace_id IS 'Exclusive namespace in which the installation creates objects when acting alone.';
+COMMENT ON COLUMN app_installations.accepted_version IS 'Published application access-list version accepted by the installation.';
 -- Supports installation lookups by application and cascading access-list version deletion.
 CREATE INDEX ON app_installations (app_namespace_id, app_id, accepted_version);
 ALTER TABLE app_installations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app_installations FORCE ROW LEVEL SECURITY;
 
--- Per-resource-category ceilings on installation access roles.
 CREATE TABLE installation_permissions (
-  -- Namespace of the installation whose access is capped.
   installation_namespace_id UUID NOT NULL,
-  -- Identifier of the installation whose access is capped.
   installation_id UUID NOT NULL,
-  -- Namespace of the organization hosting the capped installation.
   organization_namespace_id UUID NOT NULL,
-  -- Identifier of the organization hosting the capped installation.
   organization_id UUID NOT NULL,
-  -- Live resource category to which the role ceiling applies, which an ownable's copies share.
   kind authz.resource_kind NOT NULL,
-  -- Highest permitted access level, one of `reader`, `writer` or `admin`.
   max_role authz.role NOT NULL,
   PRIMARY KEY (installation_namespace_id, installation_id, kind),
   CHECK (kind IN ('organization'::authz.resource_kind, 'folder'::authz.resource_kind, 'project'::authz.resource_kind, 'ownable'::authz.resource_kind)),
   FOREIGN KEY (organization_namespace_id, organization_id, installation_namespace_id, installation_id)
     REFERENCES app_installations (organization_namespace_id, organization_id, namespace_id, id) ON DELETE CASCADE
 );
+COMMENT ON TABLE installation_permissions IS 'Per-resource-category ceilings on installation access roles.';
+COMMENT ON COLUMN installation_permissions.installation_namespace_id IS 'Namespace of the installation whose access is capped.';
+COMMENT ON COLUMN installation_permissions.installation_id IS 'Identifier of the installation whose access is capped.';
+COMMENT ON COLUMN installation_permissions.organization_namespace_id IS 'Namespace of the organization hosting the capped installation.';
+COMMENT ON COLUMN installation_permissions.organization_id IS 'Identifier of the organization hosting the capped installation.';
+COMMENT ON COLUMN installation_permissions.kind IS 'Live resource category to which the role ceiling applies, which an ownable''s copies share.';
+COMMENT ON COLUMN installation_permissions.max_role IS 'Highest permitted access level, one of `reader`, `writer` or `admin`.';
 ALTER TABLE installation_permissions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE installation_permissions FORCE ROW LEVEL SECURITY;
 
--- Organization access blocks for installed applications.
 CREATE TABLE installation_blocks (
-  -- Namespace of the organization blocking the installation.
   organization_namespace_id UUID NOT NULL,
-  -- Identifier of the organization blocking the installation.
   organization_id UUID NOT NULL,
-  -- Namespace of the blocked installation.
   installation_namespace_id UUID NOT NULL,
-  -- Identifier of the blocked installation.
   installation_id UUID NOT NULL,
-  -- Installation block expiration time, absent for an indefinite block.
   expires_at TIMESTAMPTZ,
   PRIMARY KEY (installation_namespace_id, installation_id),
   FOREIGN KEY (organization_namespace_id, organization_id, installation_namespace_id, installation_id)
     REFERENCES app_installations (organization_namespace_id, organization_id, namespace_id, id) ON DELETE CASCADE
 );
+COMMENT ON TABLE installation_blocks IS 'Organization access blocks for installed applications.';
+COMMENT ON COLUMN installation_blocks.organization_namespace_id IS 'Namespace of the organization blocking the installation.';
+COMMENT ON COLUMN installation_blocks.organization_id IS 'Identifier of the organization blocking the installation.';
+COMMENT ON COLUMN installation_blocks.installation_namespace_id IS 'Namespace of the blocked installation.';
+COMMENT ON COLUMN installation_blocks.installation_id IS 'Identifier of the blocked installation.';
+COMMENT ON COLUMN installation_blocks.expires_at IS 'Installation block expiration time, absent for an indefinite block.';
 ALTER TABLE installation_blocks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE installation_blocks FORCE ROW LEVEL SECURITY;
 
--- Optional application tables explicitly accepted by an installation.
 CREATE TABLE installation_optional_tables (
-  -- Namespace of the installation accepting optional access.
   installation_namespace_id UUID NOT NULL,
-  -- Identifier of the installation accepting optional access.
   installation_id UUID NOT NULL,
-  -- Namespace of the organization hosting the accepting installation.
   organization_namespace_id UUID NOT NULL,
-  -- Identifier of the organization hosting the accepting installation.
   organization_id UUID NOT NULL,
-  -- Accepted optional table identifier from the installation's access-list version.
   table_name TEXT NOT NULL CHECK ((table_name ~ '^[a-z_][a-z0-9_]*$') AND length(table_name) <= 63),
   PRIMARY KEY (installation_namespace_id, installation_id, table_name),
   FOREIGN KEY (organization_namespace_id, organization_id, installation_namespace_id, installation_id)
     REFERENCES app_installations (organization_namespace_id, organization_id, namespace_id, id) ON DELETE CASCADE
 );
+COMMENT ON TABLE installation_optional_tables IS 'Optional application tables explicitly accepted by an installation.';
+COMMENT ON COLUMN installation_optional_tables.installation_namespace_id IS 'Namespace of the installation accepting optional access.';
+COMMENT ON COLUMN installation_optional_tables.installation_id IS 'Identifier of the installation accepting optional access.';
+COMMENT ON COLUMN installation_optional_tables.organization_namespace_id IS 'Namespace of the organization hosting the accepting installation.';
+COMMENT ON COLUMN installation_optional_tables.organization_id IS 'Identifier of the organization hosting the accepting installation.';
+COMMENT ON COLUMN installation_optional_tables.table_name IS 'Accepted optional table identifier from the installation''s access-list version.';
 ALTER TABLE installation_optional_tables ENABLE ROW LEVEL SECURITY;
 ALTER TABLE installation_optional_tables FORCE ROW LEVEL SECURITY;
 
--- User consent for installations to act as delegated agents.
 CREATE TABLE agent_consents (
-  -- Identity of the user granting consent.
   user_id UUID NOT NULL REFERENCES users (id) ON DELETE CASCADE,
-  -- Namespace of the installation receiving consent.
   installation_namespace_id UUID NOT NULL,
-  -- Identifier of the installation receiving consent.
   installation_id UUID NOT NULL,
-  -- Namespace of the organization hosting the consented installation.
   organization_namespace_id UUID NOT NULL,
-  -- Identifier of the organization hosting the consented installation.
   organization_id UUID NOT NULL,
-  -- Consent expiration time, absent for indefinite consent.
   expires_at TIMESTAMPTZ,
-  -- Optional percentage of the user's agent allowance allocated to this installation.
   allowance_percent INTEGER CHECK (allowance_percent BETWEEN 0 AND 100),
   PRIMARY KEY (user_id, installation_namespace_id, installation_id),
   FOREIGN KEY (organization_namespace_id, organization_id, installation_namespace_id, installation_id)
     REFERENCES app_installations (organization_namespace_id, organization_id, namespace_id, id) ON DELETE CASCADE
 );
+COMMENT ON TABLE agent_consents IS 'User consent for installations to act as delegated agents.';
+COMMENT ON COLUMN agent_consents.user_id IS 'Identity of the user granting consent.';
+COMMENT ON COLUMN agent_consents.installation_namespace_id IS 'Namespace of the installation receiving consent.';
+COMMENT ON COLUMN agent_consents.installation_id IS 'Identifier of the installation receiving consent.';
+COMMENT ON COLUMN agent_consents.organization_namespace_id IS 'Namespace of the organization hosting the consented installation.';
+COMMENT ON COLUMN agent_consents.organization_id IS 'Identifier of the organization hosting the consented installation.';
+COMMENT ON COLUMN agent_consents.expires_at IS 'Consent expiration time, absent for indefinite consent.';
+COMMENT ON COLUMN agent_consents.allowance_percent IS 'Optional percentage of the user''s agent allowance allocated to this installation.';
 -- Supports consent cleanup when the receiving installation is deleted.
 CREATE INDEX ON agent_consents (organization_namespace_id, organization_id, installation_namespace_id, installation_id);
 ALTER TABLE agent_consents ENABLE ROW LEVEL SECURITY;
 ALTER TABLE agent_consents FORCE ROW LEVEL SECURITY;
 
--- Platform access blocks for registered application identities.
 CREATE TABLE app_blocks (
-  -- Namespace of the blocked application.
   app_namespace_id UUID NOT NULL,
-  -- Identifier of the blocked application.
   app_id UUID NOT NULL,
-  -- Application block expiration time, absent for an indefinite block.
   expires_at TIMESTAMPTZ,
   PRIMARY KEY (app_namespace_id, app_id)
 );
+COMMENT ON TABLE app_blocks IS 'Platform access blocks for registered application identities.';
+COMMENT ON COLUMN app_blocks.app_namespace_id IS 'Namespace of the blocked application.';
+COMMENT ON COLUMN app_blocks.app_id IS 'Identifier of the blocked application.';
+COMMENT ON COLUMN app_blocks.expires_at IS 'Application block expiration time, absent for an indefinite block.';
 ALTER TABLE app_blocks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app_blocks FORCE ROW LEVEL SECURITY;
 
@@ -826,68 +826,68 @@ REVOKE ALL ON TABLE apps, app_wake_endpoints, app_registration_codes, app_list_v
   app_installations, installation_permissions, installation_blocks, installation_optional_tables, agent_consents, app_blocks
   FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
 
--- No foreign keys, so the record outlives the rows, principals and organizations it names.
 CREATE TABLE audit_events (
-  -- Database-generated identifier for the organization audit event.
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  -- Time at which the audited change occurred.
   at TIMESTAMPTZ NOT NULL,
-  -- Namespace of the organization associated with the change.
   organization_namespace_id UUID NOT NULL,
-  -- Identifier of the organization associated with the change.
   organization_id UUID NOT NULL,
-  -- User identity associated with the change, when present.
   actor_id UUID,
-  -- Namespace of the acting installation, when present.
   installation_namespace_id UUID,
-  -- Identifier of the acting installation, when present.
   installation_id UUID,
-  -- Namespace of the resource the change concerns, absent when it concerns none.
   resource_namespace_id UUID,
-  -- Identifier of the resource the change concerns, absent when it concerns none.
   resource_id UUID,
-  -- Category of the resource the change concerns, absent when it concerns none.
   resource_kind authz.resource_kind,
-  -- Name of the changed table, limited to 63 characters.
   table_name TEXT NOT NULL CHECK (table_name <> '' AND length(table_name) <= 63),
-  -- Recorded operation, one of `INSERT`, `UPDATE` or `DELETE`.
   operation authz.audit_operation NOT NULL,
-  -- Row contents before the change, absent for an `INSERT`.
   old_row JSONB,
-  -- Row contents after the change, absent for a `DELETE`.
   new_row JSONB,
   CHECK ((installation_namespace_id IS NULL) = (installation_id IS NULL)),
   CHECK ((resource_namespace_id IS NULL) = (resource_id IS NULL) AND (resource_id IS NULL) = (resource_kind IS NULL)),
   CHECK ((operation = 'INSERT'::authz.audit_operation) = (old_row IS NULL) AND (operation = 'DELETE'::authz.audit_operation) = (new_row IS NULL))
 );
+COMMENT ON TABLE audit_events IS 'No foreign keys, so the record outlives the rows, principals and organizations it names.';
+COMMENT ON COLUMN audit_events.id IS 'Database-generated identifier for the organization audit event.';
+COMMENT ON COLUMN audit_events.at IS 'Time at which the audited change occurred.';
+COMMENT ON COLUMN audit_events.organization_namespace_id IS 'Namespace of the organization associated with the change.';
+COMMENT ON COLUMN audit_events.organization_id IS 'Identifier of the organization associated with the change.';
+COMMENT ON COLUMN audit_events.actor_id IS 'User identity associated with the change, when present.';
+COMMENT ON COLUMN audit_events.installation_namespace_id IS 'Namespace of the acting installation, when present.';
+COMMENT ON COLUMN audit_events.installation_id IS 'Identifier of the acting installation, when present.';
+COMMENT ON COLUMN audit_events.resource_namespace_id IS 'Namespace of the resource the change concerns, absent when it concerns none.';
+COMMENT ON COLUMN audit_events.resource_id IS 'Identifier of the resource the change concerns, absent when it concerns none.';
+COMMENT ON COLUMN audit_events.resource_kind IS 'Category of the resource the change concerns, absent when it concerns none.';
+COMMENT ON COLUMN audit_events.table_name IS 'Name of the changed table, limited to 63 characters.';
+COMMENT ON COLUMN audit_events.operation IS 'Recorded operation, one of `INSERT`, `UPDATE` or `DELETE`.';
+COMMENT ON COLUMN audit_events.old_row IS 'Row contents before the change, absent for an `INSERT`.';
+COMMENT ON COLUMN audit_events.new_row IS 'Row contents after the change, absent for a `DELETE`.';
 -- Supports chronological audit queries within an organization.
 CREATE INDEX ON audit_events (organization_namespace_id, organization_id, at);
 ALTER TABLE audit_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE audit_events FORCE ROW LEVEL SECURITY;
 
--- Changes to users, organizations and platform operators, which no organization can hold, since deleting an organization removes its admins.
 CREATE TABLE platform_audit_events (
-  -- Database-generated identifier for the platform audit event.
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  -- Time at which the audited platform change occurred.
   at TIMESTAMPTZ NOT NULL,
-  -- User identity associated with the platform change, when present.
   actor_id UUID,
-  -- Namespace of the installation acting on the platform, when present.
   installation_namespace_id UUID,
-  -- Identifier of the installation acting on the platform, when present.
   installation_id UUID,
-  -- Name of the changed platform table, limited to 63 characters.
   table_name TEXT NOT NULL CHECK (table_name <> '' AND length(table_name) <= 63),
-  -- Recorded platform operation, one of `INSERT`, `UPDATE` or `DELETE`.
   operation authz.audit_operation NOT NULL,
-  -- Platform row contents before the change, absent for an `INSERT`.
   old_row JSONB,
-  -- Platform row contents after the change, absent for a `DELETE`.
   new_row JSONB,
   CHECK ((installation_namespace_id IS NULL) = (installation_id IS NULL)),
   CHECK ((operation = 'INSERT'::authz.audit_operation) = (old_row IS NULL) AND (operation = 'DELETE'::authz.audit_operation) = (new_row IS NULL))
 );
+COMMENT ON TABLE platform_audit_events IS 'Changes to users, organizations and platform operators, which no organization can hold, since deleting an organization removes its admins.';
+COMMENT ON COLUMN platform_audit_events.id IS 'Database-generated identifier for the platform audit event.';
+COMMENT ON COLUMN platform_audit_events.at IS 'Time at which the audited platform change occurred.';
+COMMENT ON COLUMN platform_audit_events.actor_id IS 'User identity associated with the platform change, when present.';
+COMMENT ON COLUMN platform_audit_events.installation_namespace_id IS 'Namespace of the installation acting on the platform, when present.';
+COMMENT ON COLUMN platform_audit_events.installation_id IS 'Identifier of the installation acting on the platform, when present.';
+COMMENT ON COLUMN platform_audit_events.table_name IS 'Name of the changed platform table, limited to 63 characters.';
+COMMENT ON COLUMN platform_audit_events.operation IS 'Recorded platform operation, one of `INSERT`, `UPDATE` or `DELETE`.';
+COMMENT ON COLUMN platform_audit_events.old_row IS 'Platform row contents before the change, absent for an `INSERT`.';
+COMMENT ON COLUMN platform_audit_events.new_row IS 'Platform row contents after the change, absent for a `DELETE`.';
 -- Supports chronological platform audit queries.
 CREATE INDEX ON platform_audit_events (at);
 ALTER TABLE platform_audit_events ENABLE ROW LEVEL SECURITY;
@@ -4460,17 +4460,17 @@ ALTER FUNCTION authz_write.check_optional_table_acceptance() OWNER TO authz_writ
 ALTER FUNCTION authz_write.check_installation_optional_acceptance() OWNER TO authz_writer;
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA authz_write FROM PUBLIC, anon, authenticated, bot_installation, bot, delegated, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
 
--- Platform-wide user blocks imposed by operators or the abuse service.
 CREATE TABLE platform_user_blocks (
-  -- Identifier of the blocked user.
   id UUID PRIMARY KEY,
-  -- Time the block ends, or `NULL` for an indefinite block.
   expires_at TIMESTAMPTZ,
-  -- Why the block was imposed, a nonempty label of at most 255 characters.
   reason TEXT NOT NULL CHECK (reason <> '' AND length(reason) <= 255),
-  -- Login session the blocked behaviour happened on, or `NULL` when none.
   session_id UUID
 );
+COMMENT ON TABLE platform_user_blocks IS 'Platform-wide user blocks imposed by operators or the abuse service.';
+COMMENT ON COLUMN platform_user_blocks.id IS 'Identifier of the blocked user.';
+COMMENT ON COLUMN platform_user_blocks.expires_at IS 'Time the block ends, or `NULL` for an indefinite block.';
+COMMENT ON COLUMN platform_user_blocks.reason IS 'Why the block was imposed, a nonempty label of at most 255 characters.';
+COMMENT ON COLUMN platform_user_blocks.session_id IS 'Login session the blocked behaviour happened on, or `NULL` when none.';
 ALTER TABLE platform_user_blocks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE platform_user_blocks FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE platform_user_blocks
@@ -4671,110 +4671,110 @@ CREATE TYPE authz.account_operation AS ENUM (
   'bot_registered', 'bot_list_registered', 'bot_key_rotated', 'bot_removed', 'bot_login_refused'
 );
 
--- User login sessions with refresh credentials and expiration deadlines.
 CREATE TABLE login_sessions (
-  -- Session identifier supplied by the account service.
   id UUID PRIMARY KEY,
-  -- User who owns the login session.
   user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  -- Current 32-byte refresh credential hash checked during rotation.
   current_refresh_hash BYTEA NOT NULL CHECK (octet_length(current_refresh_hash) = 32),
-  -- Idle expiration time extended by successful refreshes within the absolute deadline.
   idle_deadline TIMESTAMPTZ NOT NULL,
-  -- Final expiration time that session refreshes cannot extend.
   absolute_deadline TIMESTAMPTZ NOT NULL,
-  -- Time the session was revoked, or `NULL` while unrevoked.
   revoked_at TIMESTAMPTZ,
-  -- Session creation time, defaulting to the current transaction time.
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  -- Time of the last successful refresh, or `NULL` before the first refresh.
   refreshed_at TIMESTAMPTZ,
-  -- Login provider name using lowercase letters, digits and underscores.
   provider TEXT NOT NULL CHECK (provider ~ '^[a-z][a-z0-9_]{0,62}$'),
-  -- HTTPS issuer address recorded when the session is created.
   issuer TEXT NOT NULL CHECK (issuer LIKE 'https://%' AND length(issuer) <= 2048),
   CHECK (created_at <= idle_deadline AND idle_deadline <= absolute_deadline),
   CHECK (refreshed_at >= created_at),
   CHECK (revoked_at >= created_at)
 );
+COMMENT ON TABLE login_sessions IS 'User login sessions with refresh credentials and expiration deadlines.';
+COMMENT ON COLUMN login_sessions.id IS 'Session identifier supplied by the account service.';
+COMMENT ON COLUMN login_sessions.user_id IS 'User who owns the login session.';
+COMMENT ON COLUMN login_sessions.current_refresh_hash IS 'Current 32-byte refresh credential hash checked during rotation.';
+COMMENT ON COLUMN login_sessions.idle_deadline IS 'Idle expiration time extended by successful refreshes within the absolute deadline.';
+COMMENT ON COLUMN login_sessions.absolute_deadline IS 'Final expiration time that session refreshes cannot extend.';
+COMMENT ON COLUMN login_sessions.revoked_at IS 'Time the session was revoked, or `NULL` while unrevoked.';
+COMMENT ON COLUMN login_sessions.created_at IS 'Session creation time, defaulting to the current transaction time.';
+COMMENT ON COLUMN login_sessions.refreshed_at IS 'Time of the last successful refresh, or `NULL` before the first refresh.';
+COMMENT ON COLUMN login_sessions.provider IS 'Login provider name using lowercase letters, digits and underscores.';
+COMMENT ON COLUMN login_sessions.issuer IS 'HTTPS issuer address recorded when the session is created.';
 -- Supports session visibility and bulk revocation by user, plus cascading user deletion.
 CREATE INDEX ON login_sessions(user_id);
 ALTER TABLE login_sessions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE login_sessions FORCE ROW LEVEL SECURITY;
 
--- Provider tokens stored for individual login sessions.
 CREATE TABLE login_provider_tokens (
-  -- Login session whose provider tokens are stored.
   id UUID PRIMARY KEY REFERENCES login_sessions(id) ON DELETE CASCADE,
-  -- HTTPS address of the token issuer.
   token_issuer TEXT NOT NULL CHECK (token_issuer LIKE 'https://%' AND length(token_issuer) <= 2048),
-  -- Nonempty provider access token of at most 16384 bytes.
   access_token TEXT NOT NULL CHECK (access_token <> '' AND octet_length(access_token) <= 16384),
-  -- Optional provider refresh token of at most 16384 bytes.
   refresh_token TEXT CHECK (refresh_token <> '' AND octet_length(refresh_token) <= 16384),
-  -- Provider token expiration time supplied by the account service, if known.
   expires_at TIMESTAMPTZ
 );
+COMMENT ON TABLE login_provider_tokens IS 'Provider tokens stored for individual login sessions.';
+COMMENT ON COLUMN login_provider_tokens.id IS 'Login session whose provider tokens are stored.';
+COMMENT ON COLUMN login_provider_tokens.token_issuer IS 'HTTPS address of the token issuer.';
+COMMENT ON COLUMN login_provider_tokens.access_token IS 'Nonempty provider access token of at most 16384 bytes.';
+COMMENT ON COLUMN login_provider_tokens.refresh_token IS 'Optional provider refresh token of at most 16384 bytes.';
+COMMENT ON COLUMN login_provider_tokens.expires_at IS 'Provider token expiration time supplied by the account service, if known.';
 ALTER TABLE login_provider_tokens ENABLE ROW LEVEL SECURITY;
 ALTER TABLE login_provider_tokens FORCE ROW LEVEL SECURITY;
 
--- Device public keys enrolled by users through active login sessions.
 CREATE TABLE device_enrolments (
-  -- SHA-256 digest of the enrolled public key.
   id BYTEA PRIMARY KEY CHECK (octet_length(id) = 32),
-  -- User who owns the enrolled device.
   user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  -- Login session used for enrolment or the latest renewal.
   session_id UUID NOT NULL,
-  -- Time the device was enrolled, defaulting to the current transaction time.
   enrolled_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  -- Time of enrolment or the most recent device renewal.
   last_seen TIMESTAMPTZ NOT NULL DEFAULT now(),
-  -- Time the enrolment was revoked, or `NULL` while unrevoked.
   revoked_at TIMESTAMPTZ,
-  -- Enrolled public key bytes, between 1 and 4096 bytes long.
   public_key BYTEA NOT NULL CHECK (octet_length(public_key) BETWEEN 1 AND 4096),
-  -- Attestation level of `chip-proven`, `app-attested` or `unproven`.
   attestation authz.device_attestation NOT NULL,
-  -- Whether the device scope permits every table and verb.
   unrestricted BOOLEAN NOT NULL DEFAULT false,
   UNIQUE (id, unrestricted),
   CHECK (last_seen >= enrolled_at),
   CHECK (revoked_at >= enrolled_at)
 );
+COMMENT ON TABLE device_enrolments IS 'Device public keys enrolled by users through active login sessions.';
+COMMENT ON COLUMN device_enrolments.id IS 'SHA-256 digest of the enrolled public key.';
+COMMENT ON COLUMN device_enrolments.user_id IS 'User who owns the enrolled device.';
+COMMENT ON COLUMN device_enrolments.session_id IS 'Login session used for enrolment or the latest renewal.';
+COMMENT ON COLUMN device_enrolments.enrolled_at IS 'Time the device was enrolled, defaulting to the current transaction time.';
+COMMENT ON COLUMN device_enrolments.last_seen IS 'Time of enrolment or the most recent device renewal.';
+COMMENT ON COLUMN device_enrolments.revoked_at IS 'Time the enrolment was revoked, or `NULL` while unrevoked.';
+COMMENT ON COLUMN device_enrolments.public_key IS 'Enrolled public key bytes, between 1 and 4096 bytes long.';
+COMMENT ON COLUMN device_enrolments.attestation IS 'Attestation level of `chip-proven`, `app-attested` or `unproven`.';
+COMMENT ON COLUMN device_enrolments.unrestricted IS 'Whether the device scope permits every table and verb.';
 -- Supports device listings and visibility by owner, plus cascading user deletion.
 CREATE INDEX ON device_enrolments(user_id);
 ALTER TABLE device_enrolments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE device_enrolments FORCE ROW LEVEL SECURITY;
 
--- Explicit table and verb permissions for restricted device enrolments.
 CREATE TABLE device_enrolment_scopes (
-  -- Restricted device enrolment receiving this permission.
   enrolment_id BYTEA NOT NULL,
-  -- Table name covered by the device permission.
   table_name TEXT NOT NULL CHECK ((table_name ~ '^[a-z_][a-z0-9_]*$') AND length(table_name) <= 63),
-  -- Operation permitted on the named table.
   verb authz.list_verb NOT NULL,
-  -- Constant `false` linking the permission only to a restricted enrolment.
   enrolment_unrestricted BOOLEAN NOT NULL GENERATED ALWAYS AS (false) STORED,
   PRIMARY KEY (enrolment_id, table_name, verb),
   FOREIGN KEY (enrolment_id, enrolment_unrestricted)
     REFERENCES device_enrolments(id, unrestricted) ON DELETE CASCADE ON UPDATE RESTRICT
 );
+COMMENT ON TABLE device_enrolment_scopes IS 'Explicit table and verb permissions for restricted device enrolments.';
+COMMENT ON COLUMN device_enrolment_scopes.enrolment_id IS 'Restricted device enrolment receiving this permission.';
+COMMENT ON COLUMN device_enrolment_scopes.table_name IS 'Table name covered by the device permission.';
+COMMENT ON COLUMN device_enrolment_scopes.verb IS 'Operation permitted on the named table.';
+COMMENT ON COLUMN device_enrolment_scopes.enrolment_unrestricted IS 'Constant `false` linking the permission only to a restricted enrolment.';
 ALTER TABLE device_enrolment_scopes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE device_enrolment_scopes FORCE ROW LEVEL SECURITY;
 
--- Issued device certificates linked to their enrolled public keys.
 CREATE TABLE device_certificates (
-  -- Certificate serial encoded in 16 bytes.
   id BYTEA PRIMARY KEY CHECK (octet_length(id) = 16),
-  -- Device enrolment certified by this certificate.
   enrolment_id BYTEA NOT NULL REFERENCES device_enrolments(id) ON DELETE CASCADE,
-  -- 32-byte identifier of the certificate issuer.
   issuer BYTEA NOT NULL CHECK (octet_length(issuer) = 32),
-  -- Time the issued certificate expires.
   expires_at TIMESTAMPTZ NOT NULL
 );
+COMMENT ON TABLE device_certificates IS 'Issued device certificates linked to their enrolled public keys.';
+COMMENT ON COLUMN device_certificates.id IS 'Certificate serial encoded in 16 bytes.';
+COMMENT ON COLUMN device_certificates.enrolment_id IS 'Device enrolment certified by this certificate.';
+COMMENT ON COLUMN device_certificates.issuer IS '32-byte identifier of the certificate issuer.';
+COMMENT ON COLUMN device_certificates.expires_at IS 'Time the issued certificate expires.';
 -- Supports device certificate listings, revocation retention and cascading enrolment deletion.
 CREATE INDEX ON device_certificates(enrolment_id);
 -- Supports certificate expiration queries within an issuer.
@@ -4782,70 +4782,51 @@ CREATE INDEX ON device_certificates(issuer, expires_at);
 ALTER TABLE device_certificates ENABLE ROW LEVEL SECURITY;
 ALTER TABLE device_certificates FORCE ROW LEVEL SECURITY;
 
--- Per-issuer counters used to allocate device certificate numbers.
 CREATE TABLE device_certificate_numbers (
-  -- 32-byte identifier of the issuer whose counter is stored.
   id BYTEA PRIMARY KEY CHECK (octet_length(id) = 32),
-  -- Most recently allocated positive certificate number for the issuer.
   last_number BIGINT NOT NULL CHECK (last_number > 0)
 );
+COMMENT ON TABLE device_certificate_numbers IS 'Per-issuer counters used to allocate device certificate numbers.';
+COMMENT ON COLUMN device_certificate_numbers.id IS '32-byte identifier of the issuer whose counter is stored.';
+COMMENT ON COLUMN device_certificate_numbers.last_number IS 'Most recently allocated positive certificate number for the issuer.';
 ALTER TABLE device_certificate_numbers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE device_certificate_numbers FORCE ROW LEVEL SECURITY;
 
--- Revoked device certificates retained through expiration and acceptance skew.
 CREATE TABLE revoked_device_certificates (
-  -- 32-byte identifier of the revoked certificate's issuer.
   issuer BYTEA NOT NULL CHECK (octet_length(issuer) = 32),
-  -- Revoked certificate serial encoded in 16 bytes.
   serial BYTEA NOT NULL CHECK (octet_length(serial) = 16),
-  -- Time certificate revocation was recorded.
   revoked_at TIMESTAMPTZ NOT NULL,
-  -- Certificate expiration time used with acceptance skew to determine retention.
   expires_at TIMESTAMPTZ NOT NULL,
   PRIMARY KEY (issuer, serial)
 );
+COMMENT ON TABLE revoked_device_certificates IS 'Revoked device certificates retained through expiration and acceptance skew.';
+COMMENT ON COLUMN revoked_device_certificates.issuer IS '32-byte identifier of the revoked certificate''s issuer.';
+COMMENT ON COLUMN revoked_device_certificates.serial IS 'Revoked certificate serial encoded in 16 bytes.';
+COMMENT ON COLUMN revoked_device_certificates.revoked_at IS 'Time certificate revocation was recorded.';
+COMMENT ON COLUMN revoked_device_certificates.expires_at IS 'Certificate expiration time used with acceptance skew to determine retention.';
 -- Supports purging certificate revocations past expiration and acceptance skew.
 CREATE INDEX ON revoked_device_certificates(expires_at);
 ALTER TABLE revoked_device_certificates ENABLE ROW LEVEL SECURITY;
 ALTER TABLE revoked_device_certificates FORCE ROW LEVEL SECURITY;
 
--- Account lifecycle and permission events recorded for auditing.
 CREATE TABLE account_events (
-  -- Database-generated account event identifier.
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  -- Event time, defaulting to the current transaction time.
   at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  -- Account operation classified by the `authz.account_operation` enumeration.
   operation authz.account_operation NOT NULL,
-  -- Login session associated with the event, if present.
   session_id UUID,
-  -- User associated with the event, mutually exclusive with an app or installation.
   user_id UUID,
-  -- Namespace of the app associated with the event.
   app_namespace_id UUID,
-  -- Identifier of the app within its recorded namespace.
   app_id UUID,
-  -- Namespace of the installation associated with the event.
   installation_namespace_id UUID,
-  -- Identifier of the installation within its recorded namespace.
   installation_id UUID,
-  -- Operator identifier supplied for the audited action, if present.
   operator_id UUID,
-  -- Name of the affected table, required when a row identifier is recorded.
   table_name TEXT CHECK (table_name <> '' AND length(table_name) <= 63),
-  -- Namespace of the affected row, when the row has a namespace.
   row_namespace_id UUID,
-  -- Identifier of the affected row in the named table.
   row_id UUID,
-  -- Namespace of the subject associated with the event.
   subject_namespace_id UUID,
-  -- Identifier of the subject within its recorded namespace.
   subject_id UUID,
-  -- Login provider name attached to the event, if present.
   provider TEXT CHECK (provider ~ '^[a-z][a-z0-9_]{0,62}$'),
-  -- HTTPS login issuer address attached to the event, if present.
   issuer TEXT CHECK (issuer LIKE 'https://%' AND length(issuer) <= 2048),
-  -- Why the event happened, a nonempty label of at most 255 characters, if present.
   reason TEXT CHECK (reason <> '' AND length(reason) <= 255),
   CHECK ((app_namespace_id IS NULL) = (app_id IS NULL)),
   CHECK ((installation_namespace_id IS NULL) = (installation_id IS NULL)),
@@ -4856,6 +4837,25 @@ CREATE TABLE account_events (
   CHECK ((subject_namespace_id IS NULL) = (subject_id IS NULL)),
   CHECK (row_id IS NULL OR table_name IS NOT NULL)
 );
+COMMENT ON TABLE account_events IS 'Account lifecycle and permission events recorded for auditing.';
+COMMENT ON COLUMN account_events.id IS 'Database-generated account event identifier.';
+COMMENT ON COLUMN account_events.at IS 'Event time, defaulting to the current transaction time.';
+COMMENT ON COLUMN account_events.operation IS 'Account operation classified by the `authz.account_operation` enumeration.';
+COMMENT ON COLUMN account_events.session_id IS 'Login session associated with the event, if present.';
+COMMENT ON COLUMN account_events.user_id IS 'User associated with the event, mutually exclusive with an app or installation.';
+COMMENT ON COLUMN account_events.app_namespace_id IS 'Namespace of the app associated with the event.';
+COMMENT ON COLUMN account_events.app_id IS 'Identifier of the app within its recorded namespace.';
+COMMENT ON COLUMN account_events.installation_namespace_id IS 'Namespace of the installation associated with the event.';
+COMMENT ON COLUMN account_events.installation_id IS 'Identifier of the installation within its recorded namespace.';
+COMMENT ON COLUMN account_events.operator_id IS 'Operator identifier supplied for the audited action, if present.';
+COMMENT ON COLUMN account_events.table_name IS 'Name of the affected table, required when a row identifier is recorded.';
+COMMENT ON COLUMN account_events.row_namespace_id IS 'Namespace of the affected row, when the row has a namespace.';
+COMMENT ON COLUMN account_events.row_id IS 'Identifier of the affected row in the named table.';
+COMMENT ON COLUMN account_events.subject_namespace_id IS 'Namespace of the subject associated with the event.';
+COMMENT ON COLUMN account_events.subject_id IS 'Identifier of the subject within its recorded namespace.';
+COMMENT ON COLUMN account_events.provider IS 'Login provider name attached to the event, if present.';
+COMMENT ON COLUMN account_events.issuer IS 'HTTPS login issuer address attached to the event, if present.';
+COMMENT ON COLUMN account_events.reason IS 'Why the event happened, a nonempty label of at most 255 characters, if present.';
 -- Supports chronological account event queries and visibility by user.
 CREATE INDEX ON account_events(user_id, at);
 -- Supports account event lookups by login session and operation.

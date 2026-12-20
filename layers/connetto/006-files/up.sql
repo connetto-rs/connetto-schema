@@ -1,35 +1,20 @@
 -- Lifecycle of a stored chunk, `pending` until written, `stored` once durable, `deleting` once the sweep reclaims it.
 CREATE TYPE connetto_chunk_state AS ENUM ('pending', 'stored', 'deleting');
 
--- One upload of a file by one uploader, a user, a share link or an installation.
 CREATE TABLE connetto_file_manifests (
-  -- Database-generated manifest number.
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  -- 32-byte content identity of the file.
   file_id BYTEA NOT NULL CHECK (octet_length(file_id) = 32),
-  -- Declared size of the file in bytes.
   total_len BIGINT NOT NULL,
-  -- Bytes the server accepted for this upload so far.
   accepted_len BIGINT NOT NULL DEFAULT 0 CHECK (accepted_len >= 0),
-  -- Whether the upload completed and its file is servable.
   committed BOOLEAN NOT NULL DEFAULT false,
-  -- Whether the store lost chunks this upload names, until a new upload restores them.
   lost BOOLEAN NOT NULL DEFAULT false,
-  -- Declaration time, stamped by the database.
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  -- User who uploaded the file, exclusive with the share link and the installation.
   uploader_user_id UUID,
-  -- Namespace of the share link the file was uploaded under.
   uploader_share_link_namespace_id UUID,
-  -- Share link the file was uploaded under, within its namespace.
   uploader_share_link_id UUID,
-  -- Namespace of the installation that uploaded the file.
   uploader_installation_namespace_id UUID,
-  -- Installation that uploaded the file, within its namespace.
   uploader_installation_id UUID,
-  -- Key of the share link or installation that uploaded the file, matching the key of its attachments.
   uploader_key UUID,
-  -- Another account whose device carried the upload for the uploader, `NULL` for the uploader's own upload.
   carried_by_user_id UUID,
   CHECK ((uploader_share_link_namespace_id IS NULL) = (uploader_share_link_id IS NULL)),
   CHECK ((uploader_installation_namespace_id IS NULL) = (uploader_installation_id IS NULL)),
@@ -38,6 +23,21 @@ CREATE TABLE connetto_file_manifests (
     OR (uploader_user_id IS NULL AND uploader_share_link_id IS NULL AND uploader_installation_id IS NOT NULL)),
   CHECK (accepted_len <= total_len)
 );
+COMMENT ON TABLE connetto_file_manifests IS 'One upload of a file by one uploader, a user, a share link or an installation.';
+COMMENT ON COLUMN connetto_file_manifests.id IS 'Database-generated manifest number.';
+COMMENT ON COLUMN connetto_file_manifests.file_id IS '32-byte content identity of the file.';
+COMMENT ON COLUMN connetto_file_manifests.total_len IS 'Declared size of the file in bytes.';
+COMMENT ON COLUMN connetto_file_manifests.accepted_len IS 'Bytes the server accepted for this upload so far.';
+COMMENT ON COLUMN connetto_file_manifests.committed IS 'Whether the upload completed and its file is servable.';
+COMMENT ON COLUMN connetto_file_manifests.lost IS 'Whether the store lost chunks this upload names, until a new upload restores them.';
+COMMENT ON COLUMN connetto_file_manifests.created_at IS 'Declaration time, stamped by the database.';
+COMMENT ON COLUMN connetto_file_manifests.uploader_user_id IS 'User who uploaded the file, exclusive with the share link and the installation.';
+COMMENT ON COLUMN connetto_file_manifests.uploader_share_link_namespace_id IS 'Namespace of the share link the file was uploaded under.';
+COMMENT ON COLUMN connetto_file_manifests.uploader_share_link_id IS 'Share link the file was uploaded under, within its namespace.';
+COMMENT ON COLUMN connetto_file_manifests.uploader_installation_namespace_id IS 'Namespace of the installation that uploaded the file.';
+COMMENT ON COLUMN connetto_file_manifests.uploader_installation_id IS 'Installation that uploaded the file, within its namespace.';
+COMMENT ON COLUMN connetto_file_manifests.uploader_key IS 'Key of the share link or installation that uploaded the file, matching the key of its attachments.';
+COMMENT ON COLUMN connetto_file_manifests.carried_by_user_id IS 'Another account whose device carried the upload for the uploader, `NULL` for the uploader''s own upload.';
 -- One upload of a file per uploader.
 CREATE UNIQUE INDEX connetto_file_manifests_uploader_key ON connetto_file_manifests (file_id, uploader_user_id,
   uploader_share_link_namespace_id, uploader_share_link_id, uploader_installation_namespace_id, uploader_installation_id) NULLS NOT DISTINCT;
@@ -50,83 +50,83 @@ CREATE INDEX connetto_file_manifests_uploader_share_link ON connetto_file_manife
 -- Supports an installation's storage quota and reads of its own uploads.
 CREATE INDEX connetto_file_manifests_uploader_installation ON connetto_file_manifests (uploader_installation_namespace_id, uploader_installation_id);
 
--- The ordered chunks of one upload.
 CREATE TABLE connetto_file_manifest_chunks (
-  -- Upload the chunk belongs to.
   manifest_id BIGINT NOT NULL REFERENCES connetto_file_manifests(id) ON DELETE CASCADE,
-  -- Zero-based position of the chunk in the file.
   position BIGINT NOT NULL CHECK (position >= 0),
-  -- 32-byte content hash of the chunk.
   chunk_hash BYTEA NOT NULL CHECK (octet_length(chunk_hash) = 32),
-  -- Size of the chunk in bytes.
   chunk_len BIGINT NOT NULL CHECK (chunk_len > 0),
-  -- Whether this upload's copy of the chunk reached the store.
   stored BOOLEAN NOT NULL DEFAULT false,
   PRIMARY KEY (manifest_id, position)
 );
+COMMENT ON TABLE connetto_file_manifest_chunks IS 'The ordered chunks of one upload.';
+COMMENT ON COLUMN connetto_file_manifest_chunks.manifest_id IS 'Upload the chunk belongs to.';
+COMMENT ON COLUMN connetto_file_manifest_chunks.position IS 'Zero-based position of the chunk in the file.';
+COMMENT ON COLUMN connetto_file_manifest_chunks.chunk_hash IS '32-byte content hash of the chunk.';
+COMMENT ON COLUMN connetto_file_manifest_chunks.chunk_len IS 'Size of the chunk in bytes.';
+COMMENT ON COLUMN connetto_file_manifest_chunks.stored IS 'Whether this upload''s copy of the chunk reached the store.';
 -- Supports the sweep's search for chunks no upload names.
 CREATE INDEX connetto_file_manifest_chunks_chunk_hash ON connetto_file_manifest_chunks (chunk_hash);
 
--- Every chunk the store holds or is about to hold or reclaim, keyed by its content hash.
 CREATE TABLE connetto_file_chunks (
-  -- 32-byte content hash of the chunk.
   id BYTEA PRIMARY KEY CHECK (octet_length(id) = 32),
-  -- Lifecycle of the chunk in the store.
   state connetto_chunk_state NOT NULL
 );
+COMMENT ON TABLE connetto_file_chunks IS 'Every chunk the store holds or is about to hold or reclaim, keyed by its content hash.';
+COMMENT ON COLUMN connetto_file_chunks.id IS '32-byte content hash of the chunk.';
+COMMENT ON COLUMN connetto_file_chunks.state IS 'Lifecycle of the chunk in the store.';
 -- Supports resuming reclamations at startup.
 CREATE INDEX connetto_file_chunks_deleting ON connetto_file_chunks (id) WHERE state = 'deleting'::connetto_chunk_state;
 
--- Bytes the deployment served and accepted on each UTC day.
 CREATE TABLE connetto_file_traffic_days (
-  -- UTC day the totals cover.
   id DATE PRIMARY KEY,
-  -- Bytes served that day.
   served_len BIGINT NOT NULL DEFAULT 0 CHECK (served_len >= 0),
-  -- Bytes accepted that day.
   accepted_len BIGINT NOT NULL DEFAULT 0 CHECK (accepted_len >= 0)
 );
+COMMENT ON TABLE connetto_file_traffic_days IS 'Bytes the deployment served and accepted on each UTC day.';
+COMMENT ON COLUMN connetto_file_traffic_days.id IS 'UTC day the totals cover.';
+COMMENT ON COLUMN connetto_file_traffic_days.served_len IS 'Bytes served that day.';
+COMMENT ON COLUMN connetto_file_traffic_days.accepted_len IS 'Bytes accepted that day.';
 
--- An opaque key standing for one share link or one installation in the attachments it makes, readable by its principal and the file service.
 CREATE TABLE connetto_file_principal_keys (
-  -- Database-generated key.
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  -- Namespace of the share link the key stands for.
   share_link_namespace_id UUID,
-  -- Share link the key stands for, within its namespace.
   share_link_id UUID,
-  -- Namespace of the installation the key stands for.
   installation_namespace_id UUID,
-  -- Installation the key stands for, within its namespace.
   installation_id UUID,
   CHECK ((share_link_namespace_id IS NULL) = (share_link_id IS NULL)),
   CHECK ((installation_namespace_id IS NULL) = (installation_id IS NULL)),
   CHECK ((share_link_id IS NULL) <> (installation_id IS NULL)),
   UNIQUE NULLS NOT DISTINCT (share_link_namespace_id, share_link_id, installation_namespace_id, installation_id)
 );
+COMMENT ON TABLE connetto_file_principal_keys IS 'An opaque key standing for one share link or one installation in the attachments it makes, readable by its principal and the file service.';
+COMMENT ON COLUMN connetto_file_principal_keys.id IS 'Database-generated key.';
+COMMENT ON COLUMN connetto_file_principal_keys.share_link_namespace_id IS 'Namespace of the share link the key stands for.';
+COMMENT ON COLUMN connetto_file_principal_keys.share_link_id IS 'Share link the key stands for, within its namespace.';
+COMMENT ON COLUMN connetto_file_principal_keys.installation_namespace_id IS 'Namespace of the installation the key stands for.';
+COMMENT ON COLUMN connetto_file_principal_keys.installation_id IS 'Installation the key stands for, within its namespace.';
 
--- A file attached to an ownable resource, readable by whoever reads the resource.
 CREATE TABLE connetto_file_attachments (
-  -- Namespace of the organization owning the resource.
   organization_namespace_id UUID NOT NULL,
-  -- Organization owning the resource, within its namespace.
   organization_id UUID NOT NULL,
-  -- Namespace of the resource the file is attached to.
   resource_namespace_id UUID NOT NULL,
-  -- Resource the file is attached to, within its namespace.
   resource_id UUID NOT NULL,
-  -- Constant `ownable`, holding attachments to ownable resources.
   resource_kind authz.resource_kind NOT NULL GENERATED ALWAYS AS ('ownable'::authz.resource_kind) STORED,
-  -- 32-byte content identity of the attached file.
   file_id BYTEA NOT NULL CHECK (octet_length(file_id) = 32),
-  -- User who attached the file, `NULL` when a share link or an installation attached it.
   attached_by_user_id UUID,
-  -- Key of the share link or installation that attached the file.
   attached_by_key UUID,
   PRIMARY KEY (resource_namespace_id, resource_id, file_id),
   FOREIGN KEY (organization_namespace_id, organization_id, resource_namespace_id, resource_id, resource_kind)
     REFERENCES resources (organization_namespace_id, organization_id, namespace_id, id, kind) ON DELETE CASCADE
 );
+COMMENT ON TABLE connetto_file_attachments IS 'A file attached to an ownable resource, readable by whoever reads the resource.';
+COMMENT ON COLUMN connetto_file_attachments.organization_namespace_id IS 'Namespace of the organization owning the resource.';
+COMMENT ON COLUMN connetto_file_attachments.organization_id IS 'Organization owning the resource, within its namespace.';
+COMMENT ON COLUMN connetto_file_attachments.resource_namespace_id IS 'Namespace of the resource the file is attached to.';
+COMMENT ON COLUMN connetto_file_attachments.resource_id IS 'Resource the file is attached to, within its namespace.';
+COMMENT ON COLUMN connetto_file_attachments.resource_kind IS 'Constant `ownable`, holding attachments to ownable resources.';
+COMMENT ON COLUMN connetto_file_attachments.file_id IS '32-byte content identity of the attached file.';
+COMMENT ON COLUMN connetto_file_attachments.attached_by_user_id IS 'User who attached the file, `NULL` when a share link or an installation attached it.';
+COMMENT ON COLUMN connetto_file_attachments.attached_by_key IS 'Key of the share link or installation that attached the file.';
 -- Supports finding the resources a file is attached to.
 CREATE INDEX connetto_file_attachments_file_id ON connetto_file_attachments (file_id);
 

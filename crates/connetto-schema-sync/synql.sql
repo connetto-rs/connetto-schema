@@ -11,24 +11,24 @@ REVOKE ALL ON ALL FUNCTIONS IN SCHEMA authz, authz_private, authz_write
 GRANT CREATE ON SCHEMA public TO connetto_layer_owner;
 ALTER DEFAULT PRIVILEGES FOR ROLE connetto_layer_owner REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
 
--- The PostgreSQL cluster a connetto server last confirmed after the restore actions it requires.
 CREATE TABLE connetto_epoch (
-  -- Constant `true` holding the table to one row.
   singleton BOOLEAN PRIMARY KEY DEFAULT true CHECK (singleton),
-  -- Decimal `system_identifier` of the confirmed cluster.
   system_identifier TEXT NOT NULL CHECK (system_identifier ~ '^[0-9]{1,20}$')
 );
+COMMENT ON TABLE connetto_epoch IS 'The PostgreSQL cluster a connetto server last confirmed after the restore actions it requires.';
+COMMENT ON COLUMN connetto_epoch.singleton IS 'Constant `true` holding the table to one row.';
+COMMENT ON COLUMN connetto_epoch.system_identifier IS 'Decimal `system_identifier` of the confirmed cluster.';
 ALTER TABLE connetto_epoch OWNER TO connetto_layer_owner;
 ALTER TABLE connetto_epoch ENABLE ROW LEVEL SECURITY;
 ALTER TABLE connetto_epoch FORCE ROW LEVEL SECURITY;
 
--- The marker a migration flips after changing policies, which every major's publication carries to its server.
 CREATE TABLE connetto_policy_changes (
-  -- Constant `true` holding the table to one row.
   singleton BOOLEAN PRIMARY KEY DEFAULT true CHECK (singleton),
-  -- Flipped by every policy change, so each one publishes an update.
   changed BOOLEAN NOT NULL DEFAULT false
 );
+COMMENT ON TABLE connetto_policy_changes IS 'The marker a migration flips after changing policies, which every major''s publication carries to its server.';
+COMMENT ON COLUMN connetto_policy_changes.singleton IS 'Constant `true` holding the table to one row.';
+COMMENT ON COLUMN connetto_policy_changes.changed IS 'Flipped by every policy change, so each one publishes an update.';
 INSERT INTO connetto_policy_changes (singleton) VALUES (true);
 ALTER TABLE connetto_policy_changes REPLICA IDENTITY FULL;
 ALTER TABLE connetto_policy_changes OWNER TO connetto_layer_owner;
@@ -61,28 +61,28 @@ CREATE TYPE connetto_settle_path AS ENUM ('direct', 'restore', 'courier');
 -- Answers the server gave a settled write.
 CREATE TYPE connetto_settle_outcome AS ENUM ('applied', 'rejected', 'conflict');
 
--- Server-issued writers, each a device key or a number issued under a secret, with the frontier of its settled writes.
 CREATE TABLE connetto_writers (
-  -- Database-generated writer number.
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  -- Account the writer belongs to, kept after the account is erased, or `NULL` for an anonymous caller.
   user_id UUID,
-  -- Login session holding a number writer issued to a caller with no identity.
   session_id UUID,
-  -- 32-byte identifier of the device key of a device writer.
   device_key BYTEA UNIQUE CHECK (octet_length(device_key) = 32),
-  -- Highest settled sequence, `0` before the first settlement.
   frontier BIGINT NOT NULL DEFAULT 0 CHECK (frontier >= 0),
-  -- 32-byte chain hash of the frontier entry, `NULL` before the first settlement.
   head BYTEA CHECK (octet_length(head) = 32),
-  -- Time the writer retired, stamped by the database, or `NULL` while it writes.
   retired_at TIMESTAMPTZ,
-  -- 32-byte hash of the secret a number writer is issued under.
   secret_hash BYTEA CHECK (octet_length(secret_hash) = 32),
   CHECK ((frontier = 0) = (head IS NULL)),
   CHECK (device_key IS NULL OR secret_hash IS NULL),
   CHECK (session_id IS NULL OR (device_key IS NULL AND user_id IS NULL))
 );
+COMMENT ON TABLE connetto_writers IS 'Server-issued writers, each a device key or a number issued under a secret, with the frontier of its settled writes.';
+COMMENT ON COLUMN connetto_writers.id IS 'Database-generated writer number.';
+COMMENT ON COLUMN connetto_writers.user_id IS 'Account the writer belongs to, kept after the account is erased, or `NULL` for an anonymous caller.';
+COMMENT ON COLUMN connetto_writers.session_id IS 'Login session holding a number writer issued to a caller with no identity.';
+COMMENT ON COLUMN connetto_writers.device_key IS '32-byte identifier of the device key of a device writer.';
+COMMENT ON COLUMN connetto_writers.frontier IS 'Highest settled sequence, `0` before the first settlement.';
+COMMENT ON COLUMN connetto_writers.head IS '32-byte chain hash of the frontier entry, `NULL` before the first settlement.';
+COMMENT ON COLUMN connetto_writers.retired_at IS 'Time the writer retired, stamped by the database, or `NULL` while it writes.';
+COMMENT ON COLUMN connetto_writers.secret_hash IS '32-byte hash of the secret a number writer is issued under.';
 ALTER TABLE connetto_writers REPLICA IDENTITY FULL;
 ALTER TABLE connetto_writers OWNER TO connetto_layer_owner;
 ALTER TABLE connetto_writers ENABLE ROW LEVEL SECURITY;
@@ -104,68 +104,68 @@ REVOKE ALL ON FUNCTION public.connetto_writers_stamp_retirement() FROM PUBLIC;
 CREATE TRIGGER connetto_writers_stamp_retirement BEFORE INSERT OR UPDATE OF retired_at ON connetto_writers
   FOR EACH ROW EXECUTE FUNCTION public.connetto_writers_stamp_retirement();
 
--- Settled writes, each answering a redelivery of the same writer and sequence with its stored outcome.
 CREATE TABLE connetto_settlements (
-  -- Writer whose write settled.
   writer_id BIGINT NOT NULL REFERENCES connetto_writers(id) ON DELETE CASCADE,
-  -- Positive sequence of the write within its writer.
   seq BIGINT NOT NULL CHECK (seq > 0),
-  -- 32-byte chain hash of the settled entry.
   entry_hash BYTEA NOT NULL CHECK (octet_length(entry_hash) = 32),
-  -- 32-byte chain hash the entry was hashed under.
   previous_hash BYTEA NOT NULL CHECK (octet_length(previous_hash) = 32),
-  -- Answer the server gave the write.
   outcome connetto_settle_outcome NOT NULL,
-  -- JSON object detailing a rejection or a conflict, `NULL` for an applied write.
   detail JSONB CHECK (jsonb_typeof(detail) = 'object'),
-  -- Delivery path that settled the write.
   path connetto_settle_path NOT NULL,
-  -- Settlement time, defaulting to the current transaction time.
   settled_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (writer_id, seq),
   CHECK ((outcome = 'applied'::connetto_settle_outcome) = (detail IS NULL))
 );
+COMMENT ON TABLE connetto_settlements IS 'Settled writes, each answering a redelivery of the same writer and sequence with its stored outcome.';
+COMMENT ON COLUMN connetto_settlements.writer_id IS 'Writer whose write settled.';
+COMMENT ON COLUMN connetto_settlements.seq IS 'Positive sequence of the write within its writer.';
+COMMENT ON COLUMN connetto_settlements.entry_hash IS '32-byte chain hash of the settled entry.';
+COMMENT ON COLUMN connetto_settlements.previous_hash IS '32-byte chain hash the entry was hashed under.';
+COMMENT ON COLUMN connetto_settlements.outcome IS 'Answer the server gave the write.';
+COMMENT ON COLUMN connetto_settlements.detail IS 'JSON object detailing a rejection or a conflict, `NULL` for an applied write.';
+COMMENT ON COLUMN connetto_settlements.path IS 'Delivery path that settled the write.';
+COMMENT ON COLUMN connetto_settlements.settled_at IS 'Settlement time, defaulting to the current transaction time.';
 ALTER TABLE connetto_settlements REPLICA IDENTITY FULL;
 ALTER TABLE connetto_settlements OWNER TO connetto_layer_owner;
 ALTER TABLE connetto_settlements ENABLE ROW LEVEL SECURITY;
 ALTER TABLE connetto_settlements FORCE ROW LEVEL SECURITY;
 
--- Login sessions that bound a writer, kept independently of the session's lifetime.
 CREATE TABLE connetto_session_writers (
-  -- Login session that bound the writer.
   session_id UUID NOT NULL,
-  -- Writer the session bound.
   writer_id BIGINT NOT NULL REFERENCES connetto_writers(id) ON DELETE CASCADE,
-  -- Writer frontier plus one at the session's first bind.
   first_seq BIGINT NOT NULL CHECK (first_seq > 0),
-  -- Time of the session's first bind, defaulting to the current transaction time.
   bound_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (session_id, writer_id)
 );
+COMMENT ON TABLE connetto_session_writers IS 'Login sessions that bound a writer, kept independently of the session''s lifetime.';
+COMMENT ON COLUMN connetto_session_writers.session_id IS 'Login session that bound the writer.';
+COMMENT ON COLUMN connetto_session_writers.writer_id IS 'Writer the session bound.';
+COMMENT ON COLUMN connetto_session_writers.first_seq IS 'Writer frontier plus one at the session''s first bind.';
+COMMENT ON COLUMN connetto_session_writers.bound_at IS 'Time of the session''s first bind, defaulting to the current transaction time.';
 -- Supports cascading writer deletion.
 CREATE INDEX ON connetto_session_writers(writer_id);
 ALTER TABLE connetto_session_writers OWNER TO connetto_layer_owner;
 ALTER TABLE connetto_session_writers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE connetto_session_writers FORCE ROW LEVEL SECURITY;
 
--- Outcomes of couriered writes awaiting acknowledgement by their author.
 CREATE TABLE connetto_courier_notices (
-  -- Database-generated notice identifier.
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  -- Author of the couriered write.
   user_id UUID NOT NULL,
-  -- Account that couriered the write.
   courier_user_id UUID NOT NULL,
-  -- 32-byte identifier of the author's device key.
   device_key BYTEA NOT NULL CHECK (octet_length(device_key) = 32),
-  -- Positive sequence of the couriered write.
   seq BIGINT NOT NULL CHECK (seq > 0),
-  -- Answer the server gave the couriered write.
   outcome connetto_settle_outcome NOT NULL,
-  -- JSON object detailing a rejection or a conflict, `NULL` for an applied write.
   detail JSONB CHECK (jsonb_typeof(detail) = 'object'),
   CHECK ((outcome = 'applied'::connetto_settle_outcome) = (detail IS NULL))
 );
+COMMENT ON TABLE connetto_courier_notices IS 'Outcomes of couriered writes awaiting acknowledgement by their author.';
+COMMENT ON COLUMN connetto_courier_notices.id IS 'Database-generated notice identifier.';
+COMMENT ON COLUMN connetto_courier_notices.user_id IS 'Author of the couriered write.';
+COMMENT ON COLUMN connetto_courier_notices.courier_user_id IS 'Account that couriered the write.';
+COMMENT ON COLUMN connetto_courier_notices.device_key IS '32-byte identifier of the author''s device key.';
+COMMENT ON COLUMN connetto_courier_notices.seq IS 'Positive sequence of the couriered write.';
+COMMENT ON COLUMN connetto_courier_notices.outcome IS 'Answer the server gave the couriered write.';
+COMMENT ON COLUMN connetto_courier_notices.detail IS 'JSON object detailing a rejection or a conflict, `NULL` for an applied write.';
 -- Supports reading an author's pending notices.
 CREATE INDEX ON connetto_courier_notices(user_id);
 ALTER TABLE connetto_courier_notices OWNER TO connetto_layer_owner;
@@ -195,23 +195,14 @@ CREATE TYPE connetto_sync_operation AS ENUM (
   'write_forked', 'write_redelivered', 'write_couriered', 'data_downloaded', 'data_erased', 'content_carried'
 );
 
--- Synchronization events retained after their accounts and writers are gone.
 CREATE TABLE connetto_sync_events (
-  -- Database generated sync event identifier.
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  -- Event time, defaulting to the current transaction time.
   at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  -- Synchronization operation the event records.
   operation connetto_sync_operation NOT NULL,
-  -- Login session that caused the event, if any.
   session_id UUID,
-  -- Account the event concerns.
   user_id UUID,
-  -- Operator who acted on a data request made without a session.
   operator_id UUID,
-  -- Account that couriered a write or carried content.
   courier_user_id UUID,
-  -- Content identifier of 32 bytes.
   file_id BYTEA CHECK (octet_length(file_id) = 32),
   UNIQUE (id, operation),
   CHECK (operation <> 'write_couriered'::connetto_sync_operation OR (session_id IS NOT NULL AND courier_user_id IS NOT NULL)),
@@ -222,41 +213,50 @@ CREATE TABLE connetto_sync_events (
   CHECK ((operation = 'content_carried'::connetto_sync_operation) = (file_id IS NOT NULL)),
   CHECK (operation <> 'content_carried'::connetto_sync_operation OR session_id IS NOT NULL)
 );
+COMMENT ON TABLE connetto_sync_events IS 'Synchronization events retained after their accounts and writers are gone.';
+COMMENT ON COLUMN connetto_sync_events.id IS 'Database generated sync event identifier.';
+COMMENT ON COLUMN connetto_sync_events.at IS 'Event time, defaulting to the current transaction time.';
+COMMENT ON COLUMN connetto_sync_events.operation IS 'Synchronization operation the event records.';
+COMMENT ON COLUMN connetto_sync_events.session_id IS 'Login session that caused the event, if any.';
+COMMENT ON COLUMN connetto_sync_events.user_id IS 'Account the event concerns.';
+COMMENT ON COLUMN connetto_sync_events.operator_id IS 'Operator who acted on a data request made without a session.';
+COMMENT ON COLUMN connetto_sync_events.courier_user_id IS 'Account that couriered a write or carried content.';
+COMMENT ON COLUMN connetto_sync_events.file_id IS 'Content identifier of 32 bytes.';
 
--- Write delivery details of synchronization events.
 CREATE TABLE connetto_sync_event_writes (
-  -- Synchronization event these details describe.
   id BIGINT PRIMARY KEY,
-  -- Write delivery operation of the event.
   operation connetto_sync_operation NOT NULL CHECK (operation IN (
     'write_forked'::connetto_sync_operation, 'write_redelivered'::connetto_sync_operation, 'write_couriered'::connetto_sync_operation)),
-  -- Writer of the write the event concerns.
   writer_id BIGINT NOT NULL,
-  -- Positive sequence of the write the event concerns.
   seq BIGINT NOT NULL CHECK (seq > 0),
-  -- Delivery path of the stored settlement.
   path connetto_settle_path NOT NULL,
-  -- Delivery path of the arriving copy.
   other_path connetto_settle_path NOT NULL,
   FOREIGN KEY (id, operation) REFERENCES connetto_sync_events (id, operation) ON DELETE CASCADE,
   CHECK (operation <> 'write_couriered'::connetto_sync_operation
     OR (path = 'courier'::connetto_settle_path AND other_path = 'courier'::connetto_settle_path))
 );
+COMMENT ON TABLE connetto_sync_event_writes IS 'Write delivery details of synchronization events.';
+COMMENT ON COLUMN connetto_sync_event_writes.id IS 'Synchronization event these details describe.';
+COMMENT ON COLUMN connetto_sync_event_writes.operation IS 'Write delivery operation of the event.';
+COMMENT ON COLUMN connetto_sync_event_writes.writer_id IS 'Writer of the write the event concerns.';
+COMMENT ON COLUMN connetto_sync_event_writes.seq IS 'Positive sequence of the write the event concerns.';
+COMMENT ON COLUMN connetto_sync_event_writes.path IS 'Delivery path of the stored settlement.';
+COMMENT ON COLUMN connetto_sync_event_writes.other_path IS 'Delivery path of the arriving copy.';
 -- Supports courier receipt lookups by writer and sequence.
 CREATE INDEX ON connetto_sync_event_writes(writer_id, seq);
 
--- Archive details of data download events.
 CREATE TABLE connetto_sync_event_downloads (
-  -- Synchronization event these details describe.
   id BIGINT PRIMARY KEY,
-  -- Data download operation of the event.
   operation connetto_sync_operation GENERATED ALWAYS AS ('data_downloaded'::connetto_sync_operation) STORED NOT NULL,
-  -- Query list hash of 32 bytes.
   query_list_hash BYTEA NOT NULL CHECK (octet_length(query_list_hash) = 32),
-  -- Size in bytes of the archive a download produced.
   archive_size BIGINT NOT NULL CHECK (archive_size >= 0),
   FOREIGN KEY (id, operation) REFERENCES connetto_sync_events (id, operation) ON DELETE CASCADE
 );
+COMMENT ON TABLE connetto_sync_event_downloads IS 'Archive details of data download events.';
+COMMENT ON COLUMN connetto_sync_event_downloads.id IS 'Synchronization event these details describe.';
+COMMENT ON COLUMN connetto_sync_event_downloads.operation IS 'Data download operation of the event.';
+COMMENT ON COLUMN connetto_sync_event_downloads.query_list_hash IS 'Query list hash of 32 bytes.';
+COMMENT ON COLUMN connetto_sync_event_downloads.archive_size IS 'Size in bytes of the archive a download produced.';
 
 ALTER TABLE connetto_sync_events REPLICA IDENTITY FULL;
 ALTER TABLE connetto_sync_events OWNER TO connetto_layer_owner;
@@ -320,176 +320,176 @@ CREATE TYPE connetto_retirement_cause AS ENUM (
   'context', 'feed_gap', 'denied', 'operator', 'engine', 'table_refused', 'policies_changed', 'released', 'replaced', 'kept'
 );
 
--- Reconnect log of each schema major, partitioned by major.
 CREATE TABLE connetto_oplog_entries (
-  -- Schema major whose server appended the entry.
   major BIGINT NOT NULL CHECK (major > 0),
-  -- Commit position of the entry's transaction.
   commit_lsn BIGINT NOT NULL,
-  -- Transaction identifier of the entry.
   xid BIGINT NOT NULL,
-  -- Position of the entry within its transaction.
   ordinal BIGINT NOT NULL,
-  -- Table the entry changed.
   table_name TEXT NOT NULL CHECK (table_name <> '' AND length(table_name) <= 127),
-  -- Change kind of the entry.
   op connetto_change_op NOT NULL,
-  -- Encoded primary key of the changed row.
   pk BYTEA NOT NULL,
-  -- Whether the entry deletes its row.
   is_tombstone BOOLEAN NOT NULL,
-  -- Encoded change event.
   event BYTEA NOT NULL,
-  -- Encoded row payload.
   payload BYTEA NOT NULL,
-  -- Append time, defaulting to the current transaction time.
   appended_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (major, commit_lsn, xid, ordinal)
 ) PARTITION BY LIST (major);
+COMMENT ON TABLE connetto_oplog_entries IS 'Reconnect log of each schema major, partitioned by major.';
+COMMENT ON COLUMN connetto_oplog_entries.major IS 'Schema major whose server appended the entry.';
+COMMENT ON COLUMN connetto_oplog_entries.commit_lsn IS 'Commit position of the entry''s transaction.';
+COMMENT ON COLUMN connetto_oplog_entries.xid IS 'Transaction identifier of the entry.';
+COMMENT ON COLUMN connetto_oplog_entries.ordinal IS 'Position of the entry within its transaction.';
+COMMENT ON COLUMN connetto_oplog_entries.table_name IS 'Table the entry changed.';
+COMMENT ON COLUMN connetto_oplog_entries.op IS 'Change kind of the entry.';
+COMMENT ON COLUMN connetto_oplog_entries.pk IS 'Encoded primary key of the changed row.';
+COMMENT ON COLUMN connetto_oplog_entries.is_tombstone IS 'Whether the entry deletes its row.';
+COMMENT ON COLUMN connetto_oplog_entries.event IS 'Encoded change event.';
+COMMENT ON COLUMN connetto_oplog_entries.payload IS 'Encoded row payload.';
+COMMENT ON COLUMN connetto_oplog_entries.appended_at IS 'Append time, defaulting to the current transaction time.';
 -- Supports reading a major's entries by transaction.
 CREATE INDEX ON connetto_oplog_entries(major, xid);
 
--- Last commit each major's server recorded, one row per major.
 CREATE TABLE connetto_oplog_commits (
-  -- Schema major whose commit is recorded.
   major BIGINT PRIMARY KEY CHECK (major > 0),
-  -- Commit position of the last recorded transaction.
   commit_lsn BIGINT NOT NULL,
-  -- Transaction identifier of the last recorded transaction.
   xid BIGINT NOT NULL,
-  -- End position of the last recorded transaction.
   end_lsn BIGINT NOT NULL,
-  -- Transaction identifier below which the transaction index is truncated.
   xid_horizon BIGINT,
-  -- Whether the waking-query engine has stored its first receipt for the major.
   first_receipt BOOLEAN NOT NULL DEFAULT FALSE
 ) PARTITION BY LIST (major);
+COMMENT ON TABLE connetto_oplog_commits IS 'Last commit each major''s server recorded, one row per major.';
+COMMENT ON COLUMN connetto_oplog_commits.major IS 'Schema major whose commit is recorded.';
+COMMENT ON COLUMN connetto_oplog_commits.commit_lsn IS 'Commit position of the last recorded transaction.';
+COMMENT ON COLUMN connetto_oplog_commits.xid IS 'Transaction identifier of the last recorded transaction.';
+COMMENT ON COLUMN connetto_oplog_commits.end_lsn IS 'End position of the last recorded transaction.';
+COMMENT ON COLUMN connetto_oplog_commits.xid_horizon IS 'Transaction identifier below which the transaction index is truncated.';
+COMMENT ON COLUMN connetto_oplog_commits.first_receipt IS 'Whether the waking-query engine has stored its first receipt for the major.';
 
--- Commit positions of recorded transactions, by major.
 CREATE TABLE connetto_oplog_xids (
-  -- Schema major whose transaction is indexed.
   major BIGINT NOT NULL CHECK (major > 0),
-  -- Transaction identifier.
   xid BIGINT NOT NULL,
-  -- Commit position of the transaction.
   commit_lsn BIGINT NOT NULL,
   PRIMARY KEY (major, xid)
 ) PARTITION BY LIST (major);
+COMMENT ON TABLE connetto_oplog_xids IS 'Commit positions of recorded transactions, by major.';
+COMMENT ON COLUMN connetto_oplog_xids.major IS 'Schema major whose transaction is indexed.';
+COMMENT ON COLUMN connetto_oplog_xids.xid IS 'Transaction identifier.';
+COMMENT ON COLUMN connetto_oplog_xids.commit_lsn IS 'Commit position of the transaction.';
 -- Supports truncating a major's transaction index by commit position.
 CREATE INDEX ON connetto_oplog_xids(major, commit_lsn);
 
--- Tables each major's server refused to follow.
 CREATE TABLE connetto_oplog_refusals (
-  -- Schema major whose server refused the table.
   major BIGINT NOT NULL CHECK (major > 0),
-  -- Refused table.
   table_name TEXT NOT NULL CHECK (table_name <> '' AND length(table_name) <= 127),
   PRIMARY KEY (major, table_name)
 ) PARTITION BY LIST (major);
+COMMENT ON TABLE connetto_oplog_refusals IS 'Tables each major''s server refused to follow.';
+COMMENT ON COLUMN connetto_oplog_refusals.major IS 'Schema major whose server refused the table.';
+COMMENT ON COLUMN connetto_oplog_refusals.table_name IS 'Refused table.';
 
--- Rule fingerprints each major's server followed, by table.
 CREATE TABLE connetto_oplog_rules (
-  -- Schema major whose server followed the rules.
   major BIGINT NOT NULL CHECK (major > 0),
-  -- Table the rules govern.
   table_name TEXT NOT NULL CHECK (table_name <> '' AND length(table_name) <= 127),
-  -- Fingerprint of the followed rules.
   fingerprint TEXT NOT NULL CHECK (fingerprint <> '' AND length(fingerprint) <= 256),
   PRIMARY KEY (major, table_name)
 ) PARTITION BY LIST (major);
+COMMENT ON TABLE connetto_oplog_rules IS 'Rule fingerprints each major''s server followed, by table.';
+COMMENT ON COLUMN connetto_oplog_rules.major IS 'Schema major whose server followed the rules.';
+COMMENT ON COLUMN connetto_oplog_rules.table_name IS 'Table the rules govern.';
+COMMENT ON COLUMN connetto_oplog_rules.fingerprint IS 'Fingerprint of the followed rules.';
 
--- Current receipt of each major's waking-query engine, one row per major.
 CREATE TABLE connetto_durable_receipts (
-  -- Schema major whose engine stored the receipt.
   major BIGINT PRIMARY KEY CHECK (major > 0),
-  -- Revision the next receipt replaces.
   revision BIGINT NOT NULL CHECK (revision >= 0),
-  -- Commit position of the receipt's boundary.
   commit_lsn BIGINT NOT NULL,
-  -- Transaction identifier of the receipt's boundary, zero before a commit.
   xid BIGINT NOT NULL,
-  -- Encoded engine state.
   checkpoint BYTEA NOT NULL,
-  -- Operation the receipt stored, or `NULL` for an installed engine.
   operation JSONB,
-  -- Source generation the engine follows.
   source BYTEA NOT NULL,
-  -- Authority revision the engine judges by.
   authority BYTEA NOT NULL
 ) PARTITION BY LIST (major);
+COMMENT ON TABLE connetto_durable_receipts IS 'Current receipt of each major''s waking-query engine, one row per major.';
+COMMENT ON COLUMN connetto_durable_receipts.major IS 'Schema major whose engine stored the receipt.';
+COMMENT ON COLUMN connetto_durable_receipts.revision IS 'Revision the next receipt replaces.';
+COMMENT ON COLUMN connetto_durable_receipts.commit_lsn IS 'Commit position of the receipt''s boundary.';
+COMMENT ON COLUMN connetto_durable_receipts.xid IS 'Transaction identifier of the receipt''s boundary, zero before a commit.';
+COMMENT ON COLUMN connetto_durable_receipts.checkpoint IS 'Encoded engine state.';
+COMMENT ON COLUMN connetto_durable_receipts.operation IS 'Operation the receipt stored, or `NULL` for an installed engine.';
+COMMENT ON COLUMN connetto_durable_receipts.source IS 'Source generation the engine follows.';
+COMMENT ON COLUMN connetto_durable_receipts.authority IS 'Authority revision the engine judges by.';
 
--- Waking queries each major's engine admitted, live or retired.
 CREATE TABLE connetto_durable_instances (
-  -- Schema major whose engine admitted the query.
   major BIGINT NOT NULL CHECK (major > 0),
-  -- Engine instance identifier.
   instance BIGINT NOT NULL,
-  -- Session that registered the query.
   owner UUID NOT NULL,
-  -- Declared name of the query.
   name TEXT NOT NULL CHECK (name <> '' AND length(name) <= 256),
-  -- Declared SQL of the query.
   query TEXT NOT NULL CHECK (query <> '' AND length(query) <= 65536),
-  -- Declared bind values of the query.
   binds JSONB NOT NULL,
-  -- Declared alert of the query.
   alert JSONB NOT NULL,
-  -- Tables the query reads under its owner's policies.
   tables TEXT[] NOT NULL,
-  -- Admission time, defaulting to the current transaction time.
   registered_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (major, instance)
 ) PARTITION BY LIST (major);
+COMMENT ON TABLE connetto_durable_instances IS 'Waking queries each major''s engine admitted, live or retired.';
+COMMENT ON COLUMN connetto_durable_instances.major IS 'Schema major whose engine admitted the query.';
+COMMENT ON COLUMN connetto_durable_instances.instance IS 'Engine instance identifier.';
+COMMENT ON COLUMN connetto_durable_instances.owner IS 'Session that registered the query.';
+COMMENT ON COLUMN connetto_durable_instances.name IS 'Declared name of the query.';
+COMMENT ON COLUMN connetto_durable_instances.query IS 'Declared SQL of the query.';
+COMMENT ON COLUMN connetto_durable_instances.binds IS 'Declared bind values of the query.';
+COMMENT ON COLUMN connetto_durable_instances.alert IS 'Declared alert of the query.';
+COMMENT ON COLUMN connetto_durable_instances.tables IS 'Tables the query reads under its owner''s policies.';
+COMMENT ON COLUMN connetto_durable_instances.registered_at IS 'Admission time, defaulting to the current transaction time.';
 -- Supports finding a session's declared query by name and binds.
 CREATE INDEX ON connetto_durable_instances(major, owner, name, binds);
 
--- Retirement of an admitted waking query.
 CREATE TABLE connetto_durable_retirements (
-  -- Schema major whose engine retired the query.
   major BIGINT NOT NULL CHECK (major > 0),
-  -- Engine instance identifier.
   instance BIGINT NOT NULL,
-  -- Retirement time stamped by the database.
   retired_at TIMESTAMPTZ NOT NULL,
-  -- Cause that retired the query.
   cause connetto_retirement_cause NOT NULL,
   PRIMARY KEY (major, instance),
   FOREIGN KEY (major, instance) REFERENCES connetto_durable_instances (major, instance) ON DELETE CASCADE
 ) PARTITION BY LIST (major);
+COMMENT ON TABLE connetto_durable_retirements IS 'Retirement of an admitted waking query.';
+COMMENT ON COLUMN connetto_durable_retirements.major IS 'Schema major whose engine retired the query.';
+COMMENT ON COLUMN connetto_durable_retirements.instance IS 'Engine instance identifier.';
+COMMENT ON COLUMN connetto_durable_retirements.retired_at IS 'Retirement time stamped by the database.';
+COMMENT ON COLUMN connetto_durable_retirements.cause IS 'Cause that retired the query.';
 
--- Newest unacknowledged answer change of each live waking query.
 CREATE TABLE connetto_durable_unread_changes (
-  -- Schema major whose engine recorded the change.
   major BIGINT NOT NULL CHECK (major > 0),
-  -- Engine instance identifier.
   instance BIGINT NOT NULL,
-  -- Commit position of the change.
   commit_lsn BIGINT NOT NULL,
-  -- Transaction identifier of the change.
   xid BIGINT NOT NULL,
   PRIMARY KEY (major, instance),
   FOREIGN KEY (major, instance) REFERENCES connetto_durable_instances (major, instance) ON DELETE CASCADE
 ) PARTITION BY LIST (major);
+COMMENT ON TABLE connetto_durable_unread_changes IS 'Newest unacknowledged answer change of each live waking query.';
+COMMENT ON COLUMN connetto_durable_unread_changes.major IS 'Schema major whose engine recorded the change.';
+COMMENT ON COLUMN connetto_durable_unread_changes.instance IS 'Engine instance identifier.';
+COMMENT ON COLUMN connetto_durable_unread_changes.commit_lsn IS 'Commit position of the change.';
+COMMENT ON COLUMN connetto_durable_unread_changes.xid IS 'Transaction identifier of the change.';
 
--- Failure that ended a waking query's wake guarantee.
 CREATE TABLE connetto_durable_failures (
-  -- Schema major whose engine recorded the failure.
   major BIGINT NOT NULL CHECK (major > 0),
-  -- Engine instance identifier.
   instance BIGINT NOT NULL,
-  -- Commit position of the failing transaction.
   at_lsn BIGINT NOT NULL,
-  -- Transaction identifier of the failing transaction.
   at_xid BIGINT NOT NULL,
-  -- Commit position of the last boundary the query answered exactly.
   last_valid_lsn BIGINT NOT NULL,
-  -- Transaction identifier of the last boundary the query answered exactly.
   last_valid_xid BIGINT NOT NULL,
-  -- Encoded failure cause.
   cause JSONB NOT NULL,
   PRIMARY KEY (major, instance),
   FOREIGN KEY (major, instance) REFERENCES connetto_durable_instances (major, instance) ON DELETE CASCADE
 ) PARTITION BY LIST (major);
+COMMENT ON TABLE connetto_durable_failures IS 'Failure that ended a waking query''s wake guarantee.';
+COMMENT ON COLUMN connetto_durable_failures.major IS 'Schema major whose engine recorded the failure.';
+COMMENT ON COLUMN connetto_durable_failures.instance IS 'Engine instance identifier.';
+COMMENT ON COLUMN connetto_durable_failures.at_lsn IS 'Commit position of the failing transaction.';
+COMMENT ON COLUMN connetto_durable_failures.at_xid IS 'Transaction identifier of the failing transaction.';
+COMMENT ON COLUMN connetto_durable_failures.last_valid_lsn IS 'Commit position of the last boundary the query answered exactly.';
+COMMENT ON COLUMN connetto_durable_failures.last_valid_xid IS 'Transaction identifier of the last boundary the query answered exactly.';
+COMMENT ON COLUMN connetto_durable_failures.cause IS 'Encoded failure cause.';
 
 ALTER TABLE connetto_oplog_entries OWNER TO connetto_layer_owner;
 ALTER TABLE connetto_oplog_commits OWNER TO connetto_layer_owner;
@@ -985,35 +985,20 @@ CREATE POLICY connetto_durable_failures_delegated_consent ON connetto_durable_fa
 -- Lifecycle of a stored chunk, `pending` until written, `stored` once durable, `deleting` once the sweep reclaims it.
 CREATE TYPE connetto_chunk_state AS ENUM ('pending', 'stored', 'deleting');
 
--- One upload of a file by one uploader, a user, a share link or an installation.
 CREATE TABLE connetto_file_manifests (
-  -- Database-generated manifest number.
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  -- 32-byte content identity of the file.
   file_id BYTEA NOT NULL CHECK (octet_length(file_id) = 32),
-  -- Declared size of the file in bytes.
   total_len BIGINT NOT NULL,
-  -- Bytes the server accepted for this upload so far.
   accepted_len BIGINT NOT NULL DEFAULT 0 CHECK (accepted_len >= 0),
-  -- Whether the upload completed and its file is servable.
   committed BOOLEAN NOT NULL DEFAULT false,
-  -- Whether the store lost chunks this upload names, until a new upload restores them.
   lost BOOLEAN NOT NULL DEFAULT false,
-  -- Declaration time, stamped by the database.
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  -- User who uploaded the file, exclusive with the share link and the installation.
   uploader_user_id UUID,
-  -- Namespace of the share link the file was uploaded under.
   uploader_share_link_namespace_id UUID,
-  -- Share link the file was uploaded under, within its namespace.
   uploader_share_link_id UUID,
-  -- Namespace of the installation that uploaded the file.
   uploader_installation_namespace_id UUID,
-  -- Installation that uploaded the file, within its namespace.
   uploader_installation_id UUID,
-  -- Key of the share link or installation that uploaded the file, matching the key of its attachments.
   uploader_key UUID,
-  -- Another account whose device carried the upload for the uploader, `NULL` for the uploader's own upload.
   carried_by_user_id UUID,
   CHECK ((uploader_share_link_namespace_id IS NULL) = (uploader_share_link_id IS NULL)),
   CHECK ((uploader_installation_namespace_id IS NULL) = (uploader_installation_id IS NULL)),
@@ -1022,6 +1007,21 @@ CREATE TABLE connetto_file_manifests (
     OR (uploader_user_id IS NULL AND uploader_share_link_id IS NULL AND uploader_installation_id IS NOT NULL)),
   CHECK (accepted_len <= total_len)
 );
+COMMENT ON TABLE connetto_file_manifests IS 'One upload of a file by one uploader, a user, a share link or an installation.';
+COMMENT ON COLUMN connetto_file_manifests.id IS 'Database-generated manifest number.';
+COMMENT ON COLUMN connetto_file_manifests.file_id IS '32-byte content identity of the file.';
+COMMENT ON COLUMN connetto_file_manifests.total_len IS 'Declared size of the file in bytes.';
+COMMENT ON COLUMN connetto_file_manifests.accepted_len IS 'Bytes the server accepted for this upload so far.';
+COMMENT ON COLUMN connetto_file_manifests.committed IS 'Whether the upload completed and its file is servable.';
+COMMENT ON COLUMN connetto_file_manifests.lost IS 'Whether the store lost chunks this upload names, until a new upload restores them.';
+COMMENT ON COLUMN connetto_file_manifests.created_at IS 'Declaration time, stamped by the database.';
+COMMENT ON COLUMN connetto_file_manifests.uploader_user_id IS 'User who uploaded the file, exclusive with the share link and the installation.';
+COMMENT ON COLUMN connetto_file_manifests.uploader_share_link_namespace_id IS 'Namespace of the share link the file was uploaded under.';
+COMMENT ON COLUMN connetto_file_manifests.uploader_share_link_id IS 'Share link the file was uploaded under, within its namespace.';
+COMMENT ON COLUMN connetto_file_manifests.uploader_installation_namespace_id IS 'Namespace of the installation that uploaded the file.';
+COMMENT ON COLUMN connetto_file_manifests.uploader_installation_id IS 'Installation that uploaded the file, within its namespace.';
+COMMENT ON COLUMN connetto_file_manifests.uploader_key IS 'Key of the share link or installation that uploaded the file, matching the key of its attachments.';
+COMMENT ON COLUMN connetto_file_manifests.carried_by_user_id IS 'Another account whose device carried the upload for the uploader, `NULL` for the uploader''s own upload.';
 -- One upload of a file per uploader.
 CREATE UNIQUE INDEX connetto_file_manifests_uploader_key ON connetto_file_manifests (file_id, uploader_user_id,
   uploader_share_link_namespace_id, uploader_share_link_id, uploader_installation_namespace_id, uploader_installation_id) NULLS NOT DISTINCT;
@@ -1034,83 +1034,83 @@ CREATE INDEX connetto_file_manifests_uploader_share_link ON connetto_file_manife
 -- Supports an installation's storage quota and reads of its own uploads.
 CREATE INDEX connetto_file_manifests_uploader_installation ON connetto_file_manifests (uploader_installation_namespace_id, uploader_installation_id);
 
--- The ordered chunks of one upload.
 CREATE TABLE connetto_file_manifest_chunks (
-  -- Upload the chunk belongs to.
   manifest_id BIGINT NOT NULL REFERENCES connetto_file_manifests(id) ON DELETE CASCADE,
-  -- Zero-based position of the chunk in the file.
   position BIGINT NOT NULL CHECK (position >= 0),
-  -- 32-byte content hash of the chunk.
   chunk_hash BYTEA NOT NULL CHECK (octet_length(chunk_hash) = 32),
-  -- Size of the chunk in bytes.
   chunk_len BIGINT NOT NULL CHECK (chunk_len > 0),
-  -- Whether this upload's copy of the chunk reached the store.
   stored BOOLEAN NOT NULL DEFAULT false,
   PRIMARY KEY (manifest_id, position)
 );
+COMMENT ON TABLE connetto_file_manifest_chunks IS 'The ordered chunks of one upload.';
+COMMENT ON COLUMN connetto_file_manifest_chunks.manifest_id IS 'Upload the chunk belongs to.';
+COMMENT ON COLUMN connetto_file_manifest_chunks.position IS 'Zero-based position of the chunk in the file.';
+COMMENT ON COLUMN connetto_file_manifest_chunks.chunk_hash IS '32-byte content hash of the chunk.';
+COMMENT ON COLUMN connetto_file_manifest_chunks.chunk_len IS 'Size of the chunk in bytes.';
+COMMENT ON COLUMN connetto_file_manifest_chunks.stored IS 'Whether this upload''s copy of the chunk reached the store.';
 -- Supports the sweep's search for chunks no upload names.
 CREATE INDEX connetto_file_manifest_chunks_chunk_hash ON connetto_file_manifest_chunks (chunk_hash);
 
--- Every chunk the store holds or is about to hold or reclaim, keyed by its content hash.
 CREATE TABLE connetto_file_chunks (
-  -- 32-byte content hash of the chunk.
   id BYTEA PRIMARY KEY CHECK (octet_length(id) = 32),
-  -- Lifecycle of the chunk in the store.
   state connetto_chunk_state NOT NULL
 );
+COMMENT ON TABLE connetto_file_chunks IS 'Every chunk the store holds or is about to hold or reclaim, keyed by its content hash.';
+COMMENT ON COLUMN connetto_file_chunks.id IS '32-byte content hash of the chunk.';
+COMMENT ON COLUMN connetto_file_chunks.state IS 'Lifecycle of the chunk in the store.';
 -- Supports resuming reclamations at startup.
 CREATE INDEX connetto_file_chunks_deleting ON connetto_file_chunks (id) WHERE state = 'deleting'::connetto_chunk_state;
 
--- Bytes the deployment served and accepted on each UTC day.
 CREATE TABLE connetto_file_traffic_days (
-  -- UTC day the totals cover.
   id DATE PRIMARY KEY,
-  -- Bytes served that day.
   served_len BIGINT NOT NULL DEFAULT 0 CHECK (served_len >= 0),
-  -- Bytes accepted that day.
   accepted_len BIGINT NOT NULL DEFAULT 0 CHECK (accepted_len >= 0)
 );
+COMMENT ON TABLE connetto_file_traffic_days IS 'Bytes the deployment served and accepted on each UTC day.';
+COMMENT ON COLUMN connetto_file_traffic_days.id IS 'UTC day the totals cover.';
+COMMENT ON COLUMN connetto_file_traffic_days.served_len IS 'Bytes served that day.';
+COMMENT ON COLUMN connetto_file_traffic_days.accepted_len IS 'Bytes accepted that day.';
 
--- An opaque key standing for one share link or one installation in the attachments it makes, readable by its principal and the file service.
 CREATE TABLE connetto_file_principal_keys (
-  -- Database-generated key.
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  -- Namespace of the share link the key stands for.
   share_link_namespace_id UUID,
-  -- Share link the key stands for, within its namespace.
   share_link_id UUID,
-  -- Namespace of the installation the key stands for.
   installation_namespace_id UUID,
-  -- Installation the key stands for, within its namespace.
   installation_id UUID,
   CHECK ((share_link_namespace_id IS NULL) = (share_link_id IS NULL)),
   CHECK ((installation_namespace_id IS NULL) = (installation_id IS NULL)),
   CHECK ((share_link_id IS NULL) <> (installation_id IS NULL)),
   UNIQUE NULLS NOT DISTINCT (share_link_namespace_id, share_link_id, installation_namespace_id, installation_id)
 );
+COMMENT ON TABLE connetto_file_principal_keys IS 'An opaque key standing for one share link or one installation in the attachments it makes, readable by its principal and the file service.';
+COMMENT ON COLUMN connetto_file_principal_keys.id IS 'Database-generated key.';
+COMMENT ON COLUMN connetto_file_principal_keys.share_link_namespace_id IS 'Namespace of the share link the key stands for.';
+COMMENT ON COLUMN connetto_file_principal_keys.share_link_id IS 'Share link the key stands for, within its namespace.';
+COMMENT ON COLUMN connetto_file_principal_keys.installation_namespace_id IS 'Namespace of the installation the key stands for.';
+COMMENT ON COLUMN connetto_file_principal_keys.installation_id IS 'Installation the key stands for, within its namespace.';
 
--- A file attached to an ownable resource, readable by whoever reads the resource.
 CREATE TABLE connetto_file_attachments (
-  -- Namespace of the organization owning the resource.
   organization_namespace_id UUID NOT NULL,
-  -- Organization owning the resource, within its namespace.
   organization_id UUID NOT NULL,
-  -- Namespace of the resource the file is attached to.
   resource_namespace_id UUID NOT NULL,
-  -- Resource the file is attached to, within its namespace.
   resource_id UUID NOT NULL,
-  -- Constant `ownable`, holding attachments to ownable resources.
   resource_kind authz.resource_kind NOT NULL GENERATED ALWAYS AS ('ownable'::authz.resource_kind) STORED,
-  -- 32-byte content identity of the attached file.
   file_id BYTEA NOT NULL CHECK (octet_length(file_id) = 32),
-  -- User who attached the file, `NULL` when a share link or an installation attached it.
   attached_by_user_id UUID,
-  -- Key of the share link or installation that attached the file.
   attached_by_key UUID,
   PRIMARY KEY (resource_namespace_id, resource_id, file_id),
   FOREIGN KEY (organization_namespace_id, organization_id, resource_namespace_id, resource_id, resource_kind)
     REFERENCES resources (organization_namespace_id, organization_id, namespace_id, id, kind) ON DELETE CASCADE
 );
+COMMENT ON TABLE connetto_file_attachments IS 'A file attached to an ownable resource, readable by whoever reads the resource.';
+COMMENT ON COLUMN connetto_file_attachments.organization_namespace_id IS 'Namespace of the organization owning the resource.';
+COMMENT ON COLUMN connetto_file_attachments.organization_id IS 'Organization owning the resource, within its namespace.';
+COMMENT ON COLUMN connetto_file_attachments.resource_namespace_id IS 'Namespace of the resource the file is attached to.';
+COMMENT ON COLUMN connetto_file_attachments.resource_id IS 'Resource the file is attached to, within its namespace.';
+COMMENT ON COLUMN connetto_file_attachments.resource_kind IS 'Constant `ownable`, holding attachments to ownable resources.';
+COMMENT ON COLUMN connetto_file_attachments.file_id IS '32-byte content identity of the attached file.';
+COMMENT ON COLUMN connetto_file_attachments.attached_by_user_id IS 'User who attached the file, `NULL` when a share link or an installation attached it.';
+COMMENT ON COLUMN connetto_file_attachments.attached_by_key IS 'Key of the share link or installation that attached the file.';
 -- Supports finding the resources a file is attached to.
 CREATE INDEX connetto_file_attachments_file_id ON connetto_file_attachments (file_id);
 

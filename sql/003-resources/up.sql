@@ -1,36 +1,19 @@
--- Hierarchical authorization resources with organization scope and inherited archive state.
 CREATE TABLE resources (
-  -- Namespace containing the resource.
   namespace_id UUID NOT NULL,
-  -- Resource identifier within its namespace.
   id UUID NOT NULL,
-  -- Resource category, a live kind or a copy kind of an ownable.
   kind authz.resource_kind NOT NULL,
-  -- Namespace of the organization containing the resource.
   organization_namespace_id UUID NOT NULL,
-  -- Identifier of the organization containing the resource.
   organization_id UUID NOT NULL,
-  -- Namespace of the parent resource, absent for organizations.
   parent_namespace_id UUID,
-  -- Identifier of the parent resource within the same organization.
   parent_id UUID,
-  -- Parent category used to constrain the resource hierarchy.
   parent_kind authz.resource_kind,
-  -- Identity of the user who created an ownable or a fork, absent when an installation created it alone.
   created_by_id UUID,
-  -- Namespace of the installation that created an ownable or a fork, alone or acting for the user.
   created_by_installation_namespace_id UUID,
-  -- Identifier of the installation that created an ownable or a fork, alone or acting for the user.
   created_by_installation_id UUID,
-  -- Time of direct archival, absent when the resource is not directly archived.
   archived_at TIMESTAMPTZ,
-  -- Parent archive state maintained through cascading updates.
   parent_archived BOOLEAN NOT NULL DEFAULT FALSE,
-  -- Whether archival is inherited, constrained to match the parent archive state.
   inherits_archive BOOLEAN NOT NULL DEFAULT FALSE,
-  -- Generated effective archive state combining direct and inherited archival.
   archived BOOLEAN GENERATED ALWAYS AS (archived_at IS NOT NULL OR inherits_archive) STORED NOT NULL,
-  -- Whether writers may share this resource.
   writers_can_share BOOLEAN NOT NULL DEFAULT FALSE,
   PRIMARY KEY (namespace_id, id),
   -- Root keys of owned rows name their root's kind through this key.
@@ -69,6 +52,23 @@ CREATE TABLE resources (
     FOREIGN KEY (parent_namespace_id, parent_id, parent_archived)
     REFERENCES resources (namespace_id, id, archived) ON UPDATE CASCADE DEFERRABLE INITIALLY DEFERRED
 );
+COMMENT ON TABLE resources IS 'Hierarchical authorization resources with organization scope and inherited archive state.';
+COMMENT ON COLUMN resources.namespace_id IS 'Namespace containing the resource.';
+COMMENT ON COLUMN resources.id IS 'Resource identifier within its namespace.';
+COMMENT ON COLUMN resources.kind IS 'Resource category, a live kind or a copy kind of an ownable.';
+COMMENT ON COLUMN resources.organization_namespace_id IS 'Namespace of the organization containing the resource.';
+COMMENT ON COLUMN resources.organization_id IS 'Identifier of the organization containing the resource.';
+COMMENT ON COLUMN resources.parent_namespace_id IS 'Namespace of the parent resource, absent for organizations.';
+COMMENT ON COLUMN resources.parent_id IS 'Identifier of the parent resource within the same organization.';
+COMMENT ON COLUMN resources.parent_kind IS 'Parent category used to constrain the resource hierarchy.';
+COMMENT ON COLUMN resources.created_by_id IS 'Identity of the user who created an ownable or a fork, absent when an installation created it alone.';
+COMMENT ON COLUMN resources.created_by_installation_namespace_id IS 'Namespace of the installation that created an ownable or a fork, alone or acting for the user.';
+COMMENT ON COLUMN resources.created_by_installation_id IS 'Identifier of the installation that created an ownable or a fork, alone or acting for the user.';
+COMMENT ON COLUMN resources.archived_at IS 'Time of direct archival, absent when the resource is not directly archived.';
+COMMENT ON COLUMN resources.parent_archived IS 'Parent archive state maintained through cascading updates.';
+COMMENT ON COLUMN resources.inherits_archive IS 'Whether archival is inherited, constrained to match the parent archive state.';
+COMMENT ON COLUMN resources.archived IS 'Generated effective archive state combining direct and inherited archival.';
+COMMENT ON COLUMN resources.writers_can_share IS 'Whether writers may share this resource.';
 -- Supports descendant access traversal and cascading parent archival and deletion.
 CREATE INDEX ON resources (parent_namespace_id, parent_id);
 -- Supports ownable lookups by the creating user.

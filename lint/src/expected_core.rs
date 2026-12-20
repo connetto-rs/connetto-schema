@@ -1,7 +1,10 @@
-use crate::sqlippy::prelude::{Constrainer, DefaultConstrainer, ParserDB, TargetName};
+use crate::{
+    PgDieselDatabase,
+    sqlippy::prelude::{Constrainer, DefaultConstrainer, TargetName},
+};
 
 /// Applies the service authority expectations recorded under Q1 and Q7.
-pub(super) fn allow(constrainer: &mut DefaultConstrainer<ParserDB>) {
+pub(super) fn allow(constrainer: &mut DefaultConstrainer<PgDieselDatabase>) {
     for function in [
         "account_events_for_session",
         "create_login_session",

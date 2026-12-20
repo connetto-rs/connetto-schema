@@ -1,5 +1,6 @@
-use crate::sqlippy::prelude::{
-    Constrainer, DefaultConstrainer, ParserDB, ReferentialEvent, TargetName,
+use crate::{
+    PgDieselDatabase,
+    sqlippy::prelude::{Constrainer, DefaultConstrainer, ReferentialEvent, TargetName},
 };
 
 /// The policy of each layer table that belongs whole to one service role, which reads and writes every row (U2).
@@ -77,7 +78,7 @@ const SERVICE_POLICIES: &[(&str, &str)] = &[
 ];
 
 /// Applies the connetto layer expectations recorded under U1 to U10.
-pub(super) fn allow(constrainer: &mut DefaultConstrainer<ParserDB>) {
+pub(super) fn allow(constrainer: &mut DefaultConstrainer<PgDieselDatabase>) {
     let table = |name| TargetName::new(name, false);
     for &(policy_table, policy) in SERVICE_POLICIES {
         constrainer.allow_policy(

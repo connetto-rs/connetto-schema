@@ -5605,14 +5605,6 @@ pub mod invitations_model {
         #[inline]
         fn validate_column(email: &String) -> Result<(), Self::Error> {
             use diesel::Column;
-            if email.is_empty() {
-                return Err(
-                    ::validation_errors::ValidationError::empty(
-                        <crate::invitations::table as ::diesel_builders::TableExt>::TABLE_NAME,
-                        crate::invitations::email::NAME,
-                    ),
-                );
-            }
             if email.chars().count() > 320usize {
                 return Err(
                     ::validation_errors::ValidationError::exceeds_max_length(

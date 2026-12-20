@@ -24,22 +24,24 @@ use crate::{
 };
 
 diesel::define_sql_function! {
-    /// Answers `app.user_id`.
-    fn app_user_id() -> Nullable<Text>;
+    /// Answers `app.user_id` in its stored form.
+    fn app_user_id() -> Nullable<Binary>;
 }
 diesel::define_sql_function! {
-    /// Answers `app.installation_namespace_id`.
-    fn app_installation_namespace_id() -> Nullable<Text>;
+    /// Answers `app.installation_namespace_id` in its stored form.
+    fn app_installation_namespace_id() -> Nullable<Binary>;
 }
 diesel::define_sql_function! {
-    /// Answers `app.installation_id`.
-    fn app_installation_id() -> Nullable<Text>;
+    /// Answers `app.installation_id` in its stored form.
+    fn app_installation_id() -> Nullable<Binary>;
 }
 diesel::define_sql_function! {
-    fn app_app_namespace_id() -> Nullable<Text>;
+    /// Answers `app.app_namespace_id` in its stored form.
+    fn app_app_namespace_id() -> Nullable<Binary>;
 }
 diesel::define_sql_function! {
-    fn app_app_id() -> Nullable<Text>;
+    /// Answers `app.app_id` in its stored form.
+    fn app_app_id() -> Nullable<Binary>;
 }
 diesel::define_sql_function! {
     fn app_bot_list() -> Nullable<Text>;
@@ -384,21 +386,22 @@ fn register_settings(
     principal: &Principal,
 ) -> diesel::QueryResult<()> {
     let value = |setting: &str| Some(principal.value(setting).to_owned());
-    let user = value("app.user_id");
+    let stored = |setting: &str| stored_uuid(principal.value(setting));
+    let user = stored("app.user_id");
     app_user_id_utils::register_nondeterministic_impl(connection, move || user.clone())?;
-    let installation_namespace = value("app.installation_namespace_id");
+    let installation_namespace = stored("app.installation_namespace_id");
     app_installation_namespace_id_utils::register_nondeterministic_impl(connection, move || {
         installation_namespace.clone()
     })?;
-    let installation = value("app.installation_id");
+    let installation = stored("app.installation_id");
     app_installation_id_utils::register_nondeterministic_impl(connection, move || {
         installation.clone()
     })?;
-    let app_namespace = value("app.app_namespace_id");
+    let app_namespace = stored("app.app_namespace_id");
     app_app_namespace_id_utils::register_nondeterministic_impl(connection, move || {
         app_namespace.clone()
     })?;
-    let app = value("app.app_id");
+    let app = stored("app.app_id");
     app_app_id_utils::register_nondeterministic_impl(connection, move || app.clone())?;
     let bot_list = value("app.bot_list");
     app_bot_list_utils::register_nondeterministic_impl(connection, move || bot_list.clone())?;
@@ -406,6 +409,18 @@ fn register_settings(
     app_link_ids_utils::register_nondeterministic_impl(connection, move || links.clone())?;
     let email = value("app.verified_email");
     app_verified_email_utils::register_nondeterministic_impl(connection, move || email.clone())
+}
+
+/// The 16 bytes the replica stores for the `uuid` `text` renders, the empty
+/// `BLOB` it stores for `''`, or `None` for text naming no `uuid`, as
+/// `unhex` answers.
+fn stored_uuid(text: &str) -> Option<Vec<u8>> {
+    if text.is_empty() {
+        return Some(Vec::new());
+    }
+    ::uuid::Uuid::parse_str(text)
+        .ok()
+        .map(|parsed| parsed.as_bytes().to_vec())
 }
 
 /// The SQLSTATE PostgreSQL reports for the refusal SQLite reported.

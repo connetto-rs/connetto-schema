@@ -119,7 +119,7 @@ CREATE TABLE invitations (
   id UUID NOT NULL,
   organization_namespace_id UUID NOT NULL,
   organization_id UUID NOT NULL,
-  email TEXT NOT NULL CHECK (email <> '' AND length(email) <= 320 AND email LIKE '%_@_%' AND email = lower(email)),
+  email TEXT NOT NULL CHECK (length(email) <= 320 AND email LIKE '%_@_%' AND email = lower(email)),
   expires_at TIMESTAMPTZ NOT NULL,
   invited_by_id UUID NOT NULL,
   accepted_by_id UUID,

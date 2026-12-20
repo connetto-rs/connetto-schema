@@ -7,6 +7,7 @@ description = "The SQLippy configuration connetto-schema is written for, and a g
 
 [dependencies]
 connetto-schema-source = { path = "../source" }
+pg_diesel = { git = "https://github.com/connetto-rs/pg_diesel", branch = "main", default-features = false, features = ["test-support"] }
 sqlippy = { git = "https://github.com/connetto-rs/SQLippy", branch = "main" }
 sql-traits = { git = "https://github.com/connetto-rs/sql-traits", branch = "main" }
 sqlparser = { git = "https://github.com/apache/datafusion-sqlparser-rs", branch = "main", features = ["visitor"] }

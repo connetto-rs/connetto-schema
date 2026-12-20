@@ -10,24 +10,48 @@
 //! which synql has no notion of, so this binary adds it to the crate synql
 //! writes.
 //!
+//! Both are read through `pg_diesel` from a `PostgreSQL` 18 cluster leased
+//! from `pg_diesel`'s test support, the core from a database holding the
+//! core and the layer from a copy of it with the layer applied on top.
+//! `PG_DIESEL_TESTDB_BIN` and `PG_DIESEL_TESTDB_IMAGE` select another
+//! cluster.
+//!
 //! The crates are committed as this binary writes them. CI reruns this
 //! binary and fails when `crates/` differs from the commit.
 
-use std::str::FromStr;
+use std::{num::NonZeroUsize, str::FromStr};
 
 use connetto_schema_source::{layer_bootstrap, layer_install, layer_slices, root, schema};
-use sql_traits::prelude::ParserDB;
-use sqlparser::dialect::PostgreSqlDialect;
+use pg_diesel::{
+    PgDieselDatabase,
+    test_support::{ClusterSource, Pool, TestDbError},
+};
 use synql::prelude::{BaseWorkspace, SynQL};
 
 const REPOSITORY: &str = "https://github.com/connetto-rs/connetto-schema";
 
-fn main() {
-    let crates = root().join("crates");
+const SCHEMAS: [&str; 4] = ["public", "authz", "authz_private", "authz_write"];
 
+fn main() -> Result<(), TestDbError> {
+    let crates = root().join("crates");
     let core = schema().expect("core source");
-    let core_database = ParserDB::parse::<PostgreSqlDialect>(&core).expect("core parses");
-    let synql: SynQL<ParserDB> = SynQL::new(&core_database, &crates)
+    let layer = layer_bootstrap().expect("layer roles") + &layer_slices().expect("layer slices");
+
+    let pool = Pool::new(
+        ClusterSource::from_env(),
+        std::env::temp_dir(),
+        NonZeroUsize::MIN,
+    );
+    let lease = pool.lease()?;
+    let core_cluster_database = lease.create_database()?;
+    core_cluster_database.apply(&core)?;
+    let core_database = core_cluster_database.read(SCHEMAS)?;
+    let layer_cluster_database = lease.create_database_from(&core_cluster_database)?;
+    layer_cluster_database.apply(&layer)?;
+    let server_database = layer_cluster_database.read(SCHEMAS)?;
+    lease.close()?;
+
+    let synql: SynQL<PgDieselDatabase> = SynQL::new(&core_database, &crates)
         .name("connetto-schema")
         .sql(&core)
         .license("MIT")
@@ -44,10 +68,7 @@ fn main() {
     let base = BaseWorkspace::from_str(&description)
         .expect("core description parses")
         .path(".");
-    let layer = layer_bootstrap().expect("layer roles") + &layer_slices().expect("layer slices");
-    let server_database =
-        ParserDB::parse::<PostgreSqlDialect>(&(base.sql() + &layer)).expect("layer parses");
-    let synql: SynQL<ParserDB> = SynQL::new(&server_database, &crates)
+    let synql: SynQL<PgDieselDatabase> = SynQL::new(&server_database, &crates)
         .name("connetto-schema-sync")
         .sql(&layer)
         .base(base)
@@ -75,6 +96,7 @@ fn main() {
         1,
     );
     std::fs::write(lib_path, lib).expect("lib.rs written");
+    Ok(())
 }
 
 /// The tables listed by the `CREATE PUBLICATION` statement in `install`, in its order.

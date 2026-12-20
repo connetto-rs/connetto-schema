@@ -1464,7 +1464,7 @@ pub mod account_events_model {
                     ::validation_errors::ValidationError::check_violated(
                         <crate::account_events::table as ::diesel_builders::TableExt>::TABLE_NAME,
                         &[crate::account_events::provider::NAME],
-                        "provider ~ '^[a-z][a-z0-9_]{0,62}$'",
+                        "provider ~ '^[a-z][a-z0-9_]{0,62}$'::TEXT",
                     ),
                 );
             }
@@ -1495,7 +1495,7 @@ pub mod account_events_model {
                     ::validation_errors::ValidationError::check_violated(
                         <crate::account_events::table as ::diesel_builders::TableExt>::TABLE_NAME,
                         &[crate::account_events::issuer::NAME],
-                        "issuer LIKE 'https://%'",
+                        "issuer ~~ 'https://%'::TEXT",
                     ),
                 );
             }
@@ -1598,7 +1598,7 @@ pub mod account_events_model {
                             crate::account_events::user_id::NAME,
                             crate::account_events::app_id::NAME,
                         ],
-                        "user_id IS NULL OR app_id IS NULL",
+                        "(user_id IS NULL) OR (app_id IS NULL)",
                     ),
                 );
             }
@@ -1618,7 +1618,7 @@ pub mod account_events_model {
                             crate::account_events::user_id::NAME,
                             crate::account_events::installation_id::NAME,
                         ],
-                        "user_id IS NULL OR installation_id IS NULL",
+                        "(user_id IS NULL) OR (installation_id IS NULL)",
                     ),
                 );
             }
@@ -1638,7 +1638,7 @@ pub mod account_events_model {
                             crate::account_events::app_id::NAME,
                             crate::account_events::installation_id::NAME,
                         ],
-                        "app_id IS NULL OR installation_id IS NULL",
+                        "(app_id IS NULL) OR (installation_id IS NULL)",
                     ),
                 );
             }
@@ -1658,7 +1658,7 @@ pub mod account_events_model {
                             crate::account_events::row_namespace_id::NAME,
                             crate::account_events::row_id::NAME,
                         ],
-                        "row_namespace_id IS NULL OR row_id IS NOT NULL",
+                        "(row_namespace_id IS NULL) OR (row_id IS NOT NULL)",
                     ),
                 );
             }
@@ -1682,12 +1682,12 @@ pub mod account_events_model {
                     ),
                 );
             }
-            if let (Some(row_id), Some(table_name)) = (
-                <Self as diesel_builders::MayGetColumn<
-                    account_events::row_id,
-                >>::may_get_column_ref(self),
+            if let (Some(table_name), Some(row_id)) = (
                 <Self as diesel_builders::MayGetColumn<
                     account_events::table_name,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    account_events::row_id,
                 >>::may_get_column_ref(self),
             ) && !((*row_id).is_none() || table_name.as_deref().is_some())
             {
@@ -1698,7 +1698,7 @@ pub mod account_events_model {
                             crate::account_events::row_id::NAME,
                             crate::account_events::table_name::NAME,
                         ],
-                        "row_id IS NULL OR table_name IS NOT NULL",
+                        "(row_id IS NULL) OR (table_name IS NOT NULL)",
                     ),
                 );
             }
@@ -2596,7 +2596,7 @@ pub mod app_list_entries_model {
                     ::validation_errors::ValidationError::check_violated(
                         <crate::app_list_entries::table as ::diesel_builders::TableExt>::TABLE_NAME,
                         &[crate::app_list_entries::table_name::NAME],
-                        "table_name ~ '^[a-z_][a-z0-9_]*$'",
+                        "table_name ~ '^[a-z_][a-z0-9_]*$'::TEXT",
                     ),
                 );
             }
@@ -3269,7 +3269,7 @@ pub mod app_wake_endpoints_model {
                     ::validation_errors::ValidationError::check_violated(
                         <crate::app_wake_endpoints::table as ::diesel_builders::TableExt>::TABLE_NAME,
                         &[crate::app_wake_endpoints::wake_url::NAME],
-                        "wake_url ~ '^https://[^[:space:]/?#]+'",
+                        "wake_url ~ '^https://[^[:space:]/?#]+'::TEXT",
                     ),
                 );
             }
@@ -4113,7 +4113,7 @@ pub mod device_enrolment_scopes_model {
                     ::validation_errors::ValidationError::check_violated(
                         <crate::device_enrolment_scopes::table as ::diesel_builders::TableExt>::TABLE_NAME,
                         &[crate::device_enrolment_scopes::table_name::NAME],
-                        "table_name ~ '^[a-z_][a-z0-9_]*$'",
+                        "table_name ~ '^[a-z_][a-z0-9_]*$'::TEXT",
                     ),
                 );
             }
@@ -4384,12 +4384,12 @@ pub mod device_enrolments_model {
         #[inline]
         fn validate_record(&self) -> Result<(), ::validation_errors::ValidationError> {
             use diesel::Column;
-            if let (Some(last_seen), Some(enrolled_at)) = (
-                <Self as diesel_builders::MayGetColumn<
-                    device_enrolments::last_seen,
-                >>::may_get_column_ref(self),
+            if let (Some(enrolled_at), Some(last_seen)) = (
                 <Self as diesel_builders::MayGetColumn<
                     device_enrolments::enrolled_at,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    device_enrolments::last_seen,
                 >>::may_get_column_ref(self),
             ) && last_seen < enrolled_at
             {
@@ -4401,12 +4401,12 @@ pub mod device_enrolments_model {
                     ),
                 );
             }
-            if let (Some(revoked_at), Some(enrolled_at)) = (
-                <Self as diesel_builders::MayGetColumn<
-                    device_enrolments::revoked_at,
-                >>::may_get_column_ref(self),
+            if let (Some(enrolled_at), Some(revoked_at)) = (
                 <Self as diesel_builders::MayGetColumn<
                     device_enrolments::enrolled_at,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    device_enrolments::revoked_at,
                 >>::may_get_column_ref(self),
             ) && revoked_at.as_ref().is_some_and(|revoked_at| revoked_at < enrolled_at)
             {
@@ -4488,12 +4488,12 @@ pub mod grantees_model {
         #[inline]
         fn validate_record(&self) -> Result<(), ::validation_errors::ValidationError> {
             use diesel::Column;
-            if let (Some(kind), Some(namespace_id)) = (
-                <Self as diesel_builders::MayGetColumn<
-                    grantees::kind,
-                >>::may_get_column_ref(self),
+            if let (Some(namespace_id), Some(kind)) = (
                 <Self as diesel_builders::MayGetColumn<
                     grantees::namespace_id,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    grantees::kind,
                 >>::may_get_column_ref(self),
             )
                 && ((*kind
@@ -4513,7 +4513,7 @@ pub mod grantees_model {
                             crate::grantees::kind::NAME,
                             crate::grantees::namespace_id::NAME,
                         ],
-                        "(kind IN ('everyone'::authz.grantee_kind, 'signed_in'::authz.grantee_kind)) = (namespace_id = 'bc3cf2e2-768c-4af9-bf86-65f23378a212'::UUID)",
+                        "(kind = ANY(ARRAY['everyone'::authz.grantee_kind, 'signed_in'::authz.grantee_kind])) = (namespace_id = 'bc3cf2e2-768c-4af9-bf86-65f23378a212'::UUID)",
                     ),
                 );
             }
@@ -4655,6 +4655,16 @@ pub mod grants_model {
     )]
     #[table_model(
         foreign_key(
+            (resource_namespace_id, resource_id, resource_archived),
+            (
+                ::connetto_schema::resources::namespace_id,
+                ::connetto_schema::resources::id,
+                ::connetto_schema::resources::archived
+            )
+        )
+    )]
+    #[table_model(
+        foreign_key(
             (
                 organization_namespace_id,
                 organization_id,
@@ -4668,16 +4678,6 @@ pub mod grants_model {
                 ::connetto_schema::resources::namespace_id,
                 ::connetto_schema::resources::id,
                 ::connetto_schema::resources::kind
-            )
-        )
-    )]
-    #[table_model(
-        foreign_key(
-            (resource_namespace_id, resource_id, resource_archived),
-            (
-                ::connetto_schema::resources::namespace_id,
-                ::connetto_schema::resources::id,
-                ::connetto_schema::resources::archived
             )
         )
     )]
@@ -4766,7 +4766,7 @@ pub mod grants_model {
                     ::validation_errors::ValidationError::check_violated(
                         <crate::grants::table as ::diesel_builders::TableExt>::TABLE_NAME,
                         &[crate::grants::grantee_kind::NAME, crate::grants::role::NAME],
-                        "grantee_kind NOT IN ('everyone'::authz.grantee_kind, 'signed_in'::authz.grantee_kind, 'link'::authz.grantee_kind) OR role < 'admin'::authz.role",
+                        "(grantee_kind <> ALL(ARRAY['everyone'::authz.grantee_kind, 'signed_in'::authz.grantee_kind, 'link'::authz.grantee_kind])) OR (role < 'admin'::authz.role)",
                     ),
                 );
             }
@@ -5132,7 +5132,7 @@ pub mod installation_optional_tables_model {
                     ::validation_errors::ValidationError::check_violated(
                         <crate::installation_optional_tables::table as ::diesel_builders::TableExt>::TABLE_NAME,
                         &[crate::installation_optional_tables::table_name::NAME],
-                        "table_name ~ '^[a-z_][a-z0-9_]*$'",
+                        "table_name ~ '^[a-z_][a-z0-9_]*$'::TEXT",
                     ),
                 );
             }
@@ -5379,7 +5379,7 @@ pub mod installation_permissions_model {
                     ::validation_errors::ValidationError::check_violated(
                         <crate::installation_permissions::table as ::diesel_builders::TableExt>::TABLE_NAME,
                         &[crate::installation_permissions::kind::NAME],
-                        "kind IN ('organization'::authz.resource_kind, 'folder'::authz.resource_kind, 'project'::authz.resource_kind, 'ownable'::authz.resource_kind)",
+                        "kind = ANY(ARRAY['organization'::authz.resource_kind, 'folder'::authz.resource_kind, 'project'::authz.resource_kind, 'ownable'::authz.resource_kind])",
                     ),
                 );
             }
@@ -5643,7 +5643,7 @@ pub mod invitations_model {
                     ::validation_errors::ValidationError::check_violated(
                         <crate::invitations::table as ::diesel_builders::TableExt>::TABLE_NAME,
                         &[crate::invitations::email::NAME],
-                        "email LIKE '%_@_%'",
+                        "email ~~ '%_@_%'::TEXT",
                     ),
                 );
             }
@@ -5928,7 +5928,7 @@ pub mod login_provider_tokens_model {
                     ::validation_errors::ValidationError::check_violated(
                         <crate::login_provider_tokens::table as ::diesel_builders::TableExt>::TABLE_NAME,
                         &[crate::login_provider_tokens::token_issuer::NAME],
-                        "token_issuer LIKE 'https://%'",
+                        "token_issuer ~~ 'https://%'::TEXT",
                     ),
                 );
             }
@@ -6100,7 +6100,7 @@ pub mod login_sessions_model {
                     ::validation_errors::ValidationError::check_violated(
                         <crate::login_sessions::table as ::diesel_builders::TableExt>::TABLE_NAME,
                         &[crate::login_sessions::provider::NAME],
-                        "provider ~ '^[a-z][a-z0-9_]{0,62}$'",
+                        "provider ~ '^[a-z][a-z0-9_]{0,62}$'::TEXT",
                     ),
                 );
             }
@@ -6131,7 +6131,7 @@ pub mod login_sessions_model {
                     ::validation_errors::ValidationError::check_violated(
                         <crate::login_sessions::table as ::diesel_builders::TableExt>::TABLE_NAME,
                         &[crate::login_sessions::issuer::NAME],
-                        "issuer LIKE 'https://%'",
+                        "issuer ~~ 'https://%'::TEXT",
                     ),
                 );
             }
@@ -6152,15 +6152,15 @@ pub mod login_sessions_model {
         #[inline]
         fn validate_record(&self) -> Result<(), ::validation_errors::ValidationError> {
             use diesel::Column;
-            if let (Some(created_at), Some(idle_deadline), Some(absolute_deadline)) = (
-                <Self as diesel_builders::MayGetColumn<
-                    login_sessions::created_at,
-                >>::may_get_column_ref(self),
+            if let (Some(idle_deadline), Some(absolute_deadline), Some(created_at)) = (
                 <Self as diesel_builders::MayGetColumn<
                     login_sessions::idle_deadline,
                 >>::may_get_column_ref(self),
                 <Self as diesel_builders::MayGetColumn<
                     login_sessions::absolute_deadline,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    login_sessions::created_at,
                 >>::may_get_column_ref(self),
             ) {
                 if created_at > idle_deadline {
@@ -6182,12 +6182,12 @@ pub mod login_sessions_model {
                     );
                 }
             }
-            if let (Some(refreshed_at), Some(created_at)) = (
-                <Self as diesel_builders::MayGetColumn<
-                    login_sessions::refreshed_at,
-                >>::may_get_column_ref(self),
+            if let (Some(created_at), Some(refreshed_at)) = (
                 <Self as diesel_builders::MayGetColumn<
                     login_sessions::created_at,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    login_sessions::refreshed_at,
                 >>::may_get_column_ref(self),
             )
                 && refreshed_at
@@ -6585,12 +6585,12 @@ pub mod namespaces_model {
         #[inline]
         fn validate_record(&self) -> Result<(), ::validation_errors::ValidationError> {
             use diesel::Column;
-            if let (Some(reserved), Some(id)) = (
-                <Self as diesel_builders::MayGetColumn<
-                    namespaces::reserved,
-                >>::may_get_column_ref(self),
+            if let (Some(id), Some(reserved)) = (
                 <Self as diesel_builders::MayGetColumn<
                     namespaces::id,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    namespaces::reserved,
                 >>::may_get_column_ref(self),
             )
                 && *reserved
@@ -7540,22 +7540,22 @@ pub mod resources_model {
                 );
             }
             if let (
-                Some(parent_namespace_id),
-                Some(parent_id),
                 Some(namespace_id),
                 Some(id),
+                Some(parent_namespace_id),
+                Some(parent_id),
             ) = (
-                <Self as diesel_builders::MayGetColumn<
-                    resources::parent_namespace_id,
-                >>::may_get_column_ref(self),
-                <Self as diesel_builders::MayGetColumn<
-                    resources::parent_id,
-                >>::may_get_column_ref(self),
                 <Self as diesel_builders::MayGetColumn<
                     resources::namespace_id,
                 >>::may_get_column_ref(self),
                 <Self as diesel_builders::MayGetColumn<
                     resources::id,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    resources::parent_namespace_id,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    resources::parent_id,
                 >>::may_get_column_ref(self),
             )
                 && (match (
@@ -7578,25 +7578,25 @@ pub mod resources_model {
                             crate::resources::parent_id::NAME,
                             crate::resources::id::NAME,
                         ],
-                        "(parent_namespace_id, parent_id) <> (namespace_id, id)",
+                        "(parent_namespace_id <> namespace_id) OR (parent_id <> id)",
                     ),
                 );
             }
             if let (
-                Some(kind),
                 Some(namespace_id),
                 Some(id),
+                Some(kind),
                 Some(organization_namespace_id),
                 Some(organization_id),
             ) = (
-                <Self as diesel_builders::MayGetColumn<
-                    resources::kind,
-                >>::may_get_column_ref(self),
                 <Self as diesel_builders::MayGetColumn<
                     resources::namespace_id,
                 >>::may_get_column_ref(self),
                 <Self as diesel_builders::MayGetColumn<
                     resources::id,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    resources::kind,
                 >>::may_get_column_ref(self),
                 <Self as diesel_builders::MayGetColumn<
                     resources::organization_namespace_id,
@@ -7620,7 +7620,7 @@ pub mod resources_model {
                             crate::resources::id::NAME,
                             crate::resources::organization_id::NAME,
                         ],
-                        "(kind = 'organization'::authz.resource_kind) = ((namespace_id, id) = (organization_namespace_id, organization_id))",
+                        "(kind = 'organization'::authz.resource_kind) = ((namespace_id = organization_namespace_id) AND (id = organization_id))",
                     ),
                 );
             }
@@ -7698,7 +7698,7 @@ pub mod resources_model {
                             crate::resources::created_by_id::NAME,
                             crate::resources::created_by_installation_id::NAME,
                         ],
-                        "(kind IN ('ownable'::authz.resource_kind, 'fork'::authz.resource_kind)) = (created_by_id IS NOT NULL OR created_by_installation_id IS NOT NULL)",
+                        "(kind = ANY(ARRAY['ownable'::authz.resource_kind, 'fork'::authz.resource_kind])) = ((created_by_id IS NOT NULL) OR (created_by_installation_id IS NOT NULL))",
                     ),
                 );
             }
@@ -9023,7 +9023,7 @@ pub mod submission_decisions_model {
                             crate::submission_decisions::decided_by_id::NAME,
                             crate::submission_decisions::decided_by_installation_id::NAME,
                         ],
-                        "decided_by_id IS NOT NULL OR decided_by_installation_id IS NOT NULL",
+                        "(decided_by_id IS NOT NULL) OR (decided_by_installation_id IS NOT NULL)",
                     ),
                 );
             }
@@ -9511,22 +9511,22 @@ pub mod teams_model {
                 );
             }
             if let (
-                Some(parent_namespace_id),
-                Some(parent_id),
                 Some(namespace_id),
                 Some(id),
+                Some(parent_namespace_id),
+                Some(parent_id),
             ) = (
-                <Self as diesel_builders::MayGetColumn<
-                    teams::parent_namespace_id,
-                >>::may_get_column_ref(self),
-                <Self as diesel_builders::MayGetColumn<
-                    teams::parent_id,
-                >>::may_get_column_ref(self),
                 <Self as diesel_builders::MayGetColumn<
                     teams::namespace_id,
                 >>::may_get_column_ref(self),
                 <Self as diesel_builders::MayGetColumn<
                     teams::id,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    teams::parent_namespace_id,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    teams::parent_id,
                 >>::may_get_column_ref(self),
             )
                 && (match (
@@ -9549,7 +9549,7 @@ pub mod teams_model {
                             crate::teams::parent_id::NAME,
                             crate::teams::id::NAME,
                         ],
-                        "(parent_namespace_id, parent_id) <> (namespace_id, id)",
+                        "(parent_namespace_id <> namespace_id) OR (parent_id <> id)",
                     ),
                 );
             }
@@ -9937,7 +9937,16 @@ pub mod user_grants_model {
     ///Resource roles granted directly to individual users.
     #[diesel(belongs_to(connetto_schema::User, foreign_key = user_id))]
     #[diesel(primary_key(resource_namespace_id, resource_id, user_id))]
-    #[table_model(foreign_key((user_id), (::connetto_schema::users::id)))]
+    #[table_model(
+        foreign_key(
+            (resource_namespace_id, resource_id, resource_archived),
+            (
+                ::connetto_schema::resources::namespace_id,
+                ::connetto_schema::resources::id,
+                ::connetto_schema::resources::archived
+            )
+        )
+    )]
     #[table_model(
         foreign_key(
             (
@@ -9956,16 +9965,7 @@ pub mod user_grants_model {
             )
         )
     )]
-    #[table_model(
-        foreign_key(
-            (resource_namespace_id, resource_id, resource_archived),
-            (
-                ::connetto_schema::resources::namespace_id,
-                ::connetto_schema::resources::id,
-                ::connetto_schema::resources::archived
-            )
-        )
-    )]
+    #[table_model(foreign_key((user_id), (::connetto_schema::users::id)))]
     #[diesel(table_name = user_grants)]
     pub struct UserGrant {
         ///Namespace of the resource covered by the user grant.

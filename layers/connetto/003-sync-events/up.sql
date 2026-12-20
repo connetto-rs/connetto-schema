@@ -3,23 +3,14 @@ CREATE TYPE connetto_sync_operation AS ENUM (
   'write_forked', 'write_redelivered', 'write_couriered', 'data_downloaded', 'data_erased', 'content_carried'
 );
 
--- Synchronization events retained after their accounts and writers are gone.
 CREATE TABLE connetto_sync_events (
-  -- Database generated sync event identifier.
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  -- Event time, defaulting to the current transaction time.
   at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  -- Synchronization operation the event records.
   operation connetto_sync_operation NOT NULL,
-  -- Login session that caused the event, if any.
   session_id UUID,
-  -- Account the event concerns.
   user_id UUID,
-  -- Operator who acted on a data request made without a session.
   operator_id UUID,
-  -- Account that couriered a write or carried content.
   courier_user_id UUID,
-  -- Content identifier of 32 bytes.
   file_id BYTEA CHECK (octet_length(file_id) = 32),
   UNIQUE (id, operation),
   CHECK (operation <> 'write_couriered'::connetto_sync_operation OR (session_id IS NOT NULL AND courier_user_id IS NOT NULL)),
@@ -30,41 +21,50 @@ CREATE TABLE connetto_sync_events (
   CHECK ((operation = 'content_carried'::connetto_sync_operation) = (file_id IS NOT NULL)),
   CHECK (operation <> 'content_carried'::connetto_sync_operation OR session_id IS NOT NULL)
 );
+COMMENT ON TABLE connetto_sync_events IS 'Synchronization events retained after their accounts and writers are gone.';
+COMMENT ON COLUMN connetto_sync_events.id IS 'Database generated sync event identifier.';
+COMMENT ON COLUMN connetto_sync_events.at IS 'Event time, defaulting to the current transaction time.';
+COMMENT ON COLUMN connetto_sync_events.operation IS 'Synchronization operation the event records.';
+COMMENT ON COLUMN connetto_sync_events.session_id IS 'Login session that caused the event, if any.';
+COMMENT ON COLUMN connetto_sync_events.user_id IS 'Account the event concerns.';
+COMMENT ON COLUMN connetto_sync_events.operator_id IS 'Operator who acted on a data request made without a session.';
+COMMENT ON COLUMN connetto_sync_events.courier_user_id IS 'Account that couriered a write or carried content.';
+COMMENT ON COLUMN connetto_sync_events.file_id IS 'Content identifier of 32 bytes.';
 
--- Write delivery details of synchronization events.
 CREATE TABLE connetto_sync_event_writes (
-  -- Synchronization event these details describe.
   id BIGINT PRIMARY KEY,
-  -- Write delivery operation of the event.
   operation connetto_sync_operation NOT NULL CHECK (operation IN (
     'write_forked'::connetto_sync_operation, 'write_redelivered'::connetto_sync_operation, 'write_couriered'::connetto_sync_operation)),
-  -- Writer of the write the event concerns.
   writer_id BIGINT NOT NULL,
-  -- Positive sequence of the write the event concerns.
   seq BIGINT NOT NULL CHECK (seq > 0),
-  -- Delivery path of the stored settlement.
   path connetto_settle_path NOT NULL,
-  -- Delivery path of the arriving copy.
   other_path connetto_settle_path NOT NULL,
   FOREIGN KEY (id, operation) REFERENCES connetto_sync_events (id, operation) ON DELETE CASCADE,
   CHECK (operation <> 'write_couriered'::connetto_sync_operation
     OR (path = 'courier'::connetto_settle_path AND other_path = 'courier'::connetto_settle_path))
 );
+COMMENT ON TABLE connetto_sync_event_writes IS 'Write delivery details of synchronization events.';
+COMMENT ON COLUMN connetto_sync_event_writes.id IS 'Synchronization event these details describe.';
+COMMENT ON COLUMN connetto_sync_event_writes.operation IS 'Write delivery operation of the event.';
+COMMENT ON COLUMN connetto_sync_event_writes.writer_id IS 'Writer of the write the event concerns.';
+COMMENT ON COLUMN connetto_sync_event_writes.seq IS 'Positive sequence of the write the event concerns.';
+COMMENT ON COLUMN connetto_sync_event_writes.path IS 'Delivery path of the stored settlement.';
+COMMENT ON COLUMN connetto_sync_event_writes.other_path IS 'Delivery path of the arriving copy.';
 -- Supports courier receipt lookups by writer and sequence.
 CREATE INDEX ON connetto_sync_event_writes(writer_id, seq);
 
--- Archive details of data download events.
 CREATE TABLE connetto_sync_event_downloads (
-  -- Synchronization event these details describe.
   id BIGINT PRIMARY KEY,
-  -- Data download operation of the event.
   operation connetto_sync_operation GENERATED ALWAYS AS ('data_downloaded'::connetto_sync_operation) STORED NOT NULL,
-  -- Query list hash of 32 bytes.
   query_list_hash BYTEA NOT NULL CHECK (octet_length(query_list_hash) = 32),
-  -- Size in bytes of the archive a download produced.
   archive_size BIGINT NOT NULL CHECK (archive_size >= 0),
   FOREIGN KEY (id, operation) REFERENCES connetto_sync_events (id, operation) ON DELETE CASCADE
 );
+COMMENT ON TABLE connetto_sync_event_downloads IS 'Archive details of data download events.';
+COMMENT ON COLUMN connetto_sync_event_downloads.id IS 'Synchronization event these details describe.';
+COMMENT ON COLUMN connetto_sync_event_downloads.operation IS 'Data download operation of the event.';
+COMMENT ON COLUMN connetto_sync_event_downloads.query_list_hash IS 'Query list hash of 32 bytes.';
+COMMENT ON COLUMN connetto_sync_event_downloads.archive_size IS 'Size in bytes of the archive a download produced.';
 
 ALTER TABLE connetto_sync_events REPLICA IDENTITY FULL;
 ALTER TABLE connetto_sync_events OWNER TO connetto_layer_owner;

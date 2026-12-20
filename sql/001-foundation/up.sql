@@ -17,32 +17,32 @@ CREATE TYPE authz.audit_operation AS ENUM ('INSERT', 'UPDATE', 'DELETE');
 -- Table operations requested by application access lists and checked by scope helpers.
 CREATE TYPE authz.list_verb AS ENUM ('read', 'insert', 'update', 'delete', 'propose');
 
--- Holds no reference to its owner, which names it through `owned_namespace_id`, so a namespace outlives its owner.
 CREATE TABLE namespaces (
-  -- Randomly generated namespace identifier.
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  -- Whether this is the fixed namespace for public audiences.
   reserved BOOLEAN NOT NULL DEFAULT false,
   CHECK (reserved = (id = 'bc3cf2e2-768c-4af9-bf86-65f23378a212'::uuid))
 );
+COMMENT ON TABLE namespaces IS 'Holds no reference to its owner, which names it through `owned_namespace_id`, so a namespace outlives its owner.';
+COMMENT ON COLUMN namespaces.id IS 'Randomly generated namespace identifier.';
+COMMENT ON COLUMN namespaces.reserved IS 'Whether this is the fixed namespace for public audiences.';
 -- Enforces a single reserved namespace for public audiences.
 CREATE UNIQUE INDEX ON namespaces (reserved) WHERE reserved;
 ALTER TABLE namespaces ENABLE ROW LEVEL SECURITY;
 ALTER TABLE namespaces FORCE ROW LEVEL SECURITY;
 INSERT INTO namespaces (id, reserved) VALUES ('bc3cf2e2-768c-4af9-bf86-65f23378a212', true);
 
--- The two audiences hold the reserved namespace, which no client creates in.
 CREATE TABLE grantees (
-  -- Namespace containing the grantee identity.
   namespace_id UUID NOT NULL REFERENCES namespaces (id),
-  -- Grantee identifier within its namespace.
   id UUID NOT NULL,
-  -- Principal category excluding individual users.
   kind authz.grantee_kind NOT NULL CHECK (kind <> 'user'::authz.grantee_kind),
   PRIMARY KEY (namespace_id, id),
   UNIQUE (namespace_id, id, kind),
   CHECK ((kind IN ('everyone'::authz.grantee_kind, 'signed_in'::authz.grantee_kind)) = (namespace_id = 'bc3cf2e2-768c-4af9-bf86-65f23378a212'::uuid))
 );
+COMMENT ON TABLE grantees IS 'The two audiences hold the reserved namespace, which no client creates in.';
+COMMENT ON COLUMN grantees.namespace_id IS 'Namespace containing the grantee identity.';
+COMMENT ON COLUMN grantees.id IS 'Grantee identifier within its namespace.';
+COMMENT ON COLUMN grantees.kind IS 'Principal category excluding individual users.';
 ALTER TABLE grantees ENABLE ROW LEVEL SECURITY;
 ALTER TABLE grantees FORCE ROW LEVEL SECURITY;
 
@@ -52,27 +52,27 @@ INSERT INTO grantees (namespace_id, id, kind) VALUES
   ('bc3cf2e2-768c-4af9-bf86-65f23378a212', gen_random_uuid(), 'everyone'),
   ('bc3cf2e2-768c-4af9-bf86-65f23378a212', gen_random_uuid(), 'signed_in');
 
--- `owned_namespace_id` is the namespace the user creates in, never the namespace of its own identity.
 CREATE TABLE users (
-  -- User identity shared by memberships and individual grants.
   id UUID NOT NULL,
-  -- Exclusive namespace in which this user creates objects.
   owned_namespace_id UUID NOT NULL UNIQUE DEFAULT gen_random_uuid(),
-  -- Percentage of the user's allowance reserved for agents, from 0 to 100.
   agent_share_percent INTEGER NOT NULL DEFAULT 50 CHECK (agent_share_percent BETWEEN 0 AND 100),
   PRIMARY KEY (id),
   FOREIGN KEY (owned_namespace_id) REFERENCES namespaces (id) DEFERRABLE INITIALLY DEFERRED
 );
+COMMENT ON TABLE users IS '`owned_namespace_id` is the namespace the user creates in, never the namespace of its own identity.';
+COMMENT ON COLUMN users.id IS 'User identity shared by memberships and individual grants.';
+COMMENT ON COLUMN users.owned_namespace_id IS 'Exclusive namespace in which this user creates objects.';
+COMMENT ON COLUMN users.agent_share_percent IS 'Percentage of the user''s allowance reserved for agents, from 0 to 100.';
 ALTER TABLE users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE users FORCE ROW LEVEL SECURITY;
 
--- Users authorized to administer the platform.
 CREATE TABLE platform_operators (
-  -- Identity of the user holding platform operator privileges.
   id UUID NOT NULL,
   PRIMARY KEY (id),
   FOREIGN KEY (id) REFERENCES users (id) ON DELETE CASCADE
 );
+COMMENT ON TABLE platform_operators IS 'Users authorized to administer the platform.';
+COMMENT ON COLUMN platform_operators.id IS 'Identity of the user holding platform operator privileges.';
 ALTER TABLE platform_operators ENABLE ROW LEVEL SECURITY;
 ALTER TABLE platform_operators FORCE ROW LEVEL SECURITY;
 

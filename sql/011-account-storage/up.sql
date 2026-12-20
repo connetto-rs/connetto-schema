@@ -9,110 +9,110 @@ CREATE TYPE authz.account_operation AS ENUM (
   'bot_registered', 'bot_list_registered', 'bot_key_rotated', 'bot_removed', 'bot_login_refused'
 );
 
--- User login sessions with refresh credentials and expiration deadlines.
 CREATE TABLE login_sessions (
-  -- Session identifier supplied by the account service.
   id UUID PRIMARY KEY,
-  -- User who owns the login session.
   user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  -- Current 32-byte refresh credential hash checked during rotation.
   current_refresh_hash BYTEA NOT NULL CHECK (octet_length(current_refresh_hash) = 32),
-  -- Idle expiration time extended by successful refreshes within the absolute deadline.
   idle_deadline TIMESTAMPTZ NOT NULL,
-  -- Final expiration time that session refreshes cannot extend.
   absolute_deadline TIMESTAMPTZ NOT NULL,
-  -- Time the session was revoked, or `NULL` while unrevoked.
   revoked_at TIMESTAMPTZ,
-  -- Session creation time, defaulting to the current transaction time.
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  -- Time of the last successful refresh, or `NULL` before the first refresh.
   refreshed_at TIMESTAMPTZ,
-  -- Login provider name using lowercase letters, digits and underscores.
   provider TEXT NOT NULL CHECK (provider ~ '^[a-z][a-z0-9_]{0,62}$'),
-  -- HTTPS issuer address recorded when the session is created.
   issuer TEXT NOT NULL CHECK (issuer LIKE 'https://%' AND length(issuer) <= 2048),
   CHECK (created_at <= idle_deadline AND idle_deadline <= absolute_deadline),
   CHECK (refreshed_at >= created_at),
   CHECK (revoked_at >= created_at)
 );
+COMMENT ON TABLE login_sessions IS 'User login sessions with refresh credentials and expiration deadlines.';
+COMMENT ON COLUMN login_sessions.id IS 'Session identifier supplied by the account service.';
+COMMENT ON COLUMN login_sessions.user_id IS 'User who owns the login session.';
+COMMENT ON COLUMN login_sessions.current_refresh_hash IS 'Current 32-byte refresh credential hash checked during rotation.';
+COMMENT ON COLUMN login_sessions.idle_deadline IS 'Idle expiration time extended by successful refreshes within the absolute deadline.';
+COMMENT ON COLUMN login_sessions.absolute_deadline IS 'Final expiration time that session refreshes cannot extend.';
+COMMENT ON COLUMN login_sessions.revoked_at IS 'Time the session was revoked, or `NULL` while unrevoked.';
+COMMENT ON COLUMN login_sessions.created_at IS 'Session creation time, defaulting to the current transaction time.';
+COMMENT ON COLUMN login_sessions.refreshed_at IS 'Time of the last successful refresh, or `NULL` before the first refresh.';
+COMMENT ON COLUMN login_sessions.provider IS 'Login provider name using lowercase letters, digits and underscores.';
+COMMENT ON COLUMN login_sessions.issuer IS 'HTTPS issuer address recorded when the session is created.';
 -- Supports session visibility and bulk revocation by user, plus cascading user deletion.
 CREATE INDEX ON login_sessions(user_id);
 ALTER TABLE login_sessions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE login_sessions FORCE ROW LEVEL SECURITY;
 
--- Provider tokens stored for individual login sessions.
 CREATE TABLE login_provider_tokens (
-  -- Login session whose provider tokens are stored.
   id UUID PRIMARY KEY REFERENCES login_sessions(id) ON DELETE CASCADE,
-  -- HTTPS address of the token issuer.
   token_issuer TEXT NOT NULL CHECK (token_issuer LIKE 'https://%' AND length(token_issuer) <= 2048),
-  -- Nonempty provider access token of at most 16384 bytes.
   access_token TEXT NOT NULL CHECK (access_token <> '' AND octet_length(access_token) <= 16384),
-  -- Optional provider refresh token of at most 16384 bytes.
   refresh_token TEXT CHECK (refresh_token <> '' AND octet_length(refresh_token) <= 16384),
-  -- Provider token expiration time supplied by the account service, if known.
   expires_at TIMESTAMPTZ
 );
+COMMENT ON TABLE login_provider_tokens IS 'Provider tokens stored for individual login sessions.';
+COMMENT ON COLUMN login_provider_tokens.id IS 'Login session whose provider tokens are stored.';
+COMMENT ON COLUMN login_provider_tokens.token_issuer IS 'HTTPS address of the token issuer.';
+COMMENT ON COLUMN login_provider_tokens.access_token IS 'Nonempty provider access token of at most 16384 bytes.';
+COMMENT ON COLUMN login_provider_tokens.refresh_token IS 'Optional provider refresh token of at most 16384 bytes.';
+COMMENT ON COLUMN login_provider_tokens.expires_at IS 'Provider token expiration time supplied by the account service, if known.';
 ALTER TABLE login_provider_tokens ENABLE ROW LEVEL SECURITY;
 ALTER TABLE login_provider_tokens FORCE ROW LEVEL SECURITY;
 
--- Device public keys enrolled by users through active login sessions.
 CREATE TABLE device_enrolments (
-  -- SHA-256 digest of the enrolled public key.
   id BYTEA PRIMARY KEY CHECK (octet_length(id) = 32),
-  -- User who owns the enrolled device.
   user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  -- Login session used for enrolment or the latest renewal.
   session_id UUID NOT NULL,
-  -- Time the device was enrolled, defaulting to the current transaction time.
   enrolled_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  -- Time of enrolment or the most recent device renewal.
   last_seen TIMESTAMPTZ NOT NULL DEFAULT now(),
-  -- Time the enrolment was revoked, or `NULL` while unrevoked.
   revoked_at TIMESTAMPTZ,
-  -- Enrolled public key bytes, between 1 and 4096 bytes long.
   public_key BYTEA NOT NULL CHECK (octet_length(public_key) BETWEEN 1 AND 4096),
-  -- Attestation level of `chip-proven`, `app-attested` or `unproven`.
   attestation authz.device_attestation NOT NULL,
-  -- Whether the device scope permits every table and verb.
   unrestricted BOOLEAN NOT NULL DEFAULT false,
   UNIQUE (id, unrestricted),
   CHECK (last_seen >= enrolled_at),
   CHECK (revoked_at >= enrolled_at)
 );
+COMMENT ON TABLE device_enrolments IS 'Device public keys enrolled by users through active login sessions.';
+COMMENT ON COLUMN device_enrolments.id IS 'SHA-256 digest of the enrolled public key.';
+COMMENT ON COLUMN device_enrolments.user_id IS 'User who owns the enrolled device.';
+COMMENT ON COLUMN device_enrolments.session_id IS 'Login session used for enrolment or the latest renewal.';
+COMMENT ON COLUMN device_enrolments.enrolled_at IS 'Time the device was enrolled, defaulting to the current transaction time.';
+COMMENT ON COLUMN device_enrolments.last_seen IS 'Time of enrolment or the most recent device renewal.';
+COMMENT ON COLUMN device_enrolments.revoked_at IS 'Time the enrolment was revoked, or `NULL` while unrevoked.';
+COMMENT ON COLUMN device_enrolments.public_key IS 'Enrolled public key bytes, between 1 and 4096 bytes long.';
+COMMENT ON COLUMN device_enrolments.attestation IS 'Attestation level of `chip-proven`, `app-attested` or `unproven`.';
+COMMENT ON COLUMN device_enrolments.unrestricted IS 'Whether the device scope permits every table and verb.';
 -- Supports device listings and visibility by owner, plus cascading user deletion.
 CREATE INDEX ON device_enrolments(user_id);
 ALTER TABLE device_enrolments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE device_enrolments FORCE ROW LEVEL SECURITY;
 
--- Explicit table and verb permissions for restricted device enrolments.
 CREATE TABLE device_enrolment_scopes (
-  -- Restricted device enrolment receiving this permission.
   enrolment_id BYTEA NOT NULL,
-  -- Table name covered by the device permission.
   table_name TEXT NOT NULL CHECK ((table_name ~ '^[a-z_][a-z0-9_]*$') AND length(table_name) <= 63),
-  -- Operation permitted on the named table.
   verb authz.list_verb NOT NULL,
-  -- Constant `false` linking the permission only to a restricted enrolment.
   enrolment_unrestricted BOOLEAN NOT NULL GENERATED ALWAYS AS (false) STORED,
   PRIMARY KEY (enrolment_id, table_name, verb),
   FOREIGN KEY (enrolment_id, enrolment_unrestricted)
     REFERENCES device_enrolments(id, unrestricted) ON DELETE CASCADE ON UPDATE RESTRICT
 );
+COMMENT ON TABLE device_enrolment_scopes IS 'Explicit table and verb permissions for restricted device enrolments.';
+COMMENT ON COLUMN device_enrolment_scopes.enrolment_id IS 'Restricted device enrolment receiving this permission.';
+COMMENT ON COLUMN device_enrolment_scopes.table_name IS 'Table name covered by the device permission.';
+COMMENT ON COLUMN device_enrolment_scopes.verb IS 'Operation permitted on the named table.';
+COMMENT ON COLUMN device_enrolment_scopes.enrolment_unrestricted IS 'Constant `false` linking the permission only to a restricted enrolment.';
 ALTER TABLE device_enrolment_scopes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE device_enrolment_scopes FORCE ROW LEVEL SECURITY;
 
--- Issued device certificates linked to their enrolled public keys.
 CREATE TABLE device_certificates (
-  -- Certificate serial encoded in 16 bytes.
   id BYTEA PRIMARY KEY CHECK (octet_length(id) = 16),
-  -- Device enrolment certified by this certificate.
   enrolment_id BYTEA NOT NULL REFERENCES device_enrolments(id) ON DELETE CASCADE,
-  -- 32-byte identifier of the certificate issuer.
   issuer BYTEA NOT NULL CHECK (octet_length(issuer) = 32),
-  -- Time the issued certificate expires.
   expires_at TIMESTAMPTZ NOT NULL
 );
+COMMENT ON TABLE device_certificates IS 'Issued device certificates linked to their enrolled public keys.';
+COMMENT ON COLUMN device_certificates.id IS 'Certificate serial encoded in 16 bytes.';
+COMMENT ON COLUMN device_certificates.enrolment_id IS 'Device enrolment certified by this certificate.';
+COMMENT ON COLUMN device_certificates.issuer IS '32-byte identifier of the certificate issuer.';
+COMMENT ON COLUMN device_certificates.expires_at IS 'Time the issued certificate expires.';
 -- Supports device certificate listings, revocation retention and cascading enrolment deletion.
 CREATE INDEX ON device_certificates(enrolment_id);
 -- Supports certificate expiration queries within an issuer.
@@ -120,70 +120,51 @@ CREATE INDEX ON device_certificates(issuer, expires_at);
 ALTER TABLE device_certificates ENABLE ROW LEVEL SECURITY;
 ALTER TABLE device_certificates FORCE ROW LEVEL SECURITY;
 
--- Per-issuer counters used to allocate device certificate numbers.
 CREATE TABLE device_certificate_numbers (
-  -- 32-byte identifier of the issuer whose counter is stored.
   id BYTEA PRIMARY KEY CHECK (octet_length(id) = 32),
-  -- Most recently allocated positive certificate number for the issuer.
   last_number BIGINT NOT NULL CHECK (last_number > 0)
 );
+COMMENT ON TABLE device_certificate_numbers IS 'Per-issuer counters used to allocate device certificate numbers.';
+COMMENT ON COLUMN device_certificate_numbers.id IS '32-byte identifier of the issuer whose counter is stored.';
+COMMENT ON COLUMN device_certificate_numbers.last_number IS 'Most recently allocated positive certificate number for the issuer.';
 ALTER TABLE device_certificate_numbers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE device_certificate_numbers FORCE ROW LEVEL SECURITY;
 
--- Revoked device certificates retained through expiration and acceptance skew.
 CREATE TABLE revoked_device_certificates (
-  -- 32-byte identifier of the revoked certificate's issuer.
   issuer BYTEA NOT NULL CHECK (octet_length(issuer) = 32),
-  -- Revoked certificate serial encoded in 16 bytes.
   serial BYTEA NOT NULL CHECK (octet_length(serial) = 16),
-  -- Time certificate revocation was recorded.
   revoked_at TIMESTAMPTZ NOT NULL,
-  -- Certificate expiration time used with acceptance skew to determine retention.
   expires_at TIMESTAMPTZ NOT NULL,
   PRIMARY KEY (issuer, serial)
 );
+COMMENT ON TABLE revoked_device_certificates IS 'Revoked device certificates retained through expiration and acceptance skew.';
+COMMENT ON COLUMN revoked_device_certificates.issuer IS '32-byte identifier of the revoked certificate''s issuer.';
+COMMENT ON COLUMN revoked_device_certificates.serial IS 'Revoked certificate serial encoded in 16 bytes.';
+COMMENT ON COLUMN revoked_device_certificates.revoked_at IS 'Time certificate revocation was recorded.';
+COMMENT ON COLUMN revoked_device_certificates.expires_at IS 'Certificate expiration time used with acceptance skew to determine retention.';
 -- Supports purging certificate revocations past expiration and acceptance skew.
 CREATE INDEX ON revoked_device_certificates(expires_at);
 ALTER TABLE revoked_device_certificates ENABLE ROW LEVEL SECURITY;
 ALTER TABLE revoked_device_certificates FORCE ROW LEVEL SECURITY;
 
--- Account lifecycle and permission events recorded for auditing.
 CREATE TABLE account_events (
-  -- Database-generated account event identifier.
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  -- Event time, defaulting to the current transaction time.
   at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  -- Account operation classified by the `authz.account_operation` enumeration.
   operation authz.account_operation NOT NULL,
-  -- Login session associated with the event, if present.
   session_id UUID,
-  -- User associated with the event, mutually exclusive with an app or installation.
   user_id UUID,
-  -- Namespace of the app associated with the event.
   app_namespace_id UUID,
-  -- Identifier of the app within its recorded namespace.
   app_id UUID,
-  -- Namespace of the installation associated with the event.
   installation_namespace_id UUID,
-  -- Identifier of the installation within its recorded namespace.
   installation_id UUID,
-  -- Operator identifier supplied for the audited action, if present.
   operator_id UUID,
-  -- Name of the affected table, required when a row identifier is recorded.
   table_name TEXT CHECK (table_name <> '' AND length(table_name) <= 63),
-  -- Namespace of the affected row, when the row has a namespace.
   row_namespace_id UUID,
-  -- Identifier of the affected row in the named table.
   row_id UUID,
-  -- Namespace of the subject associated with the event.
   subject_namespace_id UUID,
-  -- Identifier of the subject within its recorded namespace.
   subject_id UUID,
-  -- Login provider name attached to the event, if present.
   provider TEXT CHECK (provider ~ '^[a-z][a-z0-9_]{0,62}$'),
-  -- HTTPS login issuer address attached to the event, if present.
   issuer TEXT CHECK (issuer LIKE 'https://%' AND length(issuer) <= 2048),
-  -- Why the event happened, a nonempty label of at most 255 characters, if present.
   reason TEXT CHECK (reason <> '' AND length(reason) <= 255),
   CHECK ((app_namespace_id IS NULL) = (app_id IS NULL)),
   CHECK ((installation_namespace_id IS NULL) = (installation_id IS NULL)),
@@ -194,6 +175,25 @@ CREATE TABLE account_events (
   CHECK ((subject_namespace_id IS NULL) = (subject_id IS NULL)),
   CHECK (row_id IS NULL OR table_name IS NOT NULL)
 );
+COMMENT ON TABLE account_events IS 'Account lifecycle and permission events recorded for auditing.';
+COMMENT ON COLUMN account_events.id IS 'Database-generated account event identifier.';
+COMMENT ON COLUMN account_events.at IS 'Event time, defaulting to the current transaction time.';
+COMMENT ON COLUMN account_events.operation IS 'Account operation classified by the `authz.account_operation` enumeration.';
+COMMENT ON COLUMN account_events.session_id IS 'Login session associated with the event, if present.';
+COMMENT ON COLUMN account_events.user_id IS 'User associated with the event, mutually exclusive with an app or installation.';
+COMMENT ON COLUMN account_events.app_namespace_id IS 'Namespace of the app associated with the event.';
+COMMENT ON COLUMN account_events.app_id IS 'Identifier of the app within its recorded namespace.';
+COMMENT ON COLUMN account_events.installation_namespace_id IS 'Namespace of the installation associated with the event.';
+COMMENT ON COLUMN account_events.installation_id IS 'Identifier of the installation within its recorded namespace.';
+COMMENT ON COLUMN account_events.operator_id IS 'Operator identifier supplied for the audited action, if present.';
+COMMENT ON COLUMN account_events.table_name IS 'Name of the affected table, required when a row identifier is recorded.';
+COMMENT ON COLUMN account_events.row_namespace_id IS 'Namespace of the affected row, when the row has a namespace.';
+COMMENT ON COLUMN account_events.row_id IS 'Identifier of the affected row in the named table.';
+COMMENT ON COLUMN account_events.subject_namespace_id IS 'Namespace of the subject associated with the event.';
+COMMENT ON COLUMN account_events.subject_id IS 'Identifier of the subject within its recorded namespace.';
+COMMENT ON COLUMN account_events.provider IS 'Login provider name attached to the event, if present.';
+COMMENT ON COLUMN account_events.issuer IS 'HTTPS login issuer address attached to the event, if present.';
+COMMENT ON COLUMN account_events.reason IS 'Why the event happened, a nonempty label of at most 255 characters, if present.';
 -- Supports chronological account event queries and visibility by user.
 CREATE INDEX ON account_events(user_id, at);
 -- Supports account event lookups by login session and operation.

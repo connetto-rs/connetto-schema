@@ -3,28 +3,28 @@ CREATE TYPE connetto_settle_path AS ENUM ('direct', 'restore', 'courier');
 -- Answers the server gave a settled write.
 CREATE TYPE connetto_settle_outcome AS ENUM ('applied', 'rejected', 'conflict');
 
--- Server-issued writers, each a device key or a number issued under a secret, with the frontier of its settled writes.
 CREATE TABLE connetto_writers (
-  -- Database-generated writer number.
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  -- Account the writer belongs to, kept after the account is erased, or `NULL` for an anonymous caller.
   user_id UUID,
-  -- Login session holding a number writer issued to a caller with no identity.
   session_id UUID,
-  -- 32-byte identifier of the device key of a device writer.
   device_key BYTEA UNIQUE CHECK (octet_length(device_key) = 32),
-  -- Highest settled sequence, `0` before the first settlement.
   frontier BIGINT NOT NULL DEFAULT 0 CHECK (frontier >= 0),
-  -- 32-byte chain hash of the frontier entry, `NULL` before the first settlement.
   head BYTEA CHECK (octet_length(head) = 32),
-  -- Time the writer retired, stamped by the database, or `NULL` while it writes.
   retired_at TIMESTAMPTZ,
-  -- 32-byte hash of the secret a number writer is issued under.
   secret_hash BYTEA CHECK (octet_length(secret_hash) = 32),
   CHECK ((frontier = 0) = (head IS NULL)),
   CHECK (device_key IS NULL OR secret_hash IS NULL),
   CHECK (session_id IS NULL OR (device_key IS NULL AND user_id IS NULL))
 );
+COMMENT ON TABLE connetto_writers IS 'Server-issued writers, each a device key or a number issued under a secret, with the frontier of its settled writes.';
+COMMENT ON COLUMN connetto_writers.id IS 'Database-generated writer number.';
+COMMENT ON COLUMN connetto_writers.user_id IS 'Account the writer belongs to, kept after the account is erased, or `NULL` for an anonymous caller.';
+COMMENT ON COLUMN connetto_writers.session_id IS 'Login session holding a number writer issued to a caller with no identity.';
+COMMENT ON COLUMN connetto_writers.device_key IS '32-byte identifier of the device key of a device writer.';
+COMMENT ON COLUMN connetto_writers.frontier IS 'Highest settled sequence, `0` before the first settlement.';
+COMMENT ON COLUMN connetto_writers.head IS '32-byte chain hash of the frontier entry, `NULL` before the first settlement.';
+COMMENT ON COLUMN connetto_writers.retired_at IS 'Time the writer retired, stamped by the database, or `NULL` while it writes.';
+COMMENT ON COLUMN connetto_writers.secret_hash IS '32-byte hash of the secret a number writer is issued under.';
 ALTER TABLE connetto_writers REPLICA IDENTITY FULL;
 ALTER TABLE connetto_writers OWNER TO connetto_layer_owner;
 ALTER TABLE connetto_writers ENABLE ROW LEVEL SECURITY;
@@ -46,68 +46,68 @@ REVOKE ALL ON FUNCTION public.connetto_writers_stamp_retirement() FROM PUBLIC;
 CREATE TRIGGER connetto_writers_stamp_retirement BEFORE INSERT OR UPDATE OF retired_at ON connetto_writers
   FOR EACH ROW EXECUTE FUNCTION public.connetto_writers_stamp_retirement();
 
--- Settled writes, each answering a redelivery of the same writer and sequence with its stored outcome.
 CREATE TABLE connetto_settlements (
-  -- Writer whose write settled.
   writer_id BIGINT NOT NULL REFERENCES connetto_writers(id) ON DELETE CASCADE,
-  -- Positive sequence of the write within its writer.
   seq BIGINT NOT NULL CHECK (seq > 0),
-  -- 32-byte chain hash of the settled entry.
   entry_hash BYTEA NOT NULL CHECK (octet_length(entry_hash) = 32),
-  -- 32-byte chain hash the entry was hashed under.
   previous_hash BYTEA NOT NULL CHECK (octet_length(previous_hash) = 32),
-  -- Answer the server gave the write.
   outcome connetto_settle_outcome NOT NULL,
-  -- JSON object detailing a rejection or a conflict, `NULL` for an applied write.
   detail JSONB CHECK (jsonb_typeof(detail) = 'object'),
-  -- Delivery path that settled the write.
   path connetto_settle_path NOT NULL,
-  -- Settlement time, defaulting to the current transaction time.
   settled_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (writer_id, seq),
   CHECK ((outcome = 'applied'::connetto_settle_outcome) = (detail IS NULL))
 );
+COMMENT ON TABLE connetto_settlements IS 'Settled writes, each answering a redelivery of the same writer and sequence with its stored outcome.';
+COMMENT ON COLUMN connetto_settlements.writer_id IS 'Writer whose write settled.';
+COMMENT ON COLUMN connetto_settlements.seq IS 'Positive sequence of the write within its writer.';
+COMMENT ON COLUMN connetto_settlements.entry_hash IS '32-byte chain hash of the settled entry.';
+COMMENT ON COLUMN connetto_settlements.previous_hash IS '32-byte chain hash the entry was hashed under.';
+COMMENT ON COLUMN connetto_settlements.outcome IS 'Answer the server gave the write.';
+COMMENT ON COLUMN connetto_settlements.detail IS 'JSON object detailing a rejection or a conflict, `NULL` for an applied write.';
+COMMENT ON COLUMN connetto_settlements.path IS 'Delivery path that settled the write.';
+COMMENT ON COLUMN connetto_settlements.settled_at IS 'Settlement time, defaulting to the current transaction time.';
 ALTER TABLE connetto_settlements REPLICA IDENTITY FULL;
 ALTER TABLE connetto_settlements OWNER TO connetto_layer_owner;
 ALTER TABLE connetto_settlements ENABLE ROW LEVEL SECURITY;
 ALTER TABLE connetto_settlements FORCE ROW LEVEL SECURITY;
 
--- Login sessions that bound a writer, kept independently of the session's lifetime.
 CREATE TABLE connetto_session_writers (
-  -- Login session that bound the writer.
   session_id UUID NOT NULL,
-  -- Writer the session bound.
   writer_id BIGINT NOT NULL REFERENCES connetto_writers(id) ON DELETE CASCADE,
-  -- Writer frontier plus one at the session's first bind.
   first_seq BIGINT NOT NULL CHECK (first_seq > 0),
-  -- Time of the session's first bind, defaulting to the current transaction time.
   bound_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (session_id, writer_id)
 );
+COMMENT ON TABLE connetto_session_writers IS 'Login sessions that bound a writer, kept independently of the session''s lifetime.';
+COMMENT ON COLUMN connetto_session_writers.session_id IS 'Login session that bound the writer.';
+COMMENT ON COLUMN connetto_session_writers.writer_id IS 'Writer the session bound.';
+COMMENT ON COLUMN connetto_session_writers.first_seq IS 'Writer frontier plus one at the session''s first bind.';
+COMMENT ON COLUMN connetto_session_writers.bound_at IS 'Time of the session''s first bind, defaulting to the current transaction time.';
 -- Supports cascading writer deletion.
 CREATE INDEX ON connetto_session_writers(writer_id);
 ALTER TABLE connetto_session_writers OWNER TO connetto_layer_owner;
 ALTER TABLE connetto_session_writers ENABLE ROW LEVEL SECURITY;
 ALTER TABLE connetto_session_writers FORCE ROW LEVEL SECURITY;
 
--- Outcomes of couriered writes awaiting acknowledgement by their author.
 CREATE TABLE connetto_courier_notices (
-  -- Database-generated notice identifier.
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-  -- Author of the couriered write.
   user_id UUID NOT NULL,
-  -- Account that couriered the write.
   courier_user_id UUID NOT NULL,
-  -- 32-byte identifier of the author's device key.
   device_key BYTEA NOT NULL CHECK (octet_length(device_key) = 32),
-  -- Positive sequence of the couriered write.
   seq BIGINT NOT NULL CHECK (seq > 0),
-  -- Answer the server gave the couriered write.
   outcome connetto_settle_outcome NOT NULL,
-  -- JSON object detailing a rejection or a conflict, `NULL` for an applied write.
   detail JSONB CHECK (jsonb_typeof(detail) = 'object'),
   CHECK ((outcome = 'applied'::connetto_settle_outcome) = (detail IS NULL))
 );
+COMMENT ON TABLE connetto_courier_notices IS 'Outcomes of couriered writes awaiting acknowledgement by their author.';
+COMMENT ON COLUMN connetto_courier_notices.id IS 'Database-generated notice identifier.';
+COMMENT ON COLUMN connetto_courier_notices.user_id IS 'Author of the couriered write.';
+COMMENT ON COLUMN connetto_courier_notices.courier_user_id IS 'Account that couriered the write.';
+COMMENT ON COLUMN connetto_courier_notices.device_key IS '32-byte identifier of the author''s device key.';
+COMMENT ON COLUMN connetto_courier_notices.seq IS 'Positive sequence of the couriered write.';
+COMMENT ON COLUMN connetto_courier_notices.outcome IS 'Answer the server gave the couriered write.';
+COMMENT ON COLUMN connetto_courier_notices.detail IS 'JSON object detailing a rejection or a conflict, `NULL` for an applied write.';
 -- Supports reading an author's pending notices.
 CREATE INDEX ON connetto_courier_notices(user_id);
 ALTER TABLE connetto_courier_notices OWNER TO connetto_layer_owner;

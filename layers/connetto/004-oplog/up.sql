@@ -6,176 +6,176 @@ CREATE TYPE connetto_retirement_cause AS ENUM (
   'context', 'feed_gap', 'denied', 'operator', 'engine', 'table_refused', 'policies_changed', 'released', 'replaced', 'kept'
 );
 
--- Reconnect log of each schema major, partitioned by major.
 CREATE TABLE connetto_oplog_entries (
-  -- Schema major whose server appended the entry.
   major BIGINT NOT NULL CHECK (major > 0),
-  -- Commit position of the entry's transaction.
   commit_lsn BIGINT NOT NULL,
-  -- Transaction identifier of the entry.
   xid BIGINT NOT NULL,
-  -- Position of the entry within its transaction.
   ordinal BIGINT NOT NULL,
-  -- Table the entry changed.
   table_name TEXT NOT NULL CHECK (table_name <> '' AND length(table_name) <= 127),
-  -- Change kind of the entry.
   op connetto_change_op NOT NULL,
-  -- Encoded primary key of the changed row.
   pk BYTEA NOT NULL,
-  -- Whether the entry deletes its row.
   is_tombstone BOOLEAN NOT NULL,
-  -- Encoded change event.
   event BYTEA NOT NULL,
-  -- Encoded row payload.
   payload BYTEA NOT NULL,
-  -- Append time, defaulting to the current transaction time.
   appended_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (major, commit_lsn, xid, ordinal)
 ) PARTITION BY LIST (major);
+COMMENT ON TABLE connetto_oplog_entries IS 'Reconnect log of each schema major, partitioned by major.';
+COMMENT ON COLUMN connetto_oplog_entries.major IS 'Schema major whose server appended the entry.';
+COMMENT ON COLUMN connetto_oplog_entries.commit_lsn IS 'Commit position of the entry''s transaction.';
+COMMENT ON COLUMN connetto_oplog_entries.xid IS 'Transaction identifier of the entry.';
+COMMENT ON COLUMN connetto_oplog_entries.ordinal IS 'Position of the entry within its transaction.';
+COMMENT ON COLUMN connetto_oplog_entries.table_name IS 'Table the entry changed.';
+COMMENT ON COLUMN connetto_oplog_entries.op IS 'Change kind of the entry.';
+COMMENT ON COLUMN connetto_oplog_entries.pk IS 'Encoded primary key of the changed row.';
+COMMENT ON COLUMN connetto_oplog_entries.is_tombstone IS 'Whether the entry deletes its row.';
+COMMENT ON COLUMN connetto_oplog_entries.event IS 'Encoded change event.';
+COMMENT ON COLUMN connetto_oplog_entries.payload IS 'Encoded row payload.';
+COMMENT ON COLUMN connetto_oplog_entries.appended_at IS 'Append time, defaulting to the current transaction time.';
 -- Supports reading a major's entries by transaction.
 CREATE INDEX ON connetto_oplog_entries(major, xid);
 
--- Last commit each major's server recorded, one row per major.
 CREATE TABLE connetto_oplog_commits (
-  -- Schema major whose commit is recorded.
   major BIGINT PRIMARY KEY CHECK (major > 0),
-  -- Commit position of the last recorded transaction.
   commit_lsn BIGINT NOT NULL,
-  -- Transaction identifier of the last recorded transaction.
   xid BIGINT NOT NULL,
-  -- End position of the last recorded transaction.
   end_lsn BIGINT NOT NULL,
-  -- Transaction identifier below which the transaction index is truncated.
   xid_horizon BIGINT,
-  -- Whether the waking-query engine has stored its first receipt for the major.
   first_receipt BOOLEAN NOT NULL DEFAULT FALSE
 ) PARTITION BY LIST (major);
+COMMENT ON TABLE connetto_oplog_commits IS 'Last commit each major''s server recorded, one row per major.';
+COMMENT ON COLUMN connetto_oplog_commits.major IS 'Schema major whose commit is recorded.';
+COMMENT ON COLUMN connetto_oplog_commits.commit_lsn IS 'Commit position of the last recorded transaction.';
+COMMENT ON COLUMN connetto_oplog_commits.xid IS 'Transaction identifier of the last recorded transaction.';
+COMMENT ON COLUMN connetto_oplog_commits.end_lsn IS 'End position of the last recorded transaction.';
+COMMENT ON COLUMN connetto_oplog_commits.xid_horizon IS 'Transaction identifier below which the transaction index is truncated.';
+COMMENT ON COLUMN connetto_oplog_commits.first_receipt IS 'Whether the waking-query engine has stored its first receipt for the major.';
 
--- Commit positions of recorded transactions, by major.
 CREATE TABLE connetto_oplog_xids (
-  -- Schema major whose transaction is indexed.
   major BIGINT NOT NULL CHECK (major > 0),
-  -- Transaction identifier.
   xid BIGINT NOT NULL,
-  -- Commit position of the transaction.
   commit_lsn BIGINT NOT NULL,
   PRIMARY KEY (major, xid)
 ) PARTITION BY LIST (major);
+COMMENT ON TABLE connetto_oplog_xids IS 'Commit positions of recorded transactions, by major.';
+COMMENT ON COLUMN connetto_oplog_xids.major IS 'Schema major whose transaction is indexed.';
+COMMENT ON COLUMN connetto_oplog_xids.xid IS 'Transaction identifier.';
+COMMENT ON COLUMN connetto_oplog_xids.commit_lsn IS 'Commit position of the transaction.';
 -- Supports truncating a major's transaction index by commit position.
 CREATE INDEX ON connetto_oplog_xids(major, commit_lsn);
 
--- Tables each major's server refused to follow.
 CREATE TABLE connetto_oplog_refusals (
-  -- Schema major whose server refused the table.
   major BIGINT NOT NULL CHECK (major > 0),
-  -- Refused table.
   table_name TEXT NOT NULL CHECK (table_name <> '' AND length(table_name) <= 127),
   PRIMARY KEY (major, table_name)
 ) PARTITION BY LIST (major);
+COMMENT ON TABLE connetto_oplog_refusals IS 'Tables each major''s server refused to follow.';
+COMMENT ON COLUMN connetto_oplog_refusals.major IS 'Schema major whose server refused the table.';
+COMMENT ON COLUMN connetto_oplog_refusals.table_name IS 'Refused table.';
 
--- Rule fingerprints each major's server followed, by table.
 CREATE TABLE connetto_oplog_rules (
-  -- Schema major whose server followed the rules.
   major BIGINT NOT NULL CHECK (major > 0),
-  -- Table the rules govern.
   table_name TEXT NOT NULL CHECK (table_name <> '' AND length(table_name) <= 127),
-  -- Fingerprint of the followed rules.
   fingerprint TEXT NOT NULL CHECK (fingerprint <> '' AND length(fingerprint) <= 256),
   PRIMARY KEY (major, table_name)
 ) PARTITION BY LIST (major);
+COMMENT ON TABLE connetto_oplog_rules IS 'Rule fingerprints each major''s server followed, by table.';
+COMMENT ON COLUMN connetto_oplog_rules.major IS 'Schema major whose server followed the rules.';
+COMMENT ON COLUMN connetto_oplog_rules.table_name IS 'Table the rules govern.';
+COMMENT ON COLUMN connetto_oplog_rules.fingerprint IS 'Fingerprint of the followed rules.';
 
--- Current receipt of each major's waking-query engine, one row per major.
 CREATE TABLE connetto_durable_receipts (
-  -- Schema major whose engine stored the receipt.
   major BIGINT PRIMARY KEY CHECK (major > 0),
-  -- Revision the next receipt replaces.
   revision BIGINT NOT NULL CHECK (revision >= 0),
-  -- Commit position of the receipt's boundary.
   commit_lsn BIGINT NOT NULL,
-  -- Transaction identifier of the receipt's boundary, zero before a commit.
   xid BIGINT NOT NULL,
-  -- Encoded engine state.
   checkpoint BYTEA NOT NULL,
-  -- Operation the receipt stored, or `NULL` for an installed engine.
   operation JSONB,
-  -- Source generation the engine follows.
   source BYTEA NOT NULL,
-  -- Authority revision the engine judges by.
   authority BYTEA NOT NULL
 ) PARTITION BY LIST (major);
+COMMENT ON TABLE connetto_durable_receipts IS 'Current receipt of each major''s waking-query engine, one row per major.';
+COMMENT ON COLUMN connetto_durable_receipts.major IS 'Schema major whose engine stored the receipt.';
+COMMENT ON COLUMN connetto_durable_receipts.revision IS 'Revision the next receipt replaces.';
+COMMENT ON COLUMN connetto_durable_receipts.commit_lsn IS 'Commit position of the receipt''s boundary.';
+COMMENT ON COLUMN connetto_durable_receipts.xid IS 'Transaction identifier of the receipt''s boundary, zero before a commit.';
+COMMENT ON COLUMN connetto_durable_receipts.checkpoint IS 'Encoded engine state.';
+COMMENT ON COLUMN connetto_durable_receipts.operation IS 'Operation the receipt stored, or `NULL` for an installed engine.';
+COMMENT ON COLUMN connetto_durable_receipts.source IS 'Source generation the engine follows.';
+COMMENT ON COLUMN connetto_durable_receipts.authority IS 'Authority revision the engine judges by.';
 
--- Waking queries each major's engine admitted, live or retired.
 CREATE TABLE connetto_durable_instances (
-  -- Schema major whose engine admitted the query.
   major BIGINT NOT NULL CHECK (major > 0),
-  -- Engine instance identifier.
   instance BIGINT NOT NULL,
-  -- Session that registered the query.
   owner UUID NOT NULL,
-  -- Declared name of the query.
   name TEXT NOT NULL CHECK (name <> '' AND length(name) <= 256),
-  -- Declared SQL of the query.
   query TEXT NOT NULL CHECK (query <> '' AND length(query) <= 65536),
-  -- Declared bind values of the query.
   binds JSONB NOT NULL,
-  -- Declared alert of the query.
   alert JSONB NOT NULL,
-  -- Tables the query reads under its owner's policies.
   tables TEXT[] NOT NULL,
-  -- Admission time, defaulting to the current transaction time.
   registered_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (major, instance)
 ) PARTITION BY LIST (major);
+COMMENT ON TABLE connetto_durable_instances IS 'Waking queries each major''s engine admitted, live or retired.';
+COMMENT ON COLUMN connetto_durable_instances.major IS 'Schema major whose engine admitted the query.';
+COMMENT ON COLUMN connetto_durable_instances.instance IS 'Engine instance identifier.';
+COMMENT ON COLUMN connetto_durable_instances.owner IS 'Session that registered the query.';
+COMMENT ON COLUMN connetto_durable_instances.name IS 'Declared name of the query.';
+COMMENT ON COLUMN connetto_durable_instances.query IS 'Declared SQL of the query.';
+COMMENT ON COLUMN connetto_durable_instances.binds IS 'Declared bind values of the query.';
+COMMENT ON COLUMN connetto_durable_instances.alert IS 'Declared alert of the query.';
+COMMENT ON COLUMN connetto_durable_instances.tables IS 'Tables the query reads under its owner''s policies.';
+COMMENT ON COLUMN connetto_durable_instances.registered_at IS 'Admission time, defaulting to the current transaction time.';
 -- Supports finding a session's declared query by name and binds.
 CREATE INDEX ON connetto_durable_instances(major, owner, name, binds);
 
--- Retirement of an admitted waking query.
 CREATE TABLE connetto_durable_retirements (
-  -- Schema major whose engine retired the query.
   major BIGINT NOT NULL CHECK (major > 0),
-  -- Engine instance identifier.
   instance BIGINT NOT NULL,
-  -- Retirement time stamped by the database.
   retired_at TIMESTAMPTZ NOT NULL,
-  -- Cause that retired the query.
   cause connetto_retirement_cause NOT NULL,
   PRIMARY KEY (major, instance),
   FOREIGN KEY (major, instance) REFERENCES connetto_durable_instances (major, instance) ON DELETE CASCADE
 ) PARTITION BY LIST (major);
+COMMENT ON TABLE connetto_durable_retirements IS 'Retirement of an admitted waking query.';
+COMMENT ON COLUMN connetto_durable_retirements.major IS 'Schema major whose engine retired the query.';
+COMMENT ON COLUMN connetto_durable_retirements.instance IS 'Engine instance identifier.';
+COMMENT ON COLUMN connetto_durable_retirements.retired_at IS 'Retirement time stamped by the database.';
+COMMENT ON COLUMN connetto_durable_retirements.cause IS 'Cause that retired the query.';
 
--- Newest unacknowledged answer change of each live waking query.
 CREATE TABLE connetto_durable_unread_changes (
-  -- Schema major whose engine recorded the change.
   major BIGINT NOT NULL CHECK (major > 0),
-  -- Engine instance identifier.
   instance BIGINT NOT NULL,
-  -- Commit position of the change.
   commit_lsn BIGINT NOT NULL,
-  -- Transaction identifier of the change.
   xid BIGINT NOT NULL,
   PRIMARY KEY (major, instance),
   FOREIGN KEY (major, instance) REFERENCES connetto_durable_instances (major, instance) ON DELETE CASCADE
 ) PARTITION BY LIST (major);
+COMMENT ON TABLE connetto_durable_unread_changes IS 'Newest unacknowledged answer change of each live waking query.';
+COMMENT ON COLUMN connetto_durable_unread_changes.major IS 'Schema major whose engine recorded the change.';
+COMMENT ON COLUMN connetto_durable_unread_changes.instance IS 'Engine instance identifier.';
+COMMENT ON COLUMN connetto_durable_unread_changes.commit_lsn IS 'Commit position of the change.';
+COMMENT ON COLUMN connetto_durable_unread_changes.xid IS 'Transaction identifier of the change.';
 
--- Failure that ended a waking query's wake guarantee.
 CREATE TABLE connetto_durable_failures (
-  -- Schema major whose engine recorded the failure.
   major BIGINT NOT NULL CHECK (major > 0),
-  -- Engine instance identifier.
   instance BIGINT NOT NULL,
-  -- Commit position of the failing transaction.
   at_lsn BIGINT NOT NULL,
-  -- Transaction identifier of the failing transaction.
   at_xid BIGINT NOT NULL,
-  -- Commit position of the last boundary the query answered exactly.
   last_valid_lsn BIGINT NOT NULL,
-  -- Transaction identifier of the last boundary the query answered exactly.
   last_valid_xid BIGINT NOT NULL,
-  -- Encoded failure cause.
   cause JSONB NOT NULL,
   PRIMARY KEY (major, instance),
   FOREIGN KEY (major, instance) REFERENCES connetto_durable_instances (major, instance) ON DELETE CASCADE
 ) PARTITION BY LIST (major);
+COMMENT ON TABLE connetto_durable_failures IS 'Failure that ended a waking query''s wake guarantee.';
+COMMENT ON COLUMN connetto_durable_failures.major IS 'Schema major whose engine recorded the failure.';
+COMMENT ON COLUMN connetto_durable_failures.instance IS 'Engine instance identifier.';
+COMMENT ON COLUMN connetto_durable_failures.at_lsn IS 'Commit position of the failing transaction.';
+COMMENT ON COLUMN connetto_durable_failures.at_xid IS 'Transaction identifier of the failing transaction.';
+COMMENT ON COLUMN connetto_durable_failures.last_valid_lsn IS 'Commit position of the last boundary the query answered exactly.';
+COMMENT ON COLUMN connetto_durable_failures.last_valid_xid IS 'Transaction identifier of the last boundary the query answered exactly.';
+COMMENT ON COLUMN connetto_durable_failures.cause IS 'Encoded failure cause.';
 
 ALTER TABLE connetto_oplog_entries OWNER TO connetto_layer_owner;
 ALTER TABLE connetto_oplog_commits OWNER TO connetto_layer_owner;

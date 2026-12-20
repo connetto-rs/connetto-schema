@@ -69,7 +69,7 @@ pub mod public_connetto_change_op {
             ::diesel::query_builder::QueryId,
             ::diesel::sql_types::SqlType
         )]
-        #[diesel(postgres_type(name = "connetto_change_op"))]
+        #[diesel(postgres_type(name = "connetto_change_op", schema = "public"))]
         #[cfg_attr(feature = "sqlite", diesel(sqlite_type(name = "Text")))]
         pub struct ConnettoChangeOp;
     }
@@ -195,7 +195,7 @@ pub mod public_connetto_chunk_state {
             ::diesel::query_builder::QueryId,
             ::diesel::sql_types::SqlType
         )]
-        #[diesel(postgres_type(name = "connetto_chunk_state"))]
+        #[diesel(postgres_type(name = "connetto_chunk_state", schema = "public"))]
         #[cfg_attr(feature = "sqlite", diesel(sqlite_type(name = "Text")))]
         pub struct ConnettoChunkState;
     }
@@ -306,7 +306,7 @@ pub mod public_connetto_retirement_cause {
             ::diesel::query_builder::QueryId,
             ::diesel::sql_types::SqlType
         )]
-        #[diesel(postgres_type(name = "connetto_retirement_cause"))]
+        #[diesel(postgres_type(name = "connetto_retirement_cause", schema = "public"))]
         #[cfg_attr(feature = "sqlite", diesel(sqlite_type(name = "Text")))]
         pub struct ConnettoRetirementCause;
     }
@@ -459,7 +459,7 @@ pub mod public_connetto_settle_outcome {
             ::diesel::query_builder::QueryId,
             ::diesel::sql_types::SqlType
         )]
-        #[diesel(postgres_type(name = "connetto_settle_outcome"))]
+        #[diesel(postgres_type(name = "connetto_settle_outcome", schema = "public"))]
         #[cfg_attr(feature = "sqlite", diesel(sqlite_type(name = "Text")))]
         pub struct ConnettoSettleOutcome;
     }
@@ -570,7 +570,7 @@ pub mod public_connetto_settle_path {
             ::diesel::query_builder::QueryId,
             ::diesel::sql_types::SqlType
         )]
-        #[diesel(postgres_type(name = "connetto_settle_path"))]
+        #[diesel(postgres_type(name = "connetto_settle_path", schema = "public"))]
         #[cfg_attr(feature = "sqlite", diesel(sqlite_type(name = "Text")))]
         pub struct ConnettoSettlePath;
     }
@@ -681,7 +681,7 @@ pub mod public_connetto_sync_operation {
             ::diesel::query_builder::QueryId,
             ::diesel::sql_types::SqlType
         )]
-        #[diesel(postgres_type(name = "connetto_sync_operation"))]
+        #[diesel(postgres_type(name = "connetto_sync_operation", schema = "public"))]
         #[cfg_attr(feature = "sqlite", diesel(sqlite_type(name = "Text")))]
         pub struct ConnettoSyncOperation;
     }
@@ -895,7 +895,7 @@ pub mod connetto_courier_notices_model {
                     ::validation_errors::ValidationError::check_violated(
                         <crate::connetto_courier_notices::table as ::diesel_builders::TableExt>::TABLE_NAME,
                         &[crate::connetto_courier_notices::detail::NAME],
-                        "jsonb_typeof(detail) = 'object'",
+                        "jsonb_typeof(detail) = 'object'::TEXT",
                     ),
                 );
             }
@@ -2038,7 +2038,7 @@ pub mod connetto_epoch_model {
                     ::validation_errors::ValidationError::check_violated(
                         <crate::connetto_epoch::table as ::diesel_builders::TableExt>::TABLE_NAME,
                         &[crate::connetto_epoch::system_identifier::NAME],
-                        "system_identifier ~ '^[0-9]{1,20}$'",
+                        "system_identifier ~ '^[0-9]{1,20}$'::TEXT",
                     ),
                 );
             }
@@ -2734,16 +2734,16 @@ pub mod connetto_file_manifests_model {
                             crate::connetto_file_manifests::uploader_share_link_id::NAME,
                             crate::connetto_file_manifests::uploader_installation_id::NAME,
                         ],
-                        "(uploader_user_id IS NOT NULL AND uploader_share_link_id IS NULL AND uploader_installation_id IS NULL) OR (uploader_user_id IS NULL AND uploader_share_link_id IS NOT NULL AND uploader_installation_id IS NULL) OR (uploader_user_id IS NULL AND uploader_share_link_id IS NULL AND uploader_installation_id IS NOT NULL)",
+                        "((uploader_user_id IS NOT NULL) AND (uploader_share_link_id IS NULL) AND (uploader_installation_id IS NULL)) OR ((uploader_user_id IS NULL) AND (uploader_share_link_id IS NOT NULL) AND (uploader_installation_id IS NULL)) OR ((uploader_user_id IS NULL) AND (uploader_share_link_id IS NULL) AND (uploader_installation_id IS NOT NULL))",
                     ),
                 );
             }
-            if let (Some(accepted_len), Some(total_len)) = (
-                <Self as diesel_builders::MayGetColumn<
-                    connetto_file_manifests::accepted_len,
-                >>::may_get_column_ref(self),
+            if let (Some(total_len), Some(accepted_len)) = (
                 <Self as diesel_builders::MayGetColumn<
                     connetto_file_manifests::total_len,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    connetto_file_manifests::accepted_len,
                 >>::may_get_column_ref(self),
             ) && accepted_len > total_len
             {
@@ -4145,7 +4145,7 @@ pub mod connetto_settlements_model {
                     ::validation_errors::ValidationError::check_violated(
                         <crate::connetto_settlements::table as ::diesel_builders::TableExt>::TABLE_NAME,
                         &[crate::connetto_settlements::detail::NAME],
-                        "jsonb_typeof(detail) = 'object'",
+                        "jsonb_typeof(detail) = 'object'::TEXT",
                     ),
                 );
             }
@@ -4458,7 +4458,7 @@ pub mod connetto_sync_event_writes_model {
                     ::validation_errors::ValidationError::check_violated(
                         <crate::connetto_sync_event_writes::table as ::diesel_builders::TableExt>::TABLE_NAME,
                         &[crate::connetto_sync_event_writes::operation::NAME],
-                        "operation IN ('write_forked'::connetto_sync_operation, 'write_redelivered'::connetto_sync_operation, 'write_couriered'::connetto_sync_operation)",
+                        "operation = ANY(ARRAY['write_forked'::connetto_sync_operation, 'write_redelivered'::connetto_sync_operation, 'write_couriered'::connetto_sync_operation])",
                     ),
                 );
             }
@@ -4514,7 +4514,7 @@ pub mod connetto_sync_event_writes_model {
                             crate::connetto_sync_event_writes::path::NAME,
                             crate::connetto_sync_event_writes::other_path::NAME,
                         ],
-                        "operation <> 'write_couriered'::connetto_sync_operation OR (path = 'courier'::connetto_settle_path AND other_path = 'courier'::connetto_settle_path)",
+                        "(operation <> 'write_couriered'::connetto_sync_operation) OR ((path = 'courier'::connetto_settle_path) AND (other_path = 'courier'::connetto_settle_path))",
                     ),
                 );
             }
@@ -4624,16 +4624,16 @@ pub mod connetto_sync_events_model {
                             crate::connetto_sync_events::session_id::NAME,
                             crate::connetto_sync_events::courier_user_id::NAME,
                         ],
-                        "operation <> 'write_couriered'::connetto_sync_operation OR (session_id IS NOT NULL AND courier_user_id IS NOT NULL)",
+                        "(operation <> 'write_couriered'::connetto_sync_operation) OR ((session_id IS NOT NULL) AND (courier_user_id IS NOT NULL))",
                     ),
                 );
             }
-            if let (Some(courier_user_id), Some(operation)) = (
-                <Self as diesel_builders::MayGetColumn<
-                    connetto_sync_events::courier_user_id,
-                >>::may_get_column_ref(self),
+            if let (Some(operation), Some(courier_user_id)) = (
                 <Self as diesel_builders::MayGetColumn<
                     connetto_sync_events::operation,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    connetto_sync_events::courier_user_id,
                 >>::may_get_column_ref(self),
             )
                 && !((*courier_user_id).is_none()
@@ -4649,16 +4649,16 @@ pub mod connetto_sync_events_model {
                             crate::connetto_sync_events::courier_user_id::NAME,
                             crate::connetto_sync_events::operation::NAME,
                         ],
-                        "courier_user_id IS NULL OR operation IN ('write_couriered'::connetto_sync_operation, 'content_carried'::connetto_sync_operation)",
+                        "(courier_user_id IS NULL) OR (operation = ANY(ARRAY['write_couriered'::connetto_sync_operation, 'content_carried'::connetto_sync_operation]))",
                     ),
                 );
             }
-            if let (Some(operator_id), Some(operation)) = (
-                <Self as diesel_builders::MayGetColumn<
-                    connetto_sync_events::operator_id,
-                >>::may_get_column_ref(self),
+            if let (Some(operation), Some(operator_id)) = (
                 <Self as diesel_builders::MayGetColumn<
                     connetto_sync_events::operation,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    connetto_sync_events::operator_id,
                 >>::may_get_column_ref(self),
             )
                 && !((*operator_id).is_none()
@@ -4674,24 +4674,24 @@ pub mod connetto_sync_events_model {
                             crate::connetto_sync_events::operator_id::NAME,
                             crate::connetto_sync_events::operation::NAME,
                         ],
-                        "operator_id IS NULL OR operation IN ('data_downloaded'::connetto_sync_operation, 'data_erased'::connetto_sync_operation)",
+                        "(operator_id IS NULL) OR (operation = ANY(ARRAY['data_downloaded'::connetto_sync_operation, 'data_erased'::connetto_sync_operation]))",
                     ),
                 );
             }
             if let (
                 Some(operation),
-                Some(user_id),
                 Some(session_id),
+                Some(user_id),
                 Some(operator_id),
             ) = (
                 <Self as diesel_builders::MayGetColumn<
                     connetto_sync_events::operation,
                 >>::may_get_column_ref(self),
                 <Self as diesel_builders::MayGetColumn<
-                    connetto_sync_events::user_id,
+                    connetto_sync_events::session_id,
                 >>::may_get_column_ref(self),
                 <Self as diesel_builders::MayGetColumn<
-                    connetto_sync_events::session_id,
+                    connetto_sync_events::user_id,
                 >>::may_get_column_ref(self),
                 <Self as diesel_builders::MayGetColumn<
                     connetto_sync_events::operator_id,
@@ -4713,7 +4713,7 @@ pub mod connetto_sync_events_model {
                             crate::connetto_sync_events::session_id::NAME,
                             crate::connetto_sync_events::operator_id::NAME,
                         ],
-                        "operation NOT IN ('data_downloaded'::connetto_sync_operation, 'data_erased'::connetto_sync_operation) OR (user_id IS NOT NULL AND (session_id IS NULL) <> (operator_id IS NULL))",
+                        "(operation <> ALL(ARRAY['data_downloaded'::connetto_sync_operation, 'data_erased'::connetto_sync_operation])) OR ((user_id IS NOT NULL) AND ((session_id IS NULL) <> (operator_id IS NULL)))",
                     ),
                 );
             }
@@ -4759,7 +4759,7 @@ pub mod connetto_sync_events_model {
                             crate::connetto_sync_events::operation::NAME,
                             crate::connetto_sync_events::session_id::NAME,
                         ],
-                        "operation <> 'content_carried'::connetto_sync_operation OR session_id IS NOT NULL",
+                        "(operation <> 'content_carried'::connetto_sync_operation) OR (session_id IS NOT NULL)",
                     ),
                 );
             }
@@ -4923,19 +4923,19 @@ pub mod connetto_writers_model {
                             crate::connetto_writers::device_key::NAME,
                             crate::connetto_writers::secret_hash::NAME,
                         ],
-                        "device_key IS NULL OR secret_hash IS NULL",
+                        "(device_key IS NULL) OR (secret_hash IS NULL)",
                     ),
                 );
             }
-            if let (Some(session_id), Some(device_key), Some(user_id)) = (
+            if let (Some(user_id), Some(session_id), Some(device_key)) = (
+                <Self as diesel_builders::MayGetColumn<
+                    connetto_writers::user_id,
+                >>::may_get_column_ref(self),
                 <Self as diesel_builders::MayGetColumn<
                     connetto_writers::session_id,
                 >>::may_get_column_ref(self),
                 <Self as diesel_builders::MayGetColumn<
                     connetto_writers::device_key,
-                >>::may_get_column_ref(self),
-                <Self as diesel_builders::MayGetColumn<
-                    connetto_writers::user_id,
                 >>::may_get_column_ref(self),
             )
                 && !((*session_id).is_none()
@@ -4949,7 +4949,7 @@ pub mod connetto_writers_model {
                             crate::connetto_writers::device_key::NAME,
                             crate::connetto_writers::user_id::NAME,
                         ],
-                        "session_id IS NULL OR (device_key IS NULL AND user_id IS NULL)",
+                        "(session_id IS NULL) OR ((device_key IS NULL) AND (user_id IS NULL))",
                     ),
                 );
             }

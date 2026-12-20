@@ -1,5 +1,6 @@
-use crate::sqlippy::prelude::{
-    Constrainer, DefaultConstrainer, ParserDB, ReferentialEvent, TargetName,
+use crate::{
+    PgDieselDatabase,
+    sqlippy::prelude::{Constrainer, DefaultConstrainer, ReferentialEvent, TargetName},
 };
 
 const CALLER_HELPERS: &[&str] = &[
@@ -112,7 +113,7 @@ const PARENT_KEYS: &[(&str, &str)] = &[
 ];
 
 /// Applies the caller-bound access and entity-lifetime contract.
-pub(super) fn allow(constrainer: &mut DefaultConstrainer<ParserDB>) {
+pub(super) fn allow(constrainer: &mut DefaultConstrainer<PgDieselDatabase>) {
     let table = |name| TargetName::new(name, false);
     constrainer.allow_table("nullable_unique_column", table("memberships"));
     // Owner-rights helpers constrain their results and mutations to the bound caller.

@@ -1,11 +1,14 @@
 //! The `SQLippy` configuration connetto-schema is written for, shared with
 //! schemas applied on top of it.
 //!
-//! A downstream schema extends [`deployment()`] with its own tenant tables,
-//! builds the constrainer with [`constrainer()`], adds its own allowances,
-//! and reads the remaining diagnostics with `diagnostics`. [`requests()`]
-//! holds the settings a request carries.
+//! A downstream schema reads its cluster and its database through
+//! `pg_diesel`, extends [`deployment()`] with its own tenant tables, builds
+//! the constrainer with [`constrainer()`], adds its own allowances, and reads
+//! the remaining diagnostics with `diagnostics`. [`requests()`] holds the
+//! settings a request carries.
 
+pub use pg_diesel;
+use pg_diesel::PgDieselDatabase;
 pub use sql_traits;
 use sql_traits::structs::{
     Deployment as Requests, RowField, SessionSetting, SetPacking, SettingValue,
@@ -27,6 +30,19 @@ pub const ACTING_ROLES: [&str; 5] = [
     "delegated",
 ];
 pub const READER_ROLE: &str = "schema_reader";
+
+pub const SCHEMAS: [&str; 4] = ["public", "authz", "authz_private", "authz_write"];
+
+const DOCUMENTATION_RULES: [&str; 8] = [
+    "missing_column_doc",
+    "missing_function_doc",
+    "missing_table_doc",
+    "missing_trigger_doc",
+    "missing_view_doc",
+    "missing_type_doc",
+    "missing_sequence_doc",
+    "missing_index_doc",
+];
 
 /// The table whose `id` names a tenant.
 pub const TENANT_ROOT: &str = "organizations";
@@ -278,22 +294,17 @@ pub fn reader_revokes() -> String {
     format!("REVOKE UPDATE, DELETE, TRUNCATE ON public.account_events FROM {READER_ROLE};")
 }
 
-/// The deployment connetto-schema is written for, over the parsed cluster
-/// bootstrap in `cluster/roles.sql`.
+/// The deployment connetto-schema is written for, over `cluster`, a read of
+/// the server made after `cluster/roles.sql` and [`reader_bootstrap()`] ran
+/// and before any migration.
 ///
 /// # Panics
 ///
-/// Panics if the reader bootstrap or a credential expression cannot be parsed.
+/// Panics if a credential expression cannot be parsed.
 #[must_use]
-pub fn deployment(cluster: &ParserDB) -> Deployment {
-    let cluster = cluster
-        .clone()
-        .into_ingestor()
-        .apply_sql(&reader_bootstrap())
-        .expect("reader bootstrap parses")
-        .finish();
+pub fn deployment(cluster: &PgDieselDatabase) -> Deployment {
     let mut deployment = Deployment::default()
-        .with_cluster_bootstrap(&cluster)
+        .with_cluster_bootstrap(cluster)
         .with_app_role("identity_writer")
         .with_app_role("app_registrar")
         .with_app_role("account_service")
@@ -387,14 +398,15 @@ pub const LAYER_SERVICE_ROLES: [&str; 3] = [
     "connetto_file_service",
 ];
 
-/// [`deployment()`] over a cluster bootstrap that also declares the connetto
-/// layer's roles, with the layer's services among the application roles.
+/// [`deployment()`] over a cluster read made after the connetto layer's
+/// roles were also created, with the layer's services among the application
+/// roles.
 ///
 /// # Panics
 ///
-/// Panics if the reader bootstrap or a credential expression cannot be parsed.
+/// Panics if a credential expression cannot be parsed.
 #[must_use]
-pub fn layer_deployment(cluster: &ParserDB) -> Deployment {
+pub fn layer_deployment(cluster: &PgDieselDatabase) -> Deployment {
     let mut deployment = deployment(cluster);
     for role in LAYER_SERVICE_ROLES {
         deployment = deployment.with_app_role(role);
@@ -405,11 +417,14 @@ pub fn layer_deployment(cluster: &ParserDB) -> Deployment {
 /// A constrainer reading `deployment` at the levels connetto-schema runs,
 /// with the findings it keeps on purpose excused.
 #[must_use]
-pub fn constrainer(deployment: Deployment) -> DefaultConstrainer<ParserDB> {
-    let mut constrainer = DefaultConstrainer::<ParserDB>::default();
+pub fn constrainer(deployment: Deployment) -> DefaultConstrainer<PgDieselDatabase> {
+    let mut constrainer = DefaultConstrainer::<PgDieselDatabase>::default();
     constrainer.set_deployment(deployment);
     for group in RAISED_GROUPS {
         constrainer.set_group_level(group, Level::Warn);
+    }
+    for rule in DOCUMENTATION_RULES {
+        constrainer.set_rule_level(rule, Level::Allow);
     }
     allow(&mut constrainer);
     constrainer
@@ -418,14 +433,14 @@ pub fn constrainer(deployment: Deployment) -> DefaultConstrainer<ParserDB> {
 /// [`constrainer()`] with the findings the connetto layer keeps on purpose
 /// also excused, for a schema that applies the layer.
 #[must_use]
-pub fn layer_constrainer(deployment: Deployment) -> DefaultConstrainer<ParserDB> {
+pub fn layer_constrainer(deployment: Deployment) -> DefaultConstrainer<PgDieselDatabase> {
     let mut constrainer = constrainer(deployment);
     expected_layer::allow(&mut constrainer);
     constrainer
 }
 
 /// Excuses the findings the schema keeps on purpose.
-fn allow(constrainer: &mut DefaultConstrainer<ParserDB>) {
+fn allow(constrainer: &mut DefaultConstrainer<PgDieselDatabase>) {
     expected_contract::allow(constrainer);
     expected_core::allow(constrainer);
     let table = |name| TargetName::new(name, false);

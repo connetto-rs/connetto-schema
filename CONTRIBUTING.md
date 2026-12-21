@@ -6,4 +6,4 @@ Before opening a pull request, run `tests/run.sh` and `perf/run.sh` with the sam
 
 Finding identities are reproducible for a fixed schema, seed, size and known-query phase when every table fits the `ANALYZE` sample of 300 times its statistics target rows. Larger tables are sampled randomly by PostgreSQL, so their findings can vary between runs. The report notes this boundary without changing any findings.
 
-Each known-query measurement uses a fresh connection to a disposable copy of its frozen dataset. The counted measurement includes two warmup executions and a third measured execution in that copy, while instrumentation and localization use separate copies.
+Each known-query measurement uses a fresh connection to a disposable copy of its frozen dataset and rolls back everything it runs. Read measurements share one copy of each dataset, and the copy a write measurement ran in is dropped after it, so the dead rows a rolled-back write leaves reach no later measurement. The counted measurement includes two warmup executions and a third measured execution in one copy.

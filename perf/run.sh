@@ -39,11 +39,16 @@ image=$(docker build -q --build-arg "PG_MAJOR=$major" "$root/tests")
 name="connetto-schema-perf-pg$major-$(printf '%s' "$data" | sha256sum | cut -c1-12)"
 docker rm -f "$name" > /dev/null 2>&1 || true
 docker run --rm -v "$data:/data" "$image" find /data -mindepth 1 -delete
+# From PostgreSQL 18 every database copy goes through copy_file_range, which shares blocks on btrfs and XFS.
+clone=()
+if ((major >= 18)); then
+  clone=(-c file_copy_method=clone)
+fi
 container=$(docker run -d --name "$name" -p 127.0.0.1::5432 --cpus "$cpus" --cpu-shares 256 --shm-size 1g \
   -e POSTGRES_HOST_AUTH_METHOD=trust -e PGDATA=/data/pgdata -v "$data:/data" \
   -v "$root:/schema:ro" "$image" \
   -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c shared_buffers=1GB \
-  -c maintenance_work_mem=1GB -c max_wal_size=16GB -c track_functions=all)
+  -c maintenance_work_mem=1GB -c max_wal_size=16GB -c track_functions=all "${clone[@]}")
 ready=
 for _ in $(seq 60); do
   if in_container pg_isready -q -h 127.0.0.1; then
@@ -57,6 +62,7 @@ if [[ -z $ready ]]; then
   docker logs "$container" >&2
   exit 1
 fi
+echo "started PostgreSQL $major after ${SECONDS}s" >&2
 
 psql -d postgres -f /schema/cluster/roles.sql
 psql -d postgres -c 'CREATE DATABASE schema_template'
@@ -67,6 +73,7 @@ done
 for slice in ${PERF_SLICES:-}; do
   psql -d schema_template < "$slice"
 done
+echo "loaded the schema template after ${SECONDS}s" >&2
 
 url="postgres://postgres@$(docker port "$container" 5432/tcp | head -n 1)"
 cd "$root/perf"

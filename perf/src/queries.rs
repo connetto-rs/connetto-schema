@@ -42,6 +42,12 @@ impl Class {
         })
     }
 
+    /// Whether the class writes, leaving dead tuples behind once rolled back.
+    #[must_use]
+    pub const fn writes(self) -> bool {
+        matches!(self, Self::SingleRowWrite | Self::BulkWrite)
+    }
+
     /// Whether the class must cost the same however far the caller reaches.
     #[must_use]
     pub const fn reach_independent(self) -> bool {

@@ -1,21 +1,21 @@
 //! One run of the check, from loading the databases to the report.
 
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, btree_map::Entry},
     fmt::Write as _,
     path::PathBuf,
     process::Command,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use crate::{
     assess::{self, ArrayCheck, Failure, Limits, Observation},
     compare::{self, Outcome, Pair, Volatile},
-    database::{self, Server},
+    database::{self, MeasurementDatabase, Server},
     error::Error,
     generate::{Extension, Pass, Persona, Sizes},
     measure::{Build, CANCELLED, Measurement, Options, Run, Session},
-    plan,
+    plan, progress,
     queries::{self, Class, Query, Variant},
     reach::{Catalog, Command as PolicyCommand, Unit},
     report::{Finding, KnownRun, Report, SmithRun},
@@ -58,6 +58,9 @@ struct Databases<'a> {
     settings: &'a Settings,
     personas: BTreeMap<Pass, Vec<Persona>>,
     catalogs: BTreeMap<Pass, Catalog>,
+    /// The copy of each pass that measurements share until a write leaves
+    /// dead tuples in it, since every measurement rolls back.
+    copies: BTreeMap<Pass, MeasurementDatabase>,
 }
 
 impl Databases<'_> {
@@ -74,15 +77,21 @@ impl Databases<'_> {
             let personas = &self.personas[&pass];
             let server = &self.settings.server;
             let database = server.database(pass);
-            let mut connection = server.connect(&database)?;
-            let client = &mut connection.client;
-            let catalog = Catalog::read(client)?;
-            catalog.snapshot(client, personas)?;
-            client.batch_execute("VACUUM (FREEZE, ANALYZE)")?;
-            client.batch_execute(&format!(
-                "ALTER DATABASE {} IS_TEMPLATE true",
-                database::quote(&database)
-            ))?;
+            let catalog = progress::timed(
+                format_args!("snapshotted the reach of {database}"),
+                || -> Result<Catalog, Error> {
+                    let mut connection = server.connect(&database)?;
+                    let client = &mut connection.client;
+                    let catalog = Catalog::read(client)?;
+                    catalog.snapshot(client, personas)?;
+                    client.batch_execute("VACUUM (FREEZE, ANALYZE)")?;
+                    client.batch_execute(&format!(
+                        "ALTER DATABASE {} IS_TEMPLATE true",
+                        database::quote(&database)
+                    ))?;
+                    Ok(catalog)
+                },
+            )?;
             self.catalogs.insert(pass, catalog);
         }
         Ok(&self.catalogs[&pass])
@@ -91,11 +100,11 @@ impl Databases<'_> {
     fn measure(
         &mut self,
         pass: Pass,
-        persona: &str,
+        query: &Query,
         statement: &str,
         options: &Options<'_>,
     ) -> Result<Run, Error> {
-        self.isolated(pass, persona, |session, persona| {
+        self.isolated(pass, query, |session, persona| {
             session.settled(persona, statement, options)
         })
     }
@@ -103,28 +112,60 @@ impl Databases<'_> {
     fn run_once(
         &mut self,
         pass: Pass,
-        persona: &str,
+        query: &Query,
         statement: &str,
         options: &Options<'_>,
     ) -> Result<Run, Error> {
-        self.isolated(pass, persona, |session, persona| {
+        self.isolated(pass, query, |session, persona| {
             session.run(persona, statement, options)
         })
     }
 
+    /// Runs `measure` as the persona of `query` in the shared copy of `pass`,
+    /// which a write query then removes.
     fn isolated(
         &mut self,
         pass: Pass,
-        persona: &str,
+        query: &Query,
         measure: impl FnOnce(&mut Session, &Persona) -> Result<Run, Error>,
     ) -> Result<Run, Error> {
         self.catalog(pass)?;
         let server = &self.settings.server;
-        let persona = self.persona(pass, persona)?;
-        server.isolated(&server.database(pass), |connection| {
-            let mut session = Session::new(connection)?;
-            measure(&mut session, persona)
-        })
+        let copying = Instant::now();
+        let copy = match self.copies.entry(pass) {
+            Entry::Occupied(occupied) => occupied.into_mut(),
+            Entry::Vacant(vacant) => vacant.insert(server.measurement_copy(
+                &server.database(pass),
+                format!("{}_measurement_{}", server.prefix, pass.name()),
+            )?),
+        };
+        let copied = copying.elapsed().as_secs_f64();
+        let measuring = Instant::now();
+        let connection = server.connect(copy.name())?;
+        let measured = Session::new(connection)
+            .and_then(|mut session| measure(&mut session, self.persona(pass, &query.persona)?));
+        let ran = measuring.elapsed().as_secs_f64();
+        let dropping = Instant::now();
+        if query.class.writes()
+            && let Some(mut copy) = self.copies.remove(&pass)
+        {
+            copy.remove()?;
+        }
+        progress::line(format_args!(
+            "measured {} on {}: copy {copied:.2}s, measurement {ran:.2}s, drop {:.2}s",
+            query.name,
+            pass.name(),
+            dropping.elapsed().as_secs_f64()
+        ));
+        measured
+    }
+
+    /// Drops the shared copies.
+    fn remove_copies(&mut self) -> Result<(), Error> {
+        for mut copy in std::mem::take(&mut self.copies).into_values() {
+            copy.remove()?;
+        }
+        Ok(())
     }
 
     /// Runs one known query in one variant on `passes`, after the setup each
@@ -154,7 +195,7 @@ impl Databases<'_> {
             let setup = setups.get(pass).map_or(&[][..], Vec::as_slice);
             let counted = self.measure(
                 *pass,
-                &query.persona,
+                query,
                 statement,
                 &Options {
                     setup,
@@ -170,7 +211,7 @@ impl Databases<'_> {
             }
             let built = self.run_once(
                 *pass,
-                &query.persona,
+                query,
                 statement,
                 &Options {
                     setup,
@@ -199,7 +240,7 @@ impl Databases<'_> {
                     warm,
                     ..Options::default()
                 };
-                let inherent = self.measure(*pass, &query.persona, statement, &options)?;
+                let inherent = self.measure(*pass, query, statement, &options)?;
                 refuse_errors(query, variant, *pass, &inherent.measurement, false)?;
                 observation.baselines.insert(*pass, inherent.measurement);
             }
@@ -261,25 +302,32 @@ pub fn run(settings: &Settings, extension: &dyn Extension) -> Result<Report, Err
         settings,
         personas: BTreeMap::new(),
         catalogs: BTreeMap::new(),
+        copies: BTreeMap::new(),
     };
     let comparator = server.comparator();
     if settings.phase != Phase::Known {
-        // The comparator copies the base database, which no session may hold open meanwhile.
-        {
-            let mut connection = server.connect(&base)?;
-            let personas = database::personas(&mut connection.client)?;
-            let catalog = Catalog::read(&mut connection.client)?;
-            catalog.snapshot(&mut connection.client, &personas)?;
-            databases.catalogs.insert(Pass::Base, catalog);
-        }
-        server.create(&comparator, &base)?;
-        let mut connection = server.connect(&comparator)?;
-        let mut transaction = connection.client.transaction()?;
-        let catalog = &databases.catalogs[&Pass::Base];
-        for statement in catalog.swap(&catalog.units()) {
-            transaction.batch_execute(&statement)?;
-        }
-        transaction.commit()?;
+        progress::timed(
+            format_args!("built {comparator}"),
+            || -> Result<(), Error> {
+                // The comparator copies the base database, which no session may hold open meanwhile.
+                {
+                    let mut connection = server.connect(&base)?;
+                    let personas = database::personas(&mut connection.client)?;
+                    let catalog = Catalog::read(&mut connection.client)?;
+                    catalog.snapshot(&mut connection.client, &personas)?;
+                    databases.catalogs.insert(Pass::Base, catalog);
+                }
+                server.create(&comparator, &base)?;
+                let mut connection = server.connect(&comparator)?;
+                let mut transaction = connection.client.transaction()?;
+                let catalog = &databases.catalogs[&Pass::Base];
+                for statement in catalog.swap(&catalog.units()) {
+                    transaction.batch_execute(&statement)?;
+                }
+                transaction.commit()?;
+                Ok(())
+            },
+        )?;
     }
     for pass in Pass::ALL {
         let mut connection = server.connect(&server.database(pass))?;
@@ -297,8 +345,13 @@ pub fn run(settings: &Settings, extension: &dyn Extension) -> Result<Report, Err
         }
     }
     if settings.phase != Phase::Smith {
-        known(&mut databases, &mut report)?;
-        time_answers(&mut databases, &mut report)?;
+        progress::timed("measured the known queries", || {
+            known(&mut databases, &mut report)
+        })?;
+        databases.remove_copies()?;
+        progress::timed("timed the known answers", || {
+            time_answers(&mut databases, &mut report)
+        })?;
     }
     if settings.phase != Phase::Known {
         let mut pair = Pair {
@@ -358,7 +411,7 @@ fn commit() -> String {
 fn time_answers(databases: &mut Databases<'_>, report: &mut Report) -> Result<(), Error> {
     let settings = databases.settings;
     let mut queries = queries::read_all(&settings.queries)?;
-    queries.sort_by_key(|query| matches!(query.class, Class::SingleRowWrite | Class::BulkWrite));
+    queries.sort_by_key(|query| query.class.writes());
     let anchors = database::anchors(
         &mut settings
             .server
@@ -433,10 +486,12 @@ fn known(databases: &mut Databases<'_>, report: &mut Report) -> Result<(), Error
         large_by_pass,
         array_checks: array_checks(databases.catalog(Pass::Base)?),
     };
-    for query in &queries {
+    for (index, query) in queries.iter().enumerate() {
         let mut admitted: Option<Observation> = None;
         let warm = query.warm_statement(&anchors)?;
         for variant in query.variants() {
+            let source = format!("known query {} ({})", query.name, variant.name());
+            progress::line(format_args!("{source}, {} of {}", index + 1, queries.len()));
             let statement = query.statement(*variant, &anchors)?;
             let observation = match databases.observe(
                 query,
@@ -454,7 +509,6 @@ fn known(databases: &mut Databases<'_>, report: &mut Report) -> Result<(), Error
                 }
                 Err(error) => return Err(error),
             };
-            let source = format!("known query {} ({})", query.name, variant.name());
             let (mut failures, notes) = assess::assess(&observation, &limits);
             report
                 .notes
@@ -617,7 +671,7 @@ fn localize_known(
     }
     let nested = databases.run_once(
         worst,
-        &measured.query.persona,
+        measured.query,
         measured.statement,
         &Options {
             nested: true,
@@ -711,8 +765,14 @@ fn random(
     let mut reported = BTreeSet::new();
     for (offset, persona) in (0_u64..).zip(personas) {
         let seed = settings.seed.wrapping_add(offset);
-        println!("SQLsmith as {} with seed {seed}", persona.name);
-        let statements = settings.smith.run(&base, persona, seed)?;
+        progress::line(format_args!(
+            "SQLsmith as {} with seed {seed}",
+            persona.name
+        ));
+        let statements = progress::timed("generated the SQLsmith statements", || {
+            settings.smith.run(&base, persona, seed)
+        })?;
+        let comparing = Instant::now();
         let mut run = SmithRun {
             persona: persona.name.clone(),
             seed,
@@ -783,6 +843,11 @@ fn random(
                 }
             }
         }
+        progress::line(format_args!(
+            "compared the SQLsmith statements as {} in {:.2}s",
+            persona.name,
+            comparing.elapsed().as_secs_f64()
+        ));
         run.statements = statements;
         report.smith.push(run);
     }

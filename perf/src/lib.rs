@@ -9,6 +9,7 @@ pub mod error;
 pub mod generate;
 pub mod measure;
 pub mod plan;
+pub mod progress;
 pub mod queries;
 pub mod reach;
 pub mod report;

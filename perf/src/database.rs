@@ -16,6 +16,7 @@ use crate::{
     generate::{
         Anchor, Audiences, Extension, Generator, Pass, Persona, copy::Batch, organization::PAST,
     },
+    progress,
 };
 
 /// One connection, keeping the notices the server sends it.
@@ -100,7 +101,24 @@ impl Server {
         template: &str,
         measure: impl FnOnce(Connection) -> Result<T, Error>,
     ) -> Result<T, Error> {
-        let name = format!("{}_measurement", self.prefix);
+        let mut database =
+            self.measurement_copy(template, format!("{}_measurement", self.prefix))?;
+        let measured = measure(self.connect(database.name())?);
+        database.remove()?;
+        measured
+    }
+
+    /// Creates `name` as a physical copy of `template`, which is removed when
+    /// dropped.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error connecting or creating the copy.
+    pub fn measurement_copy(
+        &self,
+        template: &str,
+        name: String,
+    ) -> Result<MeasurementDatabase, Error> {
         let cleanup = format!("DROP DATABASE IF EXISTS {} WITH (FORCE)", quote(&name));
         let mut database = MeasurementDatabase {
             administrator: self.connect("postgres")?,
@@ -109,9 +127,7 @@ impl Server {
             cleanup_attempted: false,
         };
         create(&mut database.administrator.client, &database.name, template)?;
-        let measured = measure(self.connect(&database.name)?);
-        database.remove()?;
-        measured
+        Ok(database)
     }
 
     /// Creates the base database from the schema template, runs `prepare` on
@@ -128,7 +144,9 @@ impl Server {
         extension: &dyn Extension,
     ) -> Result<(), Error> {
         let base = self.database(Pass::Base);
-        self.create(&base, &self.template)?;
+        progress::timed(format_args!("created {base}"), || {
+            self.create(&base, &self.template)
+        })?;
         let mut connection = self.connect(&base)?;
         connection.client.batch_execute(prepare)?;
         connection.client.batch_execute(
@@ -146,7 +164,9 @@ impl Server {
         for pass in Pass::ALL {
             let database = self.database(pass);
             if pass != Pass::Base {
-                self.create(&database, &base)?;
+                progress::timed(format_args!("copied {base} to {database}"), || {
+                    self.create(&database, &base)
+                })?;
             }
             let mut connection = self.connect(&database)?;
             write(&mut connection.client, &generator, pass, extension)?;
@@ -155,7 +175,8 @@ impl Server {
     }
 }
 
-struct MeasurementDatabase {
+/// A disposable physical copy of a database, removed when dropped.
+pub struct MeasurementDatabase {
     administrator: Connection,
     name: String,
     cleanup: String,
@@ -163,7 +184,18 @@ struct MeasurementDatabase {
 }
 
 impl MeasurementDatabase {
-    fn remove(&mut self) -> Result<(), Error> {
+    /// The name of the copy.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Drops the copy once its sessions have exited.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error waiting for the sessions or dropping the copy.
+    pub fn remove(&mut self) -> Result<(), Error> {
         if !self.cleanup_attempted {
             self.cleanup_attempted = true;
             let deadline = Instant::now() + Duration::from_secs(2);
@@ -266,8 +298,10 @@ fn write(
             })
     };
     client.batch_execute(&toggle("DISABLE"))?;
-    let (personas, anchors) =
-        generator.write(pass, extension, &mut |batch| copy(client, &batch))?;
+    let (personas, anchors) = progress::timed(
+        format_args!("generated and loaded the {} data", pass.name()),
+        || generator.write(pass, extension, &mut |batch| copy(client, &batch)),
+    )?;
     let mut transaction = client.transaction()?;
     transaction.batch_execute(&format!(
         "SET LOCAL session_replication_role = replica;
@@ -285,7 +319,10 @@ fn write(
     transaction.commit()?;
     client.batch_execute(&toggle("ENABLE"))?;
     record(client, &personas, &anchors)?;
-    client.batch_execute("VACUUM (FREEZE, ANALYZE)")?;
+    progress::timed(
+        format_args!("froze and analyzed the {} data", pass.name()),
+        || client.batch_execute("VACUUM (FREEZE, ANALYZE)"),
+    )?;
     disable_maintenance(client)?;
     Ok(())
 }

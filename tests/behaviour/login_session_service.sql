@@ -21,6 +21,10 @@ SET ROLE account_service;
 SELECT results_eq($query$SELECT id FROM authz.login_sessions_of('10000000-0000-7000-8000-000000000001')$query$,
   $expected$VALUES ('30000000-0000-7000-8000-000000000006'::uuid),('30000000-0000-7000-8000-000000000001'::uuid),('30000000-0000-7000-8000-000000000002'::uuid)$expected$,
   'a user''s sessions list only the live ones, oldest first');
+SELECT ok(authz.lock_login_session('30000000-0000-7000-8000-000000000001'),'locking a live session answers true');
+SELECT ok(NOT authz.lock_login_session('30000000-0000-7000-8000-000000000004'),'locking a revoked session answers false');
+SELECT ok(NOT authz.lock_login_session('30000000-0000-7000-8000-000000000003'),'locking a session past its idle deadline answers false');
+SELECT ok(NOT authz.lock_login_session('30000000-0000-7000-8000-000000000009'),'locking a session that was never created answers false');
 SELECT is(authz.refresh_login_session('30000000-0000-7000-8000-000000000009',sha256('any'::bytea),sha256('next'::bytea),now()+interval '2 hours'),
   'unknown'::authz.login_refresh,'refreshing a session that was never created answers unknown');
 SELECT is(authz.refresh_login_session('30000000-0000-7000-8000-000000000004',sha256('30000000-0000-7000-8000-000000000004'::bytea),sha256('next'::bytea),now()+interval '2 hours'),

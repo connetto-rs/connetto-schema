@@ -17,6 +17,7 @@ pub(super) fn allow(constrainer: &mut DefaultConstrainer<PgDieselDatabase>) {
         "impose_platform_user_block",
         "issue_device_certificate",
         "lift_platform_user_block",
+        "lock_login_session",
         "login_session",
         "login_sessions_of",
         "next_device_certificate_number",

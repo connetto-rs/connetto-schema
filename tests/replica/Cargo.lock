@@ -783,7 +783,7 @@ dependencies = [
 [[package]]
 name = "pg2sqlite"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/pg2sqlite?branch=main#e8363fc301de52d02a9d40d61fadf8272e1400cb"
+source = "git+https://github.com/connetto-rs/pg2sqlite?branch=main#565fc1b4ef3c246522e706b62fc46140bedff503"
 dependencies = [
  "diesel",
  "pg2sqlite-runtime",
@@ -802,7 +802,7 @@ dependencies = [
 [[package]]
 name = "pg2sqlite-runtime"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/pg2sqlite?branch=main#e8363fc301de52d02a9d40d61fadf8272e1400cb"
+source = "git+https://github.com/connetto-rs/pg2sqlite?branch=main#565fc1b4ef3c246522e706b62fc46140bedff503"
 dependencies = [
  "diesel",
  "diesel-dynamic-schema",
@@ -812,7 +812,7 @@ dependencies = [
 [[package]]
 name = "pg_diesel"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/pg_diesel?branch=main#3d691de73673bf8c3c1bf751c2fb835554ddb24c"
+source = "git+https://github.com/connetto-rs/pg_diesel?branch=main#8056bd6327fa216239de924705d86ff6e25b2fe3"
 dependencies = [
  "diesel",
  "libc",
@@ -824,7 +824,7 @@ dependencies = [
 [[package]]
 name = "pg_diesel_core"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/pg_diesel?branch=main#3d691de73673bf8c3c1bf751c2fb835554ddb24c"
+source = "git+https://github.com/connetto-rs/pg_diesel?branch=main#8056bd6327fa216239de924705d86ff6e25b2fe3"
 dependencies = [
  "bigdecimal",
  "diesel",
@@ -840,7 +840,7 @@ dependencies = [
 [[package]]
 name = "pg_diesel_pg18"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/pg_diesel?branch=main#3d691de73673bf8c3c1bf751c2fb835554ddb24c"
+source = "git+https://github.com/connetto-rs/pg_diesel?branch=main#8056bd6327fa216239de924705d86ff6e25b2fe3"
 dependencies = [
  "bigdecimal",
  "diesel",
@@ -1175,7 +1175,7 @@ checksum = "a45c9b37f353e2af7d6d19bee9af91fb0c46dec0cdf92fa014e882ee916cb56b"
 [[package]]
 name = "sql-traits"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/sql-traits?branch=main#185dec616960eefaba3f5a7593cc045d264e0765"
+source = "git+https://github.com/connetto-rs/sql-traits?branch=main#14005576d7bfac04e3b21e550630f56aa9736a3a"
 dependencies = [
  "geometric-traits",
  "once_cell",
@@ -1208,7 +1208,7 @@ dependencies = [
 [[package]]
 name = "sqlippy"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/SQLippy?branch=main#d4b6cfabf7ba844595b37a2336ea079199ef77a2"
+source = "git+https://github.com/connetto-rs/SQLippy?branch=main#f6ac3703faf3cbfe362589334ea615756bd9b4de"
 dependencies = [
  "heck",
  "inflection-rs",
@@ -1372,18 +1372,18 @@ dependencies = [
 
 [[package]]
 name = "thiserror"
-version = "2.0.23"
+version = "2.0.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9db61b622b9f55b89547fe01fd3aa62b9a706d134861ddb1756ee1ddab6749e2"
+checksum = "c21300cb2a837045128c2d4c73955e9e85128ad08d789c1b41c24ee1b116d8d6"
 dependencies = [
  "thiserror-impl",
 ]
 
 [[package]]
 name = "thiserror-impl"
-version = "2.0.23"
+version = "2.0.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "647b465dac7ed29b9fc76840e98499e8923b0a8f4c559590c8a5aead4a78422b"
+checksum = "a34eeede7ab47a68da2c8682932c532f95f05d48040854615b1abea0beb3f2a1"
 dependencies = [
  "proc-macro2",
  "quote",

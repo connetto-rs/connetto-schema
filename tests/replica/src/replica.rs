@@ -121,7 +121,7 @@ impl Replica {
                 .context(|| format!("initializing a replica with {text}"))?;
         }
         exempt.store(false, Ordering::Relaxed);
-        let authorizer = Authorizer::load(&mut connection)
+        let authorizer = Authorizer::load(&mut connection, principal.kind())
             .context(|| "reading the recorded statement refusals".into())?;
         authorizer.install(&mut connection);
         Ok(Self {

@@ -61,11 +61,6 @@ diesel::define_sql_function! {
 diesel::define_sql_function! {
     fn replica_server_derived_write(delta: Integer) -> Integer;
 }
-diesel::define_sql_function! {
-    /// Answers a random version 4 UUID as its 16 bytes, the translation of
-    /// `gen_random_uuid()`.
-    fn uuid() -> Binary;
-}
 
 /// One principal's replica.
 pub struct Replica {
@@ -114,10 +109,6 @@ impl Replica {
             |delta: i32| delta,
         )
         .context(|| "registering the server-derived write function".into())?;
-        uuid_utils::register_nondeterministic_impl(&mut connection, || {
-            ::uuid::Uuid::new_v4().as_bytes().to_vec()
-        })
-        .context(|| "registering the random UUID function".into())?;
         translation
             .script
             .register_functions(&mut connection)
@@ -418,7 +409,7 @@ fn stored_uuid(text: &str) -> Option<Vec<u8>> {
     if text.is_empty() {
         return Some(Vec::new());
     }
-    ::uuid::Uuid::parse_str(text)
+    uuid::Uuid::parse_str(text)
         .ok()
         .map(|parsed| parsed.as_bytes().to_vec())
 }

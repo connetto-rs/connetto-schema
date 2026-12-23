@@ -1,14 +1,14 @@
 //! The core schema on its SQLite replica.
 
-use std::{fmt::Write, path::Path};
+use std::{fmt::Write, path::Path, sync::LazyLock};
 
 use connetto_schema_lint::{
     ACTING_ROLES, IRREVERSIBLE_COLUMNS, RAISED_GROUPS, TENANT_ROOT, TENANT_TABLES,
     sqlippy::prelude::{Constrainer, DefaultConstrainer, Deployment, Level, ParserDB, TargetName},
 };
 use connetto_schema_replica::{
-    Principal, Replica, SELECTION, SERVER_DERIVED_TABLES, Scenario, Selection, Translation,
-    regex_functions, setting_function,
+    Principal, Replica, SELECTION, SERVER_DERIVED_TABLES, Scenario, Selection, TRANSLATIONS,
+    Template, Translation, lease, regex_functions, setting_function,
 };
 use pg2sqlite::prelude::{Placement, TranslationWarning};
 use sql_traits::prelude::{ColumnLike, DatabaseLike, ForeignKeyLike, ParseOptions, TableLike};
@@ -77,9 +77,13 @@ fn scenarios() {
         !scenarios.is_empty(),
         "no scenario under tests/replica/scenarios"
     );
+    // The translation takes the pool's one cluster too, so it runs before this lease.
+    LazyLock::force(&TRANSLATIONS);
+    let lease = lease().expect("a cluster comes free");
+    let template = Template::create(&lease).expect("the source applies");
     let mut failures = Vec::new();
     for scenario in &scenarios {
-        match scenario.run() {
+        match scenario.run(&template) {
             Ok(None) => {}
             Ok(Some(failure)) => failures.push(failure.to_string()),
             Err(error) => failures.push(format!("{}: {error}", scenario.path.display())),
@@ -156,13 +160,13 @@ fn replica_deployment(translation: &Translation) -> Deployment {
                 deployment.with_client_written_table("main", physical(translation, &entry.logical));
         }
     }
-    let schema = &translation.schema;
+    let schema = &TRANSLATIONS.catalog;
     for warning in &translation.warnings {
         let TranslationWarning::HiddenReferencedRows { name, table, .. } = warning else {
             continue;
         };
         let host = schema
-            .table_by_stored_identity(None, table)
+            .table_by_stored_identity(Some("public"), table)
             .unwrap_or_else(|| panic!("source table {table} for foreign key {name} is missing"));
         let foreign_key = host
             .foreign_keys(schema)

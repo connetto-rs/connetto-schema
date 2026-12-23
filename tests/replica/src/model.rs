@@ -73,10 +73,10 @@ impl Principal {
     ///
     /// # Panics
     ///
-    /// Panics if PostgreSQL is unavailable or the schema cannot be translated.
+    /// Panics if no cluster comes free or the schema cannot be translated.
     #[must_use]
     pub fn translation(&self) -> &'static Translation {
-        &TRANSLATIONS[self.kind]
+        &TRANSLATIONS.kinds[self.kind]
     }
 
     /// Each setting with its value, empty when unset.

@@ -39,6 +39,14 @@ SELECT set_eq($$SELECT tablename::TEXT FROM pg_publication_tables WHERE pubname 
   $$SELECT tablename::TEXT FROM pg_publication_tables WHERE pubname = 'connetto_pub_17'$$, 'each major publishes the same tables');
 SELECT is_empty($$SELECT tablename FROM pg_publication_tables JOIN pg_class ON relname = tablename
   WHERE pubname = 'connetto_pub_17' AND relreplident <> 'f'$$, 'every published table carries its full previous image');
+SELECT lives_ok(format(statement, tablename, attname), format('the publication lets %s %s', tablename, allowed))
+  FROM (VALUES ('UPDATE public.%I SET %2$I = %2$I WHERE false', 'be updated'),
+      ('DELETE FROM public.%I WHERE false', 'be deleted from')) AS attempt(statement, allowed)
+    CROSS JOIN pg_publication_tables CROSS JOIN LATERAL (
+    SELECT attname FROM pg_attribute
+      WHERE attrelid = format('public.%I', tablename)::regclass AND attnum > 0 AND NOT attisdropped AND attgenerated = '' AND attidentity = ''
+      ORDER BY attnum LIMIT 1) AS written
+  WHERE pubname = 'connetto_pub_17' ORDER BY tablename, allowed;
 SELECT is((SELECT count(*) FROM pg_inherits WHERE inhparent = 'connetto_oplog_entries'::regclass), 2::bigint, 'each major has its log partition');
 
 UPDATE connetto_policy_changes SET changed = false;

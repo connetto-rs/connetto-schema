@@ -1,5 +1,5 @@
 -- Installs one schema major's publication and reconnect-log and waking-query partitions.
--- Run as superuser in one transaction, as `psql -1 -v publication=NAME -v major=N -f install.sql`.
+-- Run on PostgreSQL 18 as superuser in one transaction, as `psql -1 -v publication=NAME -v major=N -f install.sql`.
 \set ON_ERROR_STOP 1
 
 -- No event trigger survives the install, so only the deployment migration flips the marker.
@@ -59,4 +59,6 @@ CREATE PUBLICATION :"publication" FOR TABLE
   public.connetto_policy_changes, public.connetto_writers, public.connetto_settlements, public.connetto_sync_events,
   public.connetto_sync_event_writes, public.connetto_sync_event_downloads,
   public.connetto_file_principal_keys, public.connetto_file_attachments;
+-- PostgreSQL 18 refuses to update or delete a row whose full previous image holds an unpublished generated column.
+ALTER PUBLICATION :"publication" SET (publish_generated_columns = stored);
 \ir add-major.sql

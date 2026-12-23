@@ -14,8 +14,6 @@
 //!   rows the replica may show otherwise than PostgreSQL until the server's
 //!   rows arrive.
 //!
-//! Both `expect=` and `upload=` accept per-major codes such as `17:23503,18:23001`, with an entry required for the connected server's major.
-//!
 //! A client writes a `uuid` as the 16-byte blob the replica stores, such as
 //! `X'10000000000070008000000000000001'`, the form a bound value takes. A
 //! header names it in its text form, as the session setting holds it.
@@ -30,8 +28,8 @@ use std::{
 use sqlparser::{dialect::SQLiteDialect, parser::Parser};
 
 use crate::{
-    HarnessError, Mismatch, Moment, Principal, Replica, SERVER_DERIVED_TABLES, Server, TableShape,
-    Verdict,
+    HarnessError, Mismatch, Moment, Principal, Replica, SERVER_DERIVED_TABLES, Server,
+    TRANSLATIONS, TableShape, Template, Verdict,
 };
 
 /// One step of a scenario.
@@ -96,8 +94,6 @@ impl Step {
 pub struct Scenario {
     /// The file.
     pub path: PathBuf,
-    /// The file name without its extension.
-    pub name: String,
     /// The steps, in file order.
     pub steps: Vec<Step>,
 }
@@ -153,13 +149,8 @@ impl Scenario {
             if let Some(rest) = line.strip_prefix("--!") {
                 if let Some((header_line, header_text)) = header.take() {
                     steps.push(
-                        parse_step(
-                            header_line,
-                            header_text,
-                            std::mem::take(&mut body),
-                            *crate::server::POSTGRES_MAJOR,
-                        )
-                        .map_err(|reason| malformed(header_line, reason))?,
+                        parse_step(header_line, header_text, std::mem::take(&mut body))
+                            .map_err(|reason| malformed(header_line, reason))?,
                     );
                 }
                 header = Some((number, rest.trim()));
@@ -174,12 +165,8 @@ impl Scenario {
                 body.push('\n');
             }
         }
-        let name = path
-            .file_stem()
-            .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
         Ok(Self {
             path: path.to_owned(),
-            name,
             steps,
         })
     }
@@ -211,15 +198,15 @@ impl Scenario {
         paths.iter().map(|path| Self::load(path)).collect()
     }
 
-    /// Drives a fresh PostgreSQL database and one replica per principal
+    /// Drives a fresh copy of `template` and one replica per principal
     /// through every step, answering the first disagreement.
     ///
     /// # Errors
     ///
     /// Returns an error when the harness itself fails, a server step
     /// included.
-    pub fn run(&self) -> Result<Option<Failure>, HarnessError> {
-        let mut server = Server::create(&format!("replica_{}", self.name))?;
+    pub fn run(&self, template: &Template<'_>) -> Result<Option<Failure>, HarnessError> {
+        let mut server = Server::create(template)?;
         let mut replicas: Vec<Replica> = Vec::new();
         for step in &self.steps {
             let failure = |mismatch| {
@@ -255,7 +242,7 @@ impl Scenario {
                         replicas.push(replica);
                         replicas.len() - 1
                     };
-                    let (sqlite, postgres) = statements(&self.path, step.line(), sql, principal)?;
+                    let (sqlite, postgres) = statements(&self.path, step.line(), sql)?;
                     let server_verdict = server.write(principal, &postgres)?;
                     let expected = match (expect, &server_verdict) {
                         (Outcome::Accepted, Verdict::Accepted) => true,
@@ -315,7 +302,7 @@ impl Scenario {
 }
 
 /// Parses one step from its header text after `--!` and its body.
-fn parse_step(line: usize, header: &str, sql: String, postgres_major: u16) -> Result<Step, String> {
+fn parse_step(line: usize, header: &str, sql: String) -> Result<Step, String> {
     let mut words = header.split_whitespace();
     match words.next() {
         Some("server") => {
@@ -341,19 +328,11 @@ fn parse_step(line: usize, header: &str, sql: String, postgres_major: u16) -> Re
                         continue;
                     }
                     ("expect", "ok") => Outcome::Accepted,
-                    ("expect", sqlstate) => Outcome::Refused(
-                        expected_sqlstate(sqlstate, postgres_major)
-                            .map_err(|error| error.to_string())?
-                            .to_owned(),
-                    ),
+                    ("expect", sqlstate) => Outcome::Refused(sqlstate.to_owned()),
                     ("upload", "ok") => {
                         return Err("`upload=` names the SQLSTATE the server refuses with".into());
                     }
-                    ("upload", sqlstate) => Outcome::RefusedAtUpload(
-                        expected_sqlstate(sqlstate, postgres_major)
-                            .map_err(|error| error.to_string())?
-                            .to_owned(),
-                    ),
+                    ("upload", sqlstate) => Outcome::RefusedAtUpload(sqlstate.to_owned()),
                     ("diverges", tables) => {
                         diverges.extend(tables.split(',').map(str::to_owned));
                         continue;
@@ -389,7 +368,6 @@ fn statements(
     path: &Path,
     line: usize,
     sql: &str,
-    principal: &Principal,
 ) -> Result<(Vec<String>, Vec<String>), HarnessError> {
     let parsed =
         Parser::parse_sql(&SQLiteDialect {}, sql).map_err(|error| HarnessError::Scenario {
@@ -397,13 +375,16 @@ fn statements(
             line,
             reason: format!("the client statements do not parse as SQLite: {error}"),
         })?;
-    let translation = principal.translation();
     let mut sqlite = Vec::new();
     let mut postgres = Vec::new();
     for statement in parsed {
-        let reversed = translation
+        let reversed = TRANSLATIONS
             .translator
-            .reverse_translate(&statement, &translation.schema, &translation.query_options)
+            .reverse_translate(
+                &statement,
+                &TRANSLATIONS.catalog,
+                &TRANSLATIONS.query_options,
+            )
             .map_err(|source| HarnessError::Translation {
                 context: format!("{}:{line}: reverse translating {statement}", path.display()),
                 source: Box::new(source),
@@ -480,83 +461,24 @@ fn compare<'a>(
     Ok(None)
 }
 
-#[derive(Debug, PartialEq, Eq, thiserror::Error)]
-enum ExpectationError {
-    #[error("malformed per-major SQLSTATE entry `{0}`")]
-    MalformedEntry(String),
-    #[error("no expected SQLSTATE for PostgreSQL major {0}")]
-    MissingMajor(u16),
-}
-
-/// Selects the literal SQLSTATE for the connected PostgreSQL major.
-fn expected_sqlstate(value: &str, postgres_major: u16) -> Result<&str, ExpectationError> {
-    if !value.contains([':', ',']) {
-        return Ok(value);
-    }
-    let mut selected = None;
-    for entry in value.split(',') {
-        let malformed = || ExpectationError::MalformedEntry(entry.to_owned());
-        let (major, sqlstate) = entry.split_once(':').ok_or_else(malformed)?;
-        let major: u16 = major.parse().map_err(|_| malformed())?;
-        if sqlstate.len() != 5
-            || !sqlstate
-                .bytes()
-                .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit())
-        {
-            return Err(malformed());
-        }
-        if major == postgres_major {
-            selected = Some(sqlstate);
-        }
-    }
-    selected.ok_or(ExpectationError::MissingMajor(postgres_major))
-}
-
 #[cfg(test)]
 mod tests {
-    use super::expected_sqlstate;
-
-    #[test]
-    fn matching_major_selects_its_sqlstate() {
-        assert_eq!(expected_sqlstate("17:23503,18:23001", 17), Ok("23503"));
-        assert_eq!(expected_sqlstate("17:23503,18:23001", 18), Ok("23001"));
-    }
-
-    #[test]
-    fn missing_major_names_the_major() {
-        let error = expected_sqlstate("17:23503,18:23001", 19).unwrap_err();
-        assert!(error.to_string().contains("19"), "{error}");
-    }
-
-    #[test]
-    fn malformed_major_entry_is_rejected() {
-        for value in ["17:23503,broken", "major:23001", "17:23503,18:bad"] {
-            assert!(expected_sqlstate(value, 17).is_err(), "{value}");
-        }
-    }
-
-    #[test]
-    fn single_literal_is_unchanged() {
-        assert_eq!(expected_sqlstate("23503", 17), Ok("23503"));
-        assert_eq!(expected_sqlstate("23001", 18), Ok("23001"));
-    }
-
     #[test]
     fn headers_resolve_both_expectation_forms() {
         for (key, expected) in [
             ("expect", super::Outcome::Refused("23503".into())),
             ("upload", super::Outcome::RefusedAtUpload("23503".into())),
         ] {
-            let header = format!("client kind=authenticated {key}=17:23503,18:23001");
+            let header = format!("client kind=authenticated {key}=23503");
             let super::Step::Client { expect, .. } =
-                super::parse_step(40, &header, String::new(), 17).unwrap()
+                super::parse_step(40, &header, String::new()).unwrap()
             else {
                 panic!("client step");
             };
             assert_eq!(expect, expected);
         }
         let super::Step::Client { expect, .. } =
-            super::parse_step(40, "client kind=anon expect=ok", String::new(), 17).unwrap()
+            super::parse_step(40, "client kind=anon expect=ok", String::new()).unwrap()
         else {
             panic!("client step");
         };
@@ -572,7 +494,7 @@ mod tests {
                     "client kind={kind} user=10000000-0000-7000-8000-000000000001 expect=ok"
                 );
                 let super::Step::Client { principal, .. } =
-                    super::parse_step(1, &header, String::new(), 17).unwrap()
+                    super::parse_step(1, &header, String::new()).unwrap()
                 else {
                     panic!("client step");
                 };
@@ -590,7 +512,7 @@ mod tests {
             "client kind=app expect=ok",
             "client kind=anon kind=authenticated expect=ok",
         ] {
-            assert!(super::parse_step(1, header, String::new(), 17).is_err());
+            assert!(super::parse_step(1, header, String::new()).is_err());
         }
     }
 
@@ -599,7 +521,7 @@ mod tests {
         for setting in ["app", "app_namespace"] {
             let header =
                 format!("client kind=bot {setting}=10000000-0000-7000-8000-000000000001 expect=ok");
-            assert!(super::parse_step(1, &header, String::new(), 17).is_err());
+            assert!(super::parse_step(1, &header, String::new()).is_err());
         }
     }
 
@@ -607,7 +529,7 @@ mod tests {
     fn app_binding_and_list_are_preserved() {
         let header = "client kind=bot app_namespace=c0000000-0000-7000-8000-000000000001 app=80000000-0000-7000-8000-000000000001 bot_list=resources:read,resources:update expect=ok";
         let super::Step::Client { principal, .. } =
-            super::parse_step(1, header, String::new(), 17).unwrap()
+            super::parse_step(1, header, String::new()).unwrap()
         else {
             panic!("client step");
         };

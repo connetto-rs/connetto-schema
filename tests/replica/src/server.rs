@@ -1,22 +1,22 @@
-//! The PostgreSQL side, one database per scenario cloned from the template
-//! `tests/run.sh` builds.
+//! The PostgreSQL side, one database per scenario created from the
+//! [`Template`].
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    sync::{Arc, LazyLock},
+    sync::Arc,
 };
 
-use connetto_schema_lint::{ACTING_ROLES, READER_ROLE, reader_bootstrap, reader_revokes};
+use connetto_schema_lint::{ACTING_ROLES, READER_ROLE};
 use connetto_schema_source::root;
 use diesel::{
-    Connection, ExpressionMethods, PgConnection, QueryDsl, RunQueryDsl,
+    PgConnection, RunQueryDsl,
     connection::SimpleConnection,
     result::Error as DieselError,
     sql_types::{Bool, Text},
 };
 
 use crate::{
-    ColumnKind, HarnessError, Principal, SELECTION, TRANSLATIONS, TableShape, Verdict, ViewRows,
+    ColumnKind, HarnessError, Principal, TRANSLATIONS, TableShape, Template, Verdict, ViewRows,
     error::Context,
     model::{Line, cells, quote},
 };
@@ -27,30 +27,8 @@ diesel::define_sql_function! {
 }
 
 diesel::define_sql_function! {
-    /// Reads a PostgreSQL session setting.
-    fn current_setting(setting_name: Text) -> Text;
-}
-
-diesel::table! {
-    pg_catalog.pg_roles (rolname) {
-        rolname -> Text,
-    }
-}
-
-diesel::define_sql_function! {
     fn has_column_privilege(role: Text, table: Text, column: Text, privilege: Text) -> Bool;
 }
-
-/// The connected server's major version, shared by translation and scenarios.
-pub(crate) static POSTGRES_MAJOR: LazyLock<u16> = LazyLock::new(|| {
-    let base = std::env::var("REPLICA_DATABASE_URL").expect("REPLICA_DATABASE_URL");
-    let mut connection = connect(&format!("{base}/postgres")).expect("PostgreSQL connection");
-    let version: String = diesel::select(current_setting("server_version_num"))
-        .get_result(&mut connection)
-        .expect("PostgreSQL server_version_num");
-    let version: u32 = version.parse().expect("numeric server_version_num");
-    u16::try_from(version / 10_000).expect("PostgreSQL major fits u16")
-});
 
 /// One scenario's PostgreSQL database, holding the `tests/fixture.sql`
 /// helpers in its session.
@@ -60,67 +38,28 @@ pub struct Server {
     readable: BTreeMap<&'static str, BTreeMap<String, BTreeSet<String>>>,
 }
 
-/// Opens a connection to `url`.
-fn connect(url: &str) -> Result<PgConnection, HarnessError> {
-    PgConnection::establish(url).map_err(|source| HarnessError::Connection {
-        target: url.to_owned(),
-        source,
-    })
-}
-
-/// Clones the scenario template and loads its fixture helpers.
-fn prepare_database(name: &str) -> Result<PgConnection, HarnessError> {
-    let base =
-        std::env::var("REPLICA_DATABASE_URL").map_err(|_| HarnessError::MissingDatabaseUrl)?;
-    let mut admin = connect(&format!("{base}/postgres"))?;
-    let reader_exists: bool = diesel::select(diesel::dsl::exists(
-        pg_roles::table.filter(pg_roles::rolname.eq(READER_ROLE)),
-    ))
-    .get_result(&mut admin)
-    .context(|| "reading the harness reader role".into())?;
-    if !reader_exists {
-        admin
-            .batch_execute(&reader_bootstrap())
-            .context(|| "creating the harness reader role".into())?;
-    }
-    admin
-        .batch_execute(&format!("DROP DATABASE IF EXISTS {}", quote(name)))
-        .context(|| format!("dropping {name}"))?;
-    admin
-        .batch_execute(&format!(
-            "CREATE DATABASE {} TEMPLATE {}",
-            quote(name),
-            SELECTION.template()
-        ))
-        .context(|| format!("creating {name}"))?;
-    let mut connection = connect(&format!("{base}/{name}"))?;
-    let fixture_path = root().join("tests/fixture.sql");
-    let fixture = std::fs::read_to_string(&fixture_path).map_err(|source| HarnessError::Io {
-        path: fixture_path.display().to_string(),
-        source,
-    })?;
-    connection
-        .batch_execute(&reader_revokes())
-        .context(|| "revoking the reader's audit trail rewrites".into())?;
-    connection
-        .batch_execute("SET search_path = public")
-        .and_then(|()| connection.batch_execute(&fixture))
-        .context(|| "loading tests/fixture.sql".into())?;
-    Ok(connection)
-}
-
 impl Server {
-    /// A fresh database named `name`, cloned from the template.
+    /// A fresh copy of `template` with the `tests/fixture.sql` helpers.
     ///
     /// # Errors
     ///
-    /// Returns an error when `REPLICA_DATABASE_URL` is unset or PostgreSQL
-    /// refuses to create or read the database.
-    pub fn create(name: &str) -> Result<Self, HarnessError> {
-        let mut connection = prepare_database(name)?;
+    /// Returns an error when PostgreSQL refuses to create or read the
+    /// database.
+    pub fn create(template: &Template<'_>) -> Result<Self, HarnessError> {
+        let mut connection = template.copy()?.connect()?;
+        let fixture_path = root().join("tests/fixture.sql");
+        let fixture =
+            std::fs::read_to_string(&fixture_path).map_err(|source| HarnessError::Io {
+                path: fixture_path.display().to_string(),
+                source,
+            })?;
+        connection
+            .batch_execute("SET search_path = public")
+            .and_then(|()| connection.batch_execute(&fixture))
+            .context(|| "loading tests/fixture.sql".into())?;
         let mut shapes_by_kind = BTreeMap::new();
         let mut readable_by_kind = BTreeMap::new();
-        for (kind, translation) in ACTING_ROLES.into_iter().zip(&TRANSLATIONS) {
+        for (kind, translation) in ACTING_ROLES.into_iter().zip(&TRANSLATIONS.kinds) {
             let mut shapes = Vec::new();
             let mut readable = BTreeMap::new();
             for entry in &translation.manifest {

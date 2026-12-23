@@ -1,4 +1,8 @@
-use pg2sqlite::prelude::{Pg2Sqlite, Pg2SqliteOptions};
+use connetto_schema_replica::with_database;
+use pg2sqlite::{
+    postgres::Server,
+    prelude::{Pg2Sqlite, Pg2SqliteOptions},
+};
 use sql_traits::structs::Deployment;
 
 #[test]
@@ -36,9 +40,15 @@ CREATE POLICY documents_read ON documents FOR SELECT TO authenticated
         .with_rls_exemption_function("replica_rls_exempt")
         .with_deployment(deployment)
         .with_acting_role("authenticated");
-    Pg2Sqlite::default()
+    let batch = Pg2Sqlite::default()
         .sql(source)
-        .expect("wrapper source parses")
-        .translate_with_report(&options)
-        .expect("selected role flows through set wrapper");
+        .expect("wrapper source parses");
+    with_database(|database| {
+        let mut connection = database.connect().expect("the database accepts");
+        batch
+            .on_server(&mut Server::new(&mut connection, ["public", "private"]))
+            .translate_with_report(&options)
+    })
+    .expect("a cluster comes free")
+    .expect("selected role flows through set wrapper");
 }

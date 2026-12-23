@@ -1,14 +1,15 @@
 //! What stops the harness before it can compare the two engines.
 
+use connetto_schema_lint::pg_diesel::test_support::TestDbError;
 use thiserror::Error;
 
 /// A failure of the harness itself, as opposed to a disagreement between the
 /// engines, which a scenario reports as a [`crate::Mismatch`].
 #[derive(Debug, Error)]
 pub enum HarnessError {
-    /// `REPLICA_DATABASE_URL` is not set.
-    #[error("REPLICA_DATABASE_URL names no PostgreSQL server, run tests/run.sh")]
-    MissingDatabaseUrl,
+    /// The leased cluster could not give the harness a database.
+    #[error(transparent)]
+    Cluster(#[from] TestDbError),
     /// A database refused a statement the harness itself runs.
     #[error("{context}: {source}")]
     Database {

@@ -2,19 +2,20 @@
 //! into, beside PostgreSQL.
 //!
 //! Each caller kind translates `cluster/roles.sql` and every slice under `sql/`,
-//! with the connetto layer when [`Selection`] names it, under the options the
-//! replica runs under. A scenario under
-//! `tests/replica/scenarios` then drives a PostgreSQL database cloned from the
-//! template `tests/run.sh` builds and one replica per acting principal through
-//! the same steps. A client step runs on its principal's replica and, reverse
-//! translated, as its caller kind on PostgreSQL, and both engines have to give the
-//! verdict the step expects and show the principal the same rows. A write
+//! with the connetto layer when [`Selection`] names it, over the catalog of a
+//! PostgreSQL database the source runs on, under the options the replica runs
+//! under. A scenario under `tests/replica/scenarios` then drives a PostgreSQL
+//! database holding the same source and one replica per acting principal
+//! through the same steps. A client step runs on its principal's replica and,
+//! reverse translated, as its caller kind on PostgreSQL, and both engines have
+//! to give the verdict the step expects and show the principal the same rows. A write
 //! only the server can refuse, because it rests on rows the principal never
 //! receives, has to be accepted by the replica and refused by PostgreSQL.
 //! After every step the server commits, each replica receives the rows its
 //! principal reads on PostgreSQL, the way connetto delivers them, which also
 //! reverts a write the server refused.
 
+mod cluster;
 mod error;
 mod model;
 mod replica;
@@ -23,24 +24,31 @@ mod server;
 
 use std::sync::LazyLock;
 
-use connetto_schema_lint::{ACTING_ROLES, reader_bootstrap, reader_revokes, requests};
+pub use cluster::{Template, lease, with_database};
+use connetto_schema_lint::{
+    ACTING_ROLES, SCHEMAS,
+    pg_diesel::{PgDieselDatabase, test_support::MAJOR},
+    reader_bootstrap, reader_revokes, requests,
+};
 
 pub use error::HarnessError;
 pub use model::{
     CLOCK_SKEW_SECONDS, Cell, ColumnKind, Mismatch, Moment, Principal, PrincipalError, TableShape,
     Verdict, ViewRows,
 };
-use pg2sqlite::prelude::{
-    ArrayRepresentation, CaseFoldFunctions, JsonbFunctions, Pg2Sqlite, Pg2SqliteOptions,
-    RegexFunctions, Script, SessionVariableMapping, TableManifestEntry, TranslationWarning,
-    UuidRepresentation,
+use pg2sqlite::{
+    postgres,
+    prelude::{
+        ArrayRepresentation, CaseFoldFunctions, JsonbFunctions, Pg2Sqlite, Pg2SqliteOptions,
+        RegexFunctions, Script, SessionVariableMapping, TableManifestEntry, TranslationWarning,
+        UuidRepresentation,
+    },
 };
 pub use replica::Replica;
 pub use scenario::{Failure, Outcome, Scenario, Step};
 pub use server::Server;
-use sql_traits::structs::ParserDB;
 
-/// The schema one run of the harness translates and clones, named by the
+/// The schema one run of the harness translates and runs, named by the
 /// `REPLICA_SCHEMA` environment variable.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Selection {
@@ -63,28 +71,20 @@ pub static SELECTION: LazyLock<Selection> =
     });
 
 impl Selection {
-    /// The source SQL the replica translates.
+    /// The source SQL the replica translates and the scenarios run on, with
+    /// the reader role the harness connects as.
     ///
     /// # Panics
     ///
     /// Panics if a source file cannot be read.
     #[must_use]
     pub fn source(self) -> String {
-        match self {
+        let schema = match self {
             Self::Core => connetto_schema_source::schema(),
             Self::CoreWithLayer => connetto_schema_source::schema_with_layer(),
         }
-        .expect("schema source")
-    }
-
-    /// The database `tests/run.sh` builds for this selection, which every
-    /// scenario database is cloned from.
-    #[must_use]
-    pub const fn template(self) -> &'static str {
-        match self {
-            Self::Core => "schema_template",
-            Self::CoreWithLayer => "schema_layer_template",
-        }
+        .expect("schema source");
+        format!("{schema}\n{}\n{}", reader_bootstrap(), reader_revokes())
     }
 
     /// The file holding the translation warnings this selection is held to.
@@ -164,11 +164,11 @@ pub fn regex_functions() -> RegexFunctions {
 ///
 /// # Panics
 ///
-/// Panics if the PostgreSQL server's major version cannot be read.
+/// Panics if the pool's PostgreSQL major does not fit a `u16`.
 #[must_use]
 pub fn query_options() -> Pg2SqliteOptions {
     let mut options = Pg2SqliteOptions::default()
-        .with_postgres_major(*server::POSTGRES_MAJOR)
+        .with_postgres_major(u16::try_from(MAJOR).expect("the major fits u16"))
         .with_uuid_representation(UuidRepresentation::Blob)
         .with_array_representation(ArrayRepresentation::Json)
         .with_rls_audit_table_name("rls_violations")
@@ -188,17 +188,22 @@ pub fn query_options() -> Pg2SqliteOptions {
     options
 }
 
-/// A translation of the [`SELECTION`] source and what the harness
-/// reads off it.
-pub struct Translation {
+/// The [`SELECTION`] source translated for every caller kind, and what
+/// reverse translates a client's statement.
+pub struct Translations {
     /// The parsed source, which also reverse translates.
     pub translator: Pg2Sqlite,
-    /// The PostgreSQL schema reverse translation resolves names against.
-    pub schema: ParserDB,
-    /// The options the replica translates under.
-    pub replica_options: Pg2SqliteOptions,
+    /// The catalog of the database the source ran on, which reverse
+    /// translation resolves names against.
+    pub catalog: PgDieselDatabase,
     /// The options a client's statement reverse translates under.
     pub query_options: Pg2SqliteOptions,
+    /// What each of [`ACTING_ROLES`] translates to, in their order.
+    kinds: Vec<Translation>,
+}
+
+/// The replica of one caller kind.
+pub struct Translation {
     /// The replica's statements.
     pub script: Script,
     /// Every warning, as the translation reports it.
@@ -207,39 +212,38 @@ pub struct Translation {
     pub manifest: Vec<TableManifestEntry>,
 }
 
-static TRANSLATIONS: [LazyLock<Translation>; 5] = [
-    LazyLock::new(|| translate(ACTING_ROLES[0])),
-    LazyLock::new(|| translate(ACTING_ROLES[1])),
-    LazyLock::new(|| translate(ACTING_ROLES[2])),
-    LazyLock::new(|| translate(ACTING_ROLES[3])),
-    LazyLock::new(|| translate(ACTING_ROLES[4])),
-];
-
-fn translate(kind: &str) -> Translation {
-    let source = format!(
-        "{}\n{}\n{}",
-        SELECTION.source(),
-        reader_bootstrap(),
-        reader_revokes()
-    );
-    let translator = Pg2Sqlite::default().sql(&source).expect("source parses");
+/// The translations of the [`SELECTION`] source, which runs once on a
+/// database of its own for all of them.
+///
+/// # Panics
+///
+/// Panics on first use if no cluster comes free or the source cannot be
+/// translated.
+pub static TRANSLATIONS: LazyLock<Translations> = LazyLock::new(|| {
+    let translator = Pg2Sqlite::default()
+        .sql(&SELECTION.source())
+        .expect("source parses");
     let query_options = query_options();
-    let replica_options = query_options.clone().with_acting_role(kind);
-    let report = translator
-        .translate_with_report(&replica_options)
-        .expect("source translates");
-    let manifest = translator
-        .translation_manifest(&replica_options)
-        .expect("manifest")
-        .tables;
-    let schema = translator.build_schema().expect("schema");
-    Translation {
-        translator,
-        schema,
-        replica_options,
-        query_options,
-        warnings: report.warnings,
-        script: report.script,
-        manifest,
-    }
-}
+    with_database(|database| {
+        let mut connection = database.connect().expect("the database accepts");
+        let kinds = translator
+            .on_server(&mut postgres::Server::new(&mut connection, SCHEMAS))
+            .translate_with_manifest_as(&query_options, ACTING_ROLES)
+            .expect("source translates")
+            .into_iter()
+            .map(|(report, manifest)| Translation {
+                script: report.script,
+                warnings: report.warnings,
+                manifest: manifest.tables,
+            })
+            .collect();
+        let catalog = database.read(SCHEMAS).expect("catalog reads");
+        Translations {
+            translator,
+            catalog,
+            query_options,
+            kinds,
+        }
+    })
+    .expect("a cluster comes free")
+});

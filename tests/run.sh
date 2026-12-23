@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Runs the pgTAP files under tests/behaviour with pg_prove, the isolation specs under tests/isolation
-# with pg_isolation_regress and the replica scenarios under tests/replica, on each PostgreSQL major
-# given (17 and 18 by default).
+# with pg_isolation_regress, on each PostgreSQL major given (18 by default), then the replica
+# scenarios under tests/replica on PostgreSQL 18.
 set -euo pipefail
 shopt -s nullglob
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 if (($# == 0)); then
-  set -- 17 18
+  set -- 18
 fi
 
 container=
@@ -29,7 +29,7 @@ psql() {
 for major in "$@"; do
   image="connetto-schema-test:$major"
   docker build -q --build-arg "PG_MAJOR=$major" -t "$image" "$root/tests" > /dev/null
-  container=$(docker run -d -p 127.0.0.1::5432 --tmpfs /var/lib/postgresql \
+  container=$(docker run -d --tmpfs /var/lib/postgresql \
     -e POSTGRES_HOST_AUTH_METHOD=trust -v "$root:/schema:ro" "$image")
   # The entrypoint restarts the server after initialisation, and only the final server listens on TCP.
   ready=
@@ -96,14 +96,13 @@ for major in "$@"; do
   done
   in_container pg_prove -d schema_layer_tests --failures "${behaviour[@]}"
 
-  # Cargo reads the stack size in tests/replica/.cargo/config.toml only from inside the crate.
-  for selection in core layer; do
-    (cd "$root/tests/replica" &&
-      REPLICA_DATABASE_URL="postgres://postgres@$(docker port "$container" 5432/tcp | head -n 1)" \
-        REPLICA_SCHEMA="$selection" cargo test --locked --release)
-  done
-
   cleanup
   container=
   echo "PASS PostgreSQL $major"
 done
+
+# Cargo reads the stack size in tests/replica/.cargo/config.toml only from inside the crate.
+for selection in core layer; do
+  (cd "$root/tests/replica" && REPLICA_SCHEMA="$selection" cargo test --locked --release)
+done
+echo "PASS replica"

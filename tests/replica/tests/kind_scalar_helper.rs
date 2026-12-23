@@ -1,4 +1,8 @@
-use pg2sqlite::prelude::{Pg2Sqlite, Pg2SqliteOptions, SessionVariableMapping, UuidRepresentation};
+use connetto_schema_replica::with_database;
+use pg2sqlite::{
+    postgres::Server,
+    prelude::{Pg2Sqlite, Pg2SqliteOptions, SessionVariableMapping, UuidRepresentation},
+};
 use sql_traits::structs::{Deployment, SessionSetting, SettingValue};
 use sqlparser::ast::DataType;
 
@@ -80,10 +84,16 @@ CREATE POLICY documents_read ON documents FOR SELECT TO authenticated
             .with_session_variable(SessionVariableMapping::new("app.user_id", "app_user_id"))
             .with_deployment(deployment)
             .with_acting_role("authenticated");
-        let outcome = Pg2Sqlite::default()
+        let batch = Pg2Sqlite::default()
             .sql(&source)
-            .expect("helper source parses")
-            .translate_with_report(&options);
+            .expect("helper source parses");
+        let outcome = with_database(|database| {
+            let mut connection = database.connect().expect("the database accepts");
+            batch
+                .on_server(&mut Server::new(&mut connection, ["public", "private"]))
+                .translate_with_report(&options)
+        })
+        .expect("a cluster comes free");
         match outcome {
             Ok(_) => println!("{name}: translates"),
             Err(refusal) => {

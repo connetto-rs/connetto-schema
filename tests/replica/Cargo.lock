@@ -783,7 +783,7 @@ dependencies = [
 [[package]]
 name = "pg2sqlite"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/pg2sqlite?branch=main#db08a4b2b8884683fa257d3f7f1c2859b79431a1"
+source = "git+https://github.com/connetto-rs/pg2sqlite?branch=main#e8363fc301de52d02a9d40d61fadf8272e1400cb"
 dependencies = [
  "diesel",
  "pg2sqlite-runtime",
@@ -802,7 +802,7 @@ dependencies = [
 [[package]]
 name = "pg2sqlite-runtime"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/pg2sqlite?branch=main#db08a4b2b8884683fa257d3f7f1c2859b79431a1"
+source = "git+https://github.com/connetto-rs/pg2sqlite?branch=main#e8363fc301de52d02a9d40d61fadf8272e1400cb"
 dependencies = [
  "diesel",
  "diesel-dynamic-schema",
@@ -1259,7 +1259,7 @@ dependencies = [
 [[package]]
 name = "sqlparser-expr-eval"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/sqlparser-expr-eval?branch=main#480410d8bc0f87514c117c8fb181852efcd98ba8"
+source = "git+https://github.com/connetto-rs/sqlparser-expr-eval?branch=main#f78255aaef8b6e28152171b3436955026004a468"
 dependencies = [
  "quine-mc_cluskey",
  "recursive",

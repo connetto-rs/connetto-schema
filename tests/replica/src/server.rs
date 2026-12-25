@@ -16,7 +16,7 @@ use diesel::{
 };
 
 use crate::{
-    ColumnKind, HarnessError, Principal, TRANSLATIONS, TableShape, Template, Verdict, ViewRows,
+    ColumnKind, HarnessError, Principal, TRANSLATION, TableShape, Template, Verdict, ViewRows,
     error::Context,
     model::{Line, cells, quote},
 };
@@ -59,10 +59,10 @@ impl Server {
             .context(|| "loading tests/fixture.sql".into())?;
         let mut shapes_by_kind = BTreeMap::new();
         let mut readable_by_kind = BTreeMap::new();
-        for (kind, translation) in ACTING_ROLES.into_iter().zip(&TRANSLATIONS.kinds) {
+        for kind in ACTING_ROLES {
             let mut shapes = Vec::new();
             let mut readable = BTreeMap::new();
-            for entry in &translation.manifest {
+            for (entry, permissions) in TRANSLATION.tables(kind) {
                 // The catalog rows of a table known only at run time.
                 let types: Line = diesel::sql_query(
                 "SELECT coalesce(json_agg(json_build_array(attname, format_type(atttypid, atttypmod), \
@@ -101,6 +101,7 @@ impl Server {
                         .filter(|(_, _, generated)| *generated)
                         .map(|(name, _, _)| name.clone())
                         .collect(),
+                    selectable: &permissions.select,
                 });
                 let mut readable_columns = BTreeSet::new();
                 for column in &entry.columns {
@@ -133,7 +134,7 @@ impl Server {
         })
     }
 
-    /// The tables held by this principal's replica.
+    /// The tables this principal's kind holds a privilege on.
     #[must_use]
     pub fn shapes(&self, principal: &Principal) -> Arc<[TableShape]> {
         Arc::clone(&self.shapes[principal.kind()])

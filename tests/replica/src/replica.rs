@@ -16,7 +16,8 @@ use pg2sqlite::prelude::postgres_error;
 use pg2sqlite_runtime::statement_refusals::Authorizer;
 
 use crate::{
-    ColumnKind, HarnessError, Principal, TableShape, Verdict, ViewRows, case_fold_functions,
+    ColumnKind, HarnessError, Principal, TRANSLATION, TableShape, Verdict, ViewRows,
+    case_fold_functions,
     error::Context,
     jsonb_functions,
     model::{Line, cells, quote},
@@ -61,6 +62,10 @@ diesel::define_sql_function! {
 diesel::define_sql_function! {
     fn replica_server_derived_write(delta: Integer) -> Integer;
 }
+diesel::define_sql_function! {
+    /// Answers the role the replica's principal acts as.
+    fn replica_acting_role() -> Text;
+}
 
 /// One principal's replica.
 pub struct Replica {
@@ -72,13 +77,13 @@ pub struct Replica {
 }
 
 impl Replica {
-    /// A fresh replica answering the settings of `principal`.
+    /// A fresh replica answering the role and the settings of `principal`.
     ///
     /// # Errors
     ///
     /// Returns an error when SQLite refuses a statement of the translation.
     pub fn new(principal: &Principal) -> Result<Self, HarnessError> {
-        let translation = principal.translation();
+        let translation = &*TRANSLATION;
         let mut connection =
             SqliteConnection::establish(":memory:").map_err(|source| HarnessError::Connection {
                 target: "an in-memory replica".into(),
@@ -95,6 +100,9 @@ impl Replica {
             .context(|| "registering the regex function".into())?;
         register_settings(&mut connection, principal)
             .context(|| "registering the setting functions".into())?;
+        let kind = principal.kind();
+        replica_acting_role_utils::register_nondeterministic_impl(&mut connection, move || kind)
+            .context(|| "registering the role function".into())?;
         // The schema's own seed rows are the server's writes, so the script runs exempt.
         let exempt = Arc::new(AtomicBool::new(true));
         let flag = Arc::clone(&exempt);
@@ -121,7 +129,7 @@ impl Replica {
                 .context(|| format!("initializing a replica with {text}"))?;
         }
         exempt.store(false, Ordering::Relaxed);
-        let authorizer = Authorizer::load(&mut connection, principal.kind())
+        let authorizer = Authorizer::load(&mut connection, kind)
             .context(|| "reading the recorded statement refusals".into())?;
         authorizer.install(&mut connection);
         Ok(Self {
@@ -148,9 +156,7 @@ impl Replica {
         self.connection
             .batch_execute("BEGIN")
             .context(|| "opening a replica transaction".into())?;
-        let before_commit = self
-            .principal
-            .translation()
+        let before_commit = TRANSLATION
             .script
             .before_commit
             .iter()
@@ -175,28 +181,9 @@ impl Replica {
             .authorizer
             .refusal(&error)
             .unwrap_or_else(|| information.message().to_owned());
-        let sqlstate = if self.left_off(&message) {
-            "42501".to_owned()
-        } else {
-            sqlstate(*kind, &message)
-        };
+        let sqlstate = sqlstate(*kind, &message);
         self.rollback()?;
         Ok(Verdict::Refused { sqlstate, message })
-    }
-
-    /// Whether `message` is SQLite missing a table the translation left off
-    /// the replica, as it leaves every table the acting role holds no
-    /// privilege on, where PostgreSQL refuses the statement with `42501`.
-    fn left_off(&self, message: &str) -> bool {
-        message
-            .strip_prefix("no such table: ")
-            .is_some_and(|table| {
-                self.principal
-                    .translation()
-                    .manifest
-                    .iter()
-                    .all(|entry| entry.logical != table)
-            })
     }
 
     /// Rolls back the transaction a failed write left, which SQLite may
@@ -212,23 +199,22 @@ impl Replica {
         }
     }
 
-    /// The rows the view of `shape` shows.
+    /// The rows the view of `shape` shows, over the columns the principal may
+    /// read, none when it may read no column.
     ///
     /// # Errors
     ///
     /// Returns an error when SQLite cannot read the view.
     pub fn rows(&mut self, shape: &TableShape) -> Result<ViewRows, HarnessError> {
-        // The pragma's table-valued form takes the view as a bound argument,
-        // which the typed DSL has no table for.
-        let columns: Vec<String> =
-            diesel::sql_query("SELECT name AS line FROM pragma_table_info(?)")
-                .bind::<Text, _>(&shape.logical)
-                .load::<Line>(&mut self.connection)
-                .context(|| format!("reading the columns of {}", shape.logical))?
-                .into_iter()
-                .map(|line| line.line)
-                .collect();
-        let selected: Vec<String> = columns
+        if shape.selectable.is_empty() {
+            return Ok(ViewRows {
+                table: shape.logical.clone(),
+                columns: Vec::new(),
+                rows: Vec::new(),
+            });
+        }
+        let selected: Vec<String> = shape
+            .selectable
             .iter()
             .map(|column| {
                 let column_name = quote(column);
@@ -262,7 +248,7 @@ impl Replica {
         rows.sort();
         Ok(ViewRows {
             table: shape.logical.clone(),
-            columns,
+            columns: shape.selectable.to_vec(),
             rows,
         })
     }

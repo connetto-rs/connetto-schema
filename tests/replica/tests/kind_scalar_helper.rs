@@ -83,7 +83,7 @@ CREATE POLICY documents_read ON documents FOR SELECT TO authenticated
             .with_uuid_representation(UuidRepresentation::Blob)
             .with_session_variable(SessionVariableMapping::new("app.user_id", "app_user_id"))
             .with_deployment(deployment)
-            .with_acting_role("authenticated");
+            .with_runtime_role_function("replica_acting_role");
         let batch = Pg2Sqlite::default()
             .sql(&source)
             .expect("helper source parses");

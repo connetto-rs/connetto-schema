@@ -4,7 +4,7 @@ use std::{collections::BTreeSet, fmt};
 
 use thiserror::Error;
 
-use crate::{HarnessError, SETTINGS, TRANSLATIONS, Translation};
+use crate::{HarnessError, SETTINGS};
 
 /// Invalid caller identity or settings.
 #[derive(Debug, Error)]
@@ -67,16 +67,6 @@ impl Principal {
     #[must_use]
     pub fn kind(&self) -> &'static str {
         connetto_schema_lint::ACTING_ROLES[self.kind]
-    }
-
-    /// The translation for this caller's role.
-    ///
-    /// # Panics
-    ///
-    /// Panics if no cluster comes free or the schema cannot be translated.
-    #[must_use]
-    pub fn translation(&self) -> &'static Translation {
-        &TRANSLATIONS.kinds[self.kind]
     }
 
     /// Each setting with its value, empty when unset.
@@ -167,7 +157,7 @@ pub enum ColumnKind {
     Other,
 }
 
-/// One table the replica holds, as both engines name it.
+/// One table a caller kind holds a privilege on, as both engines name it.
 #[derive(Debug, Clone)]
 pub struct TableShape {
     /// The name the client reads and writes, the PostgreSQL table.
@@ -178,6 +168,9 @@ pub struct TableShape {
     pub columns: Vec<(String, ColumnKind)>,
     /// The generated columns, which each engine computes from the row itself.
     pub generated: BTreeSet<String>,
+    /// The columns the replica lets the caller kind read, in declaration
+    /// order.
+    pub selectable: &'static [String],
 }
 
 impl TableShape {

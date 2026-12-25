@@ -9,7 +9,7 @@ description = "Runs the connetto-schema core on the SQLite replica pg2sqlite tra
 connetto-schema-lint = { path = "../../lint" }
 connetto-schema-source = { path = "../../source" }
 diesel = { version = "2.3", features = ["sqlite", "postgres"] }
-libsqlite3-sys = { version = "0.40", features = ["bundled"] }
+libsqlite3-sys = { version = "0.41", features = ["bundled"] }
 pg2sqlite = { git = "https://github.com/connetto-rs/pg2sqlite", branch = "main", default-features = false, features = ["std", "diesel", "postgres"] }
 # The authorizer refusing, before any row, a write the acting role lacks a privilege for.
 pg2sqlite-runtime = { git = "https://github.com/connetto-rs/pg2sqlite", branch = "main", features = ["diesel"] }

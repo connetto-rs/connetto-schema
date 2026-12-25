@@ -7,12 +7,12 @@ use connetto_schema_lint::{
     sqlippy::prelude::{Constrainer, DefaultConstrainer, Deployment, Level, ParserDB, TargetName},
 };
 use connetto_schema_replica::{
-    Principal, Replica, SELECTION, SERVER_DERIVED_TABLES, Scenario, Selection, TRANSLATIONS,
-    Template, Translation, lease, regex_functions, setting_function,
+    Principal, Replica, SELECTION, SERVER_DERIVED_TABLES, Scenario, Selection, TRANSLATION,
+    Template, lease, regex_functions, setting_function,
 };
 use pg2sqlite::prelude::{Placement, TranslationWarning};
 use sql_traits::prelude::{ColumnLike, DatabaseLike, ForeignKeyLike, ParseOptions, TableLike};
-use sqlparser::dialect::SQLiteDialect;
+use sqlparser::{dialect::SQLiteDialect, parser::Parser};
 
 /// The translation loads into SQLite, passes both PRAGMA checks and reports
 /// exactly the committed warnings. `UPDATE_EXPECT=1` rewrites the list.
@@ -20,15 +20,14 @@ use sqlparser::dialect::SQLiteDialect;
 fn translation_loads() {
     let warnings = SELECTION.warnings();
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(warnings);
-    let mut actual = String::new();
     for kind in ACTING_ROLES {
         let principal = Principal::new(kind, []).expect("declared caller kind");
         let mut replica = Replica::new(&principal).expect("replica loads");
         assert_eq!(replica.integrity().expect("checks run"), Vec::new());
-        writeln!(actual, "[{kind}]").expect("writing to a String succeeds");
-        for warning in &principal.translation().warnings {
-            writeln!(actual, "{warning}").expect("writing to a String succeeds");
-        }
+    }
+    let mut actual = String::new();
+    for warning in &TRANSLATION.warnings {
+        writeln!(actual, "{warning}").expect("writing to a String succeeds");
     }
     if std::env::var_os("UPDATE_EXPECT").is_some() {
         std::fs::write(&path, &actual).expect("warning list written");
@@ -40,17 +39,14 @@ fn translation_loads() {
     );
 }
 
-/// A caller kind's replica holds, of the connetto layer, only the file
+/// A caller kind holds privileges, of the connetto layer, only on the file
 /// attachments, file manifests and principal keys, and only on the core with the layer.
 #[test]
 fn replicas_hold_only_file_tables_of_the_layer() {
     for kind in ACTING_ROLES {
-        let principal = Principal::new(kind, []).expect("declared caller kind");
-        let mut layer_tables: Vec<&str> = principal
-            .translation()
-            .manifest
-            .iter()
-            .map(|entry| entry.logical.as_str())
+        let mut layer_tables: Vec<&str> = TRANSLATION
+            .tables(kind)
+            .map(|(entry, _)| entry.logical.as_str())
             .filter(|table| table.starts_with("connetto_"))
             .collect();
         layer_tables.sort_unstable();
@@ -65,7 +61,10 @@ fn replicas_hold_only_file_tables_of_the_layer() {
             ],
             _ => &[],
         };
-        assert_eq!(layer_tables, expected, "the {kind} replica's layer tables");
+        assert_eq!(
+            layer_tables, expected,
+            "the layer tables {kind} holds privileges on"
+        );
     }
 }
 
@@ -78,7 +77,7 @@ fn scenarios() {
         "no scenario under tests/replica/scenarios"
     );
     // The translation takes the pool's one cluster too, so it runs before this lease.
-    LazyLock::force(&TRANSLATIONS);
+    LazyLock::force(&TRANSLATION);
     let lease = lease().expect("a cluster comes free");
     let template = Template::create(&lease).expect("the source applies");
     let mut failures = Vec::new();
@@ -99,14 +98,14 @@ fn scenarios() {
 }
 
 /// The table holding the rows of the source table `logical` on the replica.
-fn physical<'a>(translation: &'a Translation, logical: &str) -> &'a str {
-    held(translation, logical).unwrap_or_else(|| panic!("the replica does not hold {logical}"))
+fn physical(logical: &str) -> &'static str {
+    held(logical).unwrap_or_else(|| panic!("the replica does not hold {logical}"))
 }
 
 /// The table holding the rows of the source table `logical` on the replica,
-/// if the caller kind's replica holds it.
-fn held<'a>(translation: &'a Translation, logical: &str) -> Option<&'a str> {
-    let entry = translation
+/// if the replica holds it.
+fn held(logical: &str) -> Option<&'static str> {
+    let entry = TRANSLATION
         .manifest
         .iter()
         .find(|entry| entry.logical == logical)?;
@@ -115,7 +114,7 @@ fn held<'a>(translation: &'a Translation, logical: &str) -> Option<&'a str> {
 }
 
 /// The deployment the replica serves, as its SQLite schema names it.
-fn replica_deployment(translation: &Translation) -> Deployment {
+fn replica_deployment() -> Deployment {
     let caller = format!(
         "unhex(replace(replace(replace(NULLIF({}(), ''), '-', ''), '{{', ''), '}}', ''))",
         setting_function("app.user_id")
@@ -134,11 +133,11 @@ fn replica_deployment(translation: &Translation) -> Deployment {
         .with_request_setting(&format!("{}()", setting_function("app.installation_id")))
         .expect("installation parses")
         .with_regex_function(regex_functions().matches);
-    if let Some(table) = held(translation, TENANT_ROOT) {
+    if let Some(table) = held(TENANT_ROOT) {
         deployment = deployment.with_tenant_key("main", table, ["namespace_id", "id"]);
     }
     for table in TENANT_TABLES {
-        if let Some(table) = held(translation, table) {
+        if let Some(table) = held(table) {
             deployment = deployment.with_tenant_key(
                 "main",
                 table,
@@ -147,21 +146,19 @@ fn replica_deployment(translation: &Translation) -> Deployment {
         }
     }
     for (table, column) in IRREVERSIBLE_COLUMNS {
-        if let Some(table) = held(translation, table) {
+        if let Some(table) = held(table) {
             deployment = deployment.with_irreversible_column("main", table, *column);
         }
     }
-    for entry in &translation.manifest {
+    for entry in &TRANSLATION.manifest {
         // Connetto applies the server's changesets to every replica table.
-        deployment =
-            deployment.with_subscribed_table("main", physical(translation, &entry.logical));
+        deployment = deployment.with_subscribed_table("main", physical(&entry.logical));
         if !SERVER_DERIVED_TABLES.contains(&entry.logical.as_str()) {
-            deployment =
-                deployment.with_client_written_table("main", physical(translation, &entry.logical));
+            deployment = deployment.with_client_written_table("main", physical(&entry.logical));
         }
     }
-    let schema = &TRANSLATIONS.catalog;
-    for warning in &translation.warnings {
+    let schema = &TRANSLATION.catalog;
+    for warning in &TRANSLATION.warnings {
         let TranslationWarning::HiddenReferencedRows { name, table, .. } = warning else {
             continue;
         };
@@ -182,19 +179,15 @@ fn replica_deployment(translation: &Translation) -> Deployment {
         let referenced = foreign_key
             .referenced_table(schema)
             .expect("referenced source table resolves");
-        // A table the acting role holds no privilege on is left off the replica, so no key there can name it.
-        let Some(referenced_table) = held(translation, referenced.table_name()) else {
-            continue;
-        };
         deployment = deployment.with_external_foreign_key(
             "main",
-            physical(translation, table),
+            physical(table),
             foreign_key
                 .host_columns(schema)
                 .expect("host columns resolve")
                 .map(ColumnLike::column_name),
             "main",
-            referenced_table,
+            physical(referenced.table_name()),
             foreign_key
                 .referenced_columns(schema)
                 .expect("referenced columns resolve")
@@ -204,79 +197,239 @@ fn replica_deployment(translation: &Translation) -> Deployment {
     deployment
 }
 
+/// The tables no caller kind may read, which pg2sqlite creates bare and which stay empty.
+const UNREAD_TABLES: &[&str] = &[
+    "connetto_courier_notices",
+    "connetto_durable_failures",
+    "connetto_durable_instances",
+    "connetto_durable_receipts",
+    "connetto_durable_retirements",
+    "connetto_durable_unread_changes",
+    "connetto_epoch",
+    "connetto_file_chunks",
+    "connetto_file_manifest_chunks",
+    "connetto_file_traffic_days",
+    "connetto_oplog_commits",
+    "connetto_oplog_entries",
+    "connetto_oplog_refusals",
+    "connetto_oplog_rules",
+    "connetto_oplog_xids",
+    "connetto_policy_changes",
+    "connetto_session_writers",
+    "connetto_settlements",
+    "connetto_sync_event_downloads",
+    "connetto_sync_event_writes",
+    "connetto_sync_events",
+    "connetto_writers",
+    "device_certificate_numbers",
+    "login_provider_tokens",
+    "revoked_device_certificates",
+];
+
+/// Rules, and the table and column pairs they are allowed on.
+type ColumnAllowance = (
+    &'static [&'static str],
+    &'static [(&'static str, &'static str)],
+);
+
+/// The rules allowed on columns of [`UNREAD_TABLES`].
+const UNREAD_COLUMN_ALLOWANCES: &[ColumnAllowance] = &[
+    (
+        &["unbounded_text_column", "empty_text_allowed"],
+        &[
+            ("connetto_courier_notices", "outcome"),
+            ("connetto_courier_notices", "detail"),
+            ("connetto_durable_failures", "cause"),
+            ("connetto_durable_instances", "name"),
+            ("connetto_durable_instances", "query"),
+            ("connetto_durable_instances", "binds"),
+            ("connetto_durable_instances", "alert"),
+            ("connetto_durable_instances", "tables"),
+            ("connetto_durable_instances", "registered_at"),
+            ("connetto_durable_receipts", "operation"),
+            ("connetto_durable_retirements", "retired_at"),
+            ("connetto_durable_retirements", "cause"),
+            ("connetto_epoch", "system_identifier"),
+            ("connetto_file_chunks", "state"),
+            ("connetto_file_traffic_days", "id"),
+            ("connetto_oplog_entries", "table_name"),
+            ("connetto_oplog_entries", "op"),
+            ("connetto_oplog_entries", "appended_at"),
+            ("connetto_oplog_refusals", "table_name"),
+            ("connetto_oplog_rules", "table_name"),
+            ("connetto_oplog_rules", "fingerprint"),
+            ("connetto_session_writers", "bound_at"),
+            ("connetto_settlements", "outcome"),
+            ("connetto_settlements", "detail"),
+            ("connetto_settlements", "path"),
+            ("connetto_settlements", "settled_at"),
+            ("connetto_sync_event_downloads", "operation"),
+            ("connetto_sync_event_writes", "operation"),
+            ("connetto_sync_event_writes", "path"),
+            ("connetto_sync_event_writes", "other_path"),
+            ("connetto_sync_events", "at"),
+            ("connetto_sync_events", "operation"),
+            ("connetto_writers", "retired_at"),
+            ("login_provider_tokens", "token_issuer"),
+            ("login_provider_tokens", "access_token"),
+            ("login_provider_tokens", "refresh_token"),
+            ("login_provider_tokens", "expires_at"),
+            ("revoked_device_certificates", "revoked_at"),
+            ("revoked_device_certificates", "expires_at"),
+        ],
+    ),
+    (
+        &["moment_stored_as_text"],
+        &[
+            ("connetto_durable_instances", "registered_at"),
+            ("connetto_durable_retirements", "retired_at"),
+            ("connetto_oplog_entries", "appended_at"),
+            ("connetto_session_writers", "bound_at"),
+            ("connetto_settlements", "settled_at"),
+            ("connetto_sync_events", "at"),
+            ("connetto_writers", "retired_at"),
+            ("login_provider_tokens", "expires_at"),
+            ("revoked_device_certificates", "revoked_at"),
+            ("revoked_device_certificates", "expires_at"),
+        ],
+    ),
+    (
+        &["flag_not_boolean"],
+        &[("connetto_oplog_entries", "is_tombstone")],
+    ),
+    (
+        &["plural_column_name"],
+        &[
+            ("connetto_durable_instances", "binds"),
+            ("connetto_durable_instances", "tables"),
+        ],
+    ),
+];
+
+/// The text columns whose bounds are judged per caller kind, where `SQLippy` does not look.
+const ROLE_BOUNDED_COLUMNS: &[(&str, &str)] = &[
+    ("account_events", "table_name"),
+    ("account_events", "provider"),
+    ("account_events", "issuer"),
+    ("account_events", "reason"),
+    ("app_wake_endpoints", "wake_url"),
+    ("apps", "name"),
+    ("audit_events", "table_name"),
+    ("invitations", "email"),
+    ("login_sessions", "provider"),
+    ("login_sessions", "issuer"),
+    ("platform_audit_events", "table_name"),
+    ("platform_user_blocks", "reason"),
+];
+
+/// Allows what the one schema for every caller kind cannot avoid, each rule on the tables and columns it reports.
+fn allow_role_schema(constrainer: &mut DefaultConstrainer<ParserDB>) {
+    // Their key is nullable where it carries the marker of a caller kind or a column hidden from one
+    for table in [
+        "grantees",
+        "namespaces",
+        "proposals",
+        "revisions",
+        "savepoints",
+    ] {
+        constrainer.allow_table(
+            "nullable_unique_column",
+            TargetName::new(physical(table), false),
+        );
+    }
+    for (table, column) in ROLE_BOUNDED_COLUMNS {
+        for rule in ["unbounded_text_column", "empty_text_allowed"] {
+            constrainer.allow_column(rule, TargetName::new(physical(table), false), column);
+        }
+    }
+    for table in UNREAD_TABLES.iter().filter_map(|table| held(table)) {
+        constrainer.allow_table("missing_primary_key", TargetName::new(table, false));
+    }
+    for (rules, columns) in UNREAD_COLUMN_ALLOWANCES {
+        for (table, column) in *columns {
+            let Some(table) = held(table) else { continue };
+            for rule in *rules {
+                constrainer.allow_column(rule, TargetName::new(table, false), column);
+            }
+        }
+    }
+}
+
 /// `SQLippy` reports nothing on the SQLite schema the replica runs.
 #[test]
 fn sqlippy_reports_nothing() {
-    for kind in ACTING_ROLES {
-        let principal = Principal::new(kind, []).expect("declared caller kind");
-        let translation = principal.translation();
-        let mut script = String::new();
-        for statement in translation.script.iter() {
-            writeln!(script, "{statement};").expect("writing to a String succeeds");
-        }
-        let database = ParseOptions::default()
-            .parse(&SQLiteDialect {}, &script)
-            .expect("the replica parses as SQLite");
-        let mut constrainer = DefaultConstrainer::<ParserDB>::default();
-        constrainer.set_deployment(replica_deployment(translation));
-        for group in RAISED_GROUPS {
-            constrainer.set_group_level(group, Level::Warn);
-        }
-        // The replica is generated and never read, so the source lint alone holds the documentation
-        for rule in [
-            "missing_table_doc",
-            "missing_column_doc",
-            "missing_view_doc",
-            "missing_index_doc",
-            "missing_sequence_doc",
-            "missing_type_doc",
-            "missing_function_doc",
-            "missing_trigger_doc",
-        ] {
-            constrainer.set_rule_level(rule, Level::Allow);
-        }
-        // The replica holds only the rows the acting role reads, so pg2sqlite leaves the reference check of each foreign key to the server
-        for table in [
-            "connetto_file_attachments",
-            "grants",
-            "resources",
-            "user_grants",
-        ]
-        .into_iter()
-        .filter_map(|table| held(translation, table))
-        {
-            constrainer.allow_table("polymorphic_reference", TargetName::new(table, false));
-        }
-        // An audit event outlives the resource it concerns, as the lint allows on the source
-        if let Some(table) = held(translation, "audit_events") {
-            constrainer.allow_table("polymorphic_reference", TargetName::new(table, false));
-        }
-        // A membership names the invitation that admitted it, and none when it was not invited, as the lint allows on the source.
-        if held(translation, "memberships").is_some() {
-            constrainer.allow_table(
-                "nullable_unique_column",
-                TargetName::new("memberships_rls", false),
-            );
-        }
-        // An upload's key and a principal key treat a missing arm as equal, which the server enforces
-        for table in ["connetto_file_manifests", "connetto_file_principal_keys"] {
-            if held(translation, table).is_some() {
-                constrainer.allow_table(
-                    "nullable_unique_column",
-                    TargetName::new(&format!("{table}_rls"), false),
-                );
-            }
-        }
-        let findings: Vec<String> = constrainer
-            .diagnostics(&database)
-            .iter()
-            .map(ToString::to_string)
-            .collect();
-        assert!(
-            findings.is_empty(),
-            "{} SQLippy findings on the {kind} replica\n{}",
-            findings.len(),
-            findings.join("\n")
+    let mut script = String::new();
+    for statement in TRANSLATION.script.iter() {
+        writeln!(script, "{statement};").expect("writing to a String succeeds");
+    }
+    let statements = Parser::new(&SQLiteDialect {})
+        .with_recursion_limit(200)
+        .try_with_sql(&script)
+        .and_then(|mut parser| parser.parse_statements())
+        .expect("the replica parses as SQLite");
+    let database = ParseOptions::default()
+        .from_statements_with_dialect(&SQLiteDialect {}, statements, "replica".to_owned())
+        .expect("the replica is a SQLite schema");
+    let mut constrainer = DefaultConstrainer::<ParserDB>::default();
+    constrainer.set_deployment(replica_deployment());
+    for group in RAISED_GROUPS {
+        constrainer.set_group_level(group, Level::Warn);
+    }
+    // The replica is generated and never read, so the source lint alone holds the documentation
+    for rule in [
+        "missing_table_doc",
+        "missing_column_doc",
+        "missing_view_doc",
+        "missing_index_doc",
+        "missing_sequence_doc",
+        "missing_type_doc",
+        "missing_function_doc",
+        "missing_trigger_doc",
+    ] {
+        constrainer.set_rule_level(rule, Level::Allow);
+    }
+    // The replica holds only the rows the acting role reads, so pg2sqlite leaves the reference check of each foreign key to the server
+    for table in [
+        "connetto_file_attachments",
+        "grants",
+        "resources",
+        "user_grants",
+    ]
+    .into_iter()
+    .filter_map(|table| held(table))
+    {
+        constrainer.allow_table("polymorphic_reference", TargetName::new(table, false));
+    }
+    // An audit event outlives the resource it concerns, as the lint allows on the source
+    if let Some(table) = held("audit_events") {
+        constrainer.allow_table("polymorphic_reference", TargetName::new(table, false));
+    }
+    // A membership names the invitation that admitted it, and none when it was not invited, as the lint allows on the source.
+    if held("memberships").is_some() {
+        constrainer.allow_table(
+            "nullable_unique_column",
+            TargetName::new("memberships_rls", false),
         );
     }
+    // An upload's key and a principal key treat a missing arm as equal, which the server enforces
+    for table in ["connetto_file_manifests", "connetto_file_principal_keys"] {
+        if held(table).is_some() {
+            constrainer.allow_table(
+                "nullable_unique_column",
+                TargetName::new(&format!("{table}_rls"), false),
+            );
+        }
+    }
+    allow_role_schema(&mut constrainer);
+    let findings: Vec<String> = constrainer
+        .diagnostics(&database)
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert!(
+        findings.is_empty(),
+        "{} SQLippy findings on the replica\n{}",
+        findings.len(),
+        findings.join("\n")
+    );
 }

@@ -39,7 +39,7 @@ CREATE POLICY documents_read ON documents FOR SELECT TO authenticated
         .with_rls_audit_table_name("rls_violations")
         .with_rls_exemption_function("replica_rls_exempt")
         .with_deployment(deployment)
-        .with_acting_role("authenticated");
+        .with_runtime_role_function("replica_acting_role");
     let batch = Pg2Sqlite::default()
         .sql(source)
         .expect("wrapper source parses");

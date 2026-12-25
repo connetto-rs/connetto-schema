@@ -28,8 +28,8 @@ use std::{
 use sqlparser::{dialect::SQLiteDialect, parser::Parser};
 
 use crate::{
-    HarnessError, Mismatch, Moment, Principal, Replica, SERVER_DERIVED_TABLES, Server,
-    TRANSLATIONS, TableShape, Template, Verdict,
+    HarnessError, Mismatch, Moment, Principal, Replica, SERVER_DERIVED_TABLES, Server, TRANSLATION,
+    TableShape, Template, Verdict,
 };
 
 /// One step of a scenario.
@@ -378,13 +378,9 @@ fn statements(
     let mut sqlite = Vec::new();
     let mut postgres = Vec::new();
     for statement in parsed {
-        let reversed = TRANSLATIONS
+        let reversed = TRANSLATION
             .translator
-            .reverse_translate(
-                &statement,
-                &TRANSLATIONS.catalog,
-                &TRANSLATIONS.query_options,
-            )
+            .reverse_translate(&statement, &TRANSLATION.catalog, &TRANSLATION.query_options)
             .map_err(|source| HarnessError::Translation {
                 context: format!("{}:{line}: reverse translating {statement}", path.display()),
                 source: Box::new(source),

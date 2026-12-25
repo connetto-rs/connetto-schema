@@ -1,12 +1,13 @@
 //! Runs the connetto-schema core on the SQLite replica pg2sqlite translates it
 //! into, beside PostgreSQL.
 //!
-//! Each caller kind translates `cluster/roles.sql` and every slice under `sql/`,
-//! with the connetto layer when [`Selection`] names it, over the catalog of a
-//! PostgreSQL database the source runs on, under the options the replica runs
-//! under. A scenario under `tests/replica/scenarios` then drives a PostgreSQL
-//! database holding the same source and one replica per acting principal
-//! through the same steps. A client step runs on its principal's replica and,
+//! `cluster/roles.sql` and every slice under `sql/`, with the connetto layer
+//! when [`Selection`] names it, translate once for every caller kind, over the
+//! catalog of a PostgreSQL database the source runs on, under the options the
+//! replica runs under. A scenario under `tests/replica/scenarios` then drives a
+//! PostgreSQL database holding the same source and one replica per acting
+//! principal, whose [`ROLE_FUNCTION`] answers the principal's kind, through the
+//! same steps. A client step runs on its principal's replica and,
 //! reverse translated, as its caller kind on PostgreSQL, and both engines have
 //! to give the verdict the step expects and show the principal the same rows. A write
 //! only the server can refuse, because it rests on rows the principal never
@@ -26,7 +27,7 @@ use std::sync::LazyLock;
 
 pub use cluster::{Template, lease, with_database};
 use connetto_schema_lint::{
-    ACTING_ROLES, SCHEMAS,
+    SCHEMAS,
     pg_diesel::{PgDieselDatabase, test_support::MAJOR},
     reader_bootstrap, reader_revokes, requests,
 };
@@ -40,8 +41,8 @@ use pg2sqlite::{
     postgres,
     prelude::{
         ArrayRepresentation, CaseFoldFunctions, JsonbFunctions, Pg2Sqlite, Pg2SqliteOptions,
-        RegexFunctions, Script, SessionVariableMapping, TableManifestEntry, TranslationWarning,
-        UuidRepresentation,
+        RegexFunctions, RolePermissions, Script, SessionVariableMapping, TableManifestEntry,
+        TranslationWarning, UuidRepresentation,
     },
 };
 pub use replica::Replica;
@@ -116,6 +117,10 @@ pub const SETTINGS: [(&str, &str); 8] = [
 /// subscriber applies replicated rows.
 pub const RLS_EXEMPTION_FUNCTION: &str = "replica_rls_exempt";
 
+/// The function a replica registers to answer the role its principal acts as,
+/// which the translation reads wherever caller kinds differ.
+pub const ROLE_FUNCTION: &str = "replica_acting_role";
+
 /// The tables only the server writes, whose rows a replica receives and never
 /// derives from its own writes.
 pub const SERVER_DERIVED_TABLES: &[&str] = &[
@@ -160,7 +165,7 @@ pub fn regex_functions() -> RegexFunctions {
     RegexFunctions::new("pg_regex_match")
 }
 
-/// The options for statements the server runs as the principal's kind.
+/// The options the source and a client's statement translate under.
 ///
 /// # Panics
 ///
@@ -178,6 +183,7 @@ pub fn query_options() -> Pg2SqliteOptions {
         .with_case_fold_functions(case_fold_functions())
         .with_regex_functions(regex_functions())
         .with_server_derived_write_function("replica_server_derived_write")
+        .with_runtime_role_function(ROLE_FUNCTION)
         .with_deployment(requests());
     for (_, setting) in SETTINGS {
         options = options.with_session_variable(SessionVariableMapping::new(
@@ -188,9 +194,9 @@ pub fn query_options() -> Pg2SqliteOptions {
     options
 }
 
-/// The [`SELECTION`] source translated for every caller kind, and what
+/// The [`SELECTION`] source translated once for every caller kind, and what
 /// reverse translates a client's statement.
-pub struct Translations {
+pub struct Translation {
     /// The parsed source, which also reverse translates.
     pub translator: Pg2Sqlite,
     /// The catalog of the database the source ran on, which reverse
@@ -198,51 +204,63 @@ pub struct Translations {
     pub catalog: PgDieselDatabase,
     /// The options a client's statement reverse translates under.
     pub query_options: Pg2SqliteOptions,
-    /// What each of [`ACTING_ROLES`] translates to, in their order.
-    kinds: Vec<Translation>,
-}
-
-/// The replica of one caller kind.
-pub struct Translation {
     /// The replica's statements.
     pub script: Script,
     /// Every warning, as the translation reports it.
     pub warnings: Vec<TranslationWarning>,
-    /// Each table the replica holds, with the view a client reads it through.
+    /// Each table the replica holds, with the view a client reads it through
+    /// and what each caller kind may do with it.
     pub manifest: Vec<TableManifestEntry>,
 }
 
-/// The translations of the [`SELECTION`] source, which runs once on a
-/// database of its own for all of them.
+impl Translation {
+    /// Each table the caller kind `kind` holds a privilege on, with those
+    /// privileges.
+    pub fn tables(
+        &self,
+        kind: &str,
+    ) -> impl Iterator<Item = (&TableManifestEntry, &RolePermissions)> {
+        self.manifest.iter().filter_map(move |entry| {
+            let permissions = entry
+                .permissions
+                .iter()
+                .find(|permissions| permissions.role == kind)?;
+            let held = !permissions.select.is_empty()
+                || !permissions.insert.is_empty()
+                || !permissions.update.is_empty()
+                || permissions.delete
+                || permissions.truncate;
+            held.then_some((entry, permissions))
+        })
+    }
+}
+
+/// The translation of the [`SELECTION`] source, which runs once on a database
+/// of its own.
 ///
 /// # Panics
 ///
 /// Panics on first use if no cluster comes free or the source cannot be
 /// translated.
-pub static TRANSLATIONS: LazyLock<Translations> = LazyLock::new(|| {
+pub static TRANSLATION: LazyLock<Translation> = LazyLock::new(|| {
     let translator = Pg2Sqlite::default()
         .sql(&SELECTION.source())
         .expect("source parses");
     let query_options = query_options();
     with_database(|database| {
         let mut connection = database.connect().expect("the database accepts");
-        let kinds = translator
+        let (report, manifest) = translator
             .on_server(&mut postgres::Server::new(&mut connection, SCHEMAS))
-            .translate_with_manifest_as(&query_options, ACTING_ROLES)
-            .expect("source translates")
-            .into_iter()
-            .map(|(report, manifest)| Translation {
-                script: report.script,
-                warnings: report.warnings,
-                manifest: manifest.tables,
-            })
-            .collect();
+            .translate_with_manifest(&query_options)
+            .expect("source translates");
         let catalog = database.read(SCHEMAS).expect("catalog reads");
-        Translations {
+        Translation {
             translator,
             catalog,
             query_options,
-            kinds,
+            script: report.script,
+            warnings: report.warnings,
+            manifest: manifest.tables,
         }
     })
     .expect("a cluster comes free")

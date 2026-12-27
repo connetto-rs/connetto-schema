@@ -2267,11 +2267,22 @@ REVOKE ALL ON SCHEMA authz_private FROM PUBLIC;
 GRANT USAGE ON SCHEMA authz_private TO authz_owner;
 
 -- Checks the requested table operation against the supplied caller kind's bot list for policy helpers.
+-- A list with an entry that is no lowercase identifier, a colon and a verb allows nothing. A space or a wrong first
+-- character of an entry becomes '!', and then each colon, verb and comma becomes a space, so a well-formed list leaves
+-- its leading comma alone once the characters of its names and the spaces are trimmed.
 CREATE FUNCTION authz_private.list_allows(caller_kind TEXT, table_name TEXT, verb authz.list_verb) RETURNS BOOLEAN
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT caller_kind NOT IN ('bot', 'bot_installation', 'delegated')
     OR coalesce(
-      (current_setting('app.bot_list', true) ~ '^[a-z_][a-z0-9_]*:(read|insert|update|delete|propose)(,[a-z_][a-z0-9_]*:(read|insert|update|delete|propose))*$')
+      rtrim(
+        replace(replace(replace(replace(replace(
+          replace(replace(replace(replace(replace(replace(
+            replace(replace(replace(replace(replace(replace(
+              ',' || current_setting('app.bot_list', true) || ',',
+              ' ', '!'), ',:', '!'), ',0', '!'), ',1', '!'), ',2', '!'), ',3', '!'),
+            ',4', '!'), ',5', '!'), ',6', '!'), ',7', '!'), ',8', '!'), ',9', '!'),
+          ':read,', ' '), ':insert,', ' '), ':update,', ' '), ':delete,', ' '), ':propose,', ' '),
+        'abcdefghijklmnopqrstuvwxyz0123456789_ ') = ','
       AND (table_name || ':' || verb::TEXT) = ANY(string_to_array(current_setting('app.bot_list', true), ',')),
       FALSE)
 $$;

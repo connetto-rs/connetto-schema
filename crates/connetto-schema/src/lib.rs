@@ -7506,6 +7506,11 @@ pub mod resources_model {
         resources::namespace_id, resources::id, resources::parent_namespace_id,
         resources::parent_id
     );
+    ::diesel_builders::prelude::unique_index!(
+        resources::organization_namespace_id, resources::organization_id,
+        resources::namespace_id, resources::id, resources::parent_namespace_id,
+        resources::parent_id
+    );
     impl ::diesel_builders::ValidateRecord<resources::table>
     for <resources::table as ::diesel_builders::TableExt>::NewValues {
         #[inline]

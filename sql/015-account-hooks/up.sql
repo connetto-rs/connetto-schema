@@ -31,12 +31,12 @@ $$;
 CREATE TRIGGER platform_user_blocks_lock BEFORE INSERT OR UPDATE ON platform_user_blocks
   FOR EACH ROW EXECUTE FUNCTION authz_private.lock_platform_user_block();
 
--- Revokes all of a user's sessions when platform block triggers receive an active block.
+-- Revokes all of a user's sessions, each recorded as `ended_by_ban`, when platform block triggers receive an active block.
 CREATE FUNCTION authz_private.end_blocked_sessions() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
   IF NEW.expires_at IS NULL OR NEW.expires_at > now() THEN
-    PERFORM authz.revoke_login_sessions(NEW.id,NULL);
+    PERFORM authz.revoke_login_sessions(NEW.id,'ended_by_ban'::authz.session_end);
   END IF;
   RETURN NULL;
 END
@@ -69,26 +69,18 @@ CREATE TRIGGER platform_user_blocks_account_event AFTER INSERT OR DELETE ON plat
 CREATE TRIGGER platform_user_blocks_update_account_event AFTER UPDATE ON platform_user_blocks
   FOR EACH ROW WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION authz_private.record_platform_user_block_event();
 
--- Records login creation and first revocation events for the login session triggers.
+-- Records a login session's creation as a `logged_in` account event with its provider and issuer.
 CREATE FUNCTION authz_private.record_login_event() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
-  IF TG_OP = 'INSERT' THEN
-    INSERT INTO public.account_events(operation,session_id,user_id,provider,issuer)
-      VALUES ('logged_in'::authz.account_operation,NEW.id,NEW.user_id,NEW.provider,NEW.issuer);
-  ELSIF NEW.revoked_at IS NOT NULL AND OLD.revoked_at IS NULL THEN
-    INSERT INTO public.account_events(operation,session_id,user_id) VALUES ('session_revoked'::authz.account_operation,NEW.id,NEW.user_id);
-  END IF;
+  INSERT INTO public.account_events(operation,session_id,user_id,provider,issuer)
+    VALUES ('logged_in'::authz.account_operation,NEW.id,NEW.user_id,NEW.provider,NEW.issuer);
   RETURN NULL;
 END
 $$;
 -- Inserting a login session appends a login event with its provider and issuer.
 CREATE TRIGGER login_sessions_account_event AFTER INSERT ON login_sessions
   FOR EACH ROW EXECUTE FUNCTION authz_private.record_login_event();
--- Updating a session's revocation time appends a session revocation event on the first revocation.
-CREATE TRIGGER login_sessions_revocation_event AFTER UPDATE ON login_sessions
-  FOR EACH ROW WHEN (OLD.revoked_at IS DISTINCT FROM NEW.revoked_at)
-  EXECUTE FUNCTION authz_private.record_login_event();
 
 -- The platform audit row images of a login session, without the refresh hash operators may not read.
 CREATE FUNCTION authz_write.record_login_session_audit_event() RETURNS TRIGGER

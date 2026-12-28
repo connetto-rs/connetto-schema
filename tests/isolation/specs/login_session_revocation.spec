@@ -7,7 +7,7 @@ setup
 
 session "revoker"
 step "revoke_begin" { BEGIN; SET ROLE account_service; }
-step "revoke" { SELECT authz.revoke_login_session('30000000-0000-7000-8000-000000000001'); }
+step "revoke" { SELECT authz.revoke_login_session('30000000-0000-7000-8000-000000000001','logged_out'); }
 step "revoke_commit" { COMMIT; }
 
 session "refresher"

@@ -133,7 +133,7 @@ SELECT lives_ok($query$SELECT authz.enrol_device('10000000-0000-7000-8000-000000
 SELECT throws_ok($query$SELECT authz.enrol_device('10000000-0000-7000-8000-000000000002','30000000-0000-7000-8000-000000000002',decode(repeat('01',4097),'hex'),'unproven','')$query$,'23514',NULL,'4097-byte public keys are refused');
 RESET ROLE;
 SET ROLE account_service;
-SELECT authz.revoke_login_session('30000000-0000-7000-8000-000000000002');
+SELECT authz.revoke_login_session('30000000-0000-7000-8000-000000000002','logged_out');
 RESET ROLE;
 SET ROLE enrolment_service;
 SELECT results_eq($query$SELECT device_revoked,ended_session FROM authz.revoke_device(sha256(decode(repeat('01',4096),'hex')))$query$,

@@ -41,8 +41,8 @@ use pg2sqlite::{
     postgres,
     prelude::{
         ArrayRepresentation, CaseFoldFunctions, JsonbFunctions, Pg2Sqlite, Pg2SqliteOptions,
-        RegexFunctions, RolePermissions, Script, SessionVariableMapping, TableManifestEntry,
-        TranslationWarning, UuidRepresentation,
+        RolePermissions, Script, SessionVariableMapping, TableManifestEntry, TranslationWarning,
+        UuidRepresentation,
     },
 };
 pub use replica::Replica;
@@ -159,12 +159,6 @@ pub fn case_fold_functions() -> CaseFoldFunctions {
     CaseFoldFunctions::new("pg_lower", "pg_upper")
 }
 
-/// The function the replica's `~` and `!~` call, matching as the server does.
-#[must_use]
-pub fn regex_functions() -> RegexFunctions {
-    RegexFunctions::new("pg_regex_match")
-}
-
 /// The options the source and a client's statement translate under.
 ///
 /// # Panics
@@ -181,7 +175,6 @@ pub fn query_options() -> Pg2SqliteOptions {
         .with_delivery_function(RLS_EXEMPTION_FUNCTION)
         .with_jsonb_functions(jsonb_functions())
         .with_case_fold_functions(case_fold_functions())
-        .with_regex_functions(regex_functions())
         .with_server_derived_write_function("replica_server_derived_write")
         .with_runtime_role_function(ROLE_FUNCTION)
         .with_deployment(requests());

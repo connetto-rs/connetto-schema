@@ -170,7 +170,6 @@ pub fn query_options() -> Pg2SqliteOptions {
         .with_postgres_major(u16::try_from(MAJOR).expect("the major fits u16"))
         .with_uuid_representation(UuidRepresentation::Blob)
         .with_array_representation(ArrayRepresentation::Json)
-        .with_rls_audit_table_name("rls_violations")
         .with_rls_exemption_function(RLS_EXEMPTION_FUNCTION)
         .with_delivery_function(RLS_EXEMPTION_FUNCTION)
         .with_jsonb_functions(jsonb_functions())

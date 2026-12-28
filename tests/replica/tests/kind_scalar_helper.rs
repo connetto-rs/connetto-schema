@@ -78,7 +78,6 @@ CREATE POLICY documents_read ON documents FOR SELECT TO authenticated
         let deployment = Deployment::new("schema_reader", ["authenticated"], [caller])
             .expect("declared caller kind");
         let options = Pg2SqliteOptions::default()
-            .with_rls_audit_table_name("rls_violations")
             .with_rls_exemption_function("replica_rls_exempt")
             .with_uuid_representation(UuidRepresentation::Blob)
             .with_session_variable(SessionVariableMapping::new("app.user_id", "app_user_id"))

@@ -7,7 +7,7 @@ SELECT no_plan();
 SELECT pg_temp.provision('10000000-0000-7000-8000-000000000001');
 SET ROLE account_service;
 SELECT authz.create_login_session('30000000-0000-7000-8000-000000000001', '10000000-0000-7000-8000-000000000001', sha256('refresh'),
-  now() + interval '1 hour', now() + interval '1 day', 'oidc', 'https://issuer.example');
+  now() + interval '1 hour', now() + interval '1 day', 'oidc', 'https://issuer.example', NULL);
 RESET ROLE;
 SET ROLE connetto_sync_service;
 INSERT INTO connetto_writers (user_id, device_key) VALUES ('10000000-0000-7000-8000-000000000001', sha256('device'));

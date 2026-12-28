@@ -2,9 +2,9 @@ setup
 {
   DELETE FROM users WHERE id IN ('10000000-0000-7000-8000-000000000001','10000000-0000-7000-8000-000000000002');
   INSERT INTO users(id) VALUES ('10000000-0000-7000-8000-000000000001'),('10000000-0000-7000-8000-000000000002');
-  SELECT authz.create_login_session('30000000-0000-7000-8000-000000000001','10000000-0000-7000-8000-000000000001',sha256('refresh'::bytea),now()+interval '1 hour',now()+interval '1 day','oidc','https://issuer.example');
-  SELECT authz.create_login_session('30000000-0000-7000-8000-000000000002','10000000-0000-7000-8000-000000000001',sha256('other'::bytea),now()+interval '1 hour',now()+interval '1 day','oidc','https://issuer.example');
-  SELECT authz.create_login_session('30000000-0000-7000-8000-000000000003','10000000-0000-7000-8000-000000000002',sha256('second user'::bytea),now()+interval '1 hour',now()+interval '1 day','oidc','https://issuer.example');
+  SELECT authz.create_login_session('30000000-0000-7000-8000-000000000001','10000000-0000-7000-8000-000000000001',sha256('refresh'::bytea),now()+interval '1 hour',now()+interval '1 day','oidc','https://issuer.example',NULL);
+  SELECT authz.create_login_session('30000000-0000-7000-8000-000000000002','10000000-0000-7000-8000-000000000001',sha256('other'::bytea),now()+interval '1 hour',now()+interval '1 day','oidc','https://issuer.example',NULL);
+  SELECT authz.create_login_session('30000000-0000-7000-8000-000000000003','10000000-0000-7000-8000-000000000002',sha256('second user'::bytea),now()+interval '1 hour',now()+interval '1 day','oidc','https://issuer.example',NULL);
 }
 
 session "restorer"

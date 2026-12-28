@@ -2,7 +2,7 @@
 INSERT INTO users(id,owned_namespace_id) VALUES
 ('10000000-0000-7000-8000-000000000001','c0000000-0000-7000-8000-000000000001'),
 ('10000000-0000-7000-8000-000000000002','c0000000-0000-7000-8000-000000000002');
-SELECT authz.create_login_session('30000000-0000-7000-8000-000000000001','10000000-0000-7000-8000-000000000001',sha256('refresh'::bytea),now()+interval '1 hour',now()+interval '1 day','oidc','https://issuer.example');
+SELECT authz.create_login_session('30000000-0000-7000-8000-000000000001','10000000-0000-7000-8000-000000000001',sha256('refresh'::bytea),now()+interval '1 hour',now()+interval '1 day','oidc','https://issuer.example',NULL);
 SELECT authz.store_provider_tokens('30000000-0000-7000-8000-000000000001','https://issuer.example','access secret','refresh secret',now()+interval '1 hour');
 SELECT authz.enrol_device('10000000-0000-7000-8000-000000000001','30000000-0000-7000-8000-000000000001','public key'::bytea,'unproven','resources:read');
 SELECT authz.issue_device_certificate(decode(repeat('01',16),'hex'),sha256('public key'::bytea),sha256('issuer'::bytea),now()+interval '1 hour');

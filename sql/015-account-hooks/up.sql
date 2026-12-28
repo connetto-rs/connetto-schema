@@ -90,7 +90,7 @@ CREATE TRIGGER login_sessions_revocation_event AFTER UPDATE ON login_sessions
   FOR EACH ROW WHEN (OLD.revoked_at IS DISTINCT FROM NEW.revoked_at)
   EXECUTE FUNCTION authz_private.record_login_event();
 
--- The platform audit row images of a login session, without the refresh hash operators may not read.
+-- The platform audit row images of a login session, without the refresh hash and verified email operators may not read.
 CREATE FUNCTION authz_write.record_login_session_audit_event() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
@@ -102,8 +102,8 @@ BEGIN
     authz.caller_id(),
     authz.acting_installation_namespace_id(), authz.acting_installation_id(),
     TG_TABLE_NAME::text, TG_OP::authz.audit_operation,
-    CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE to_jsonb(OLD) - 'current_refresh_hash' END,
-    CASE WHEN TG_OP = 'DELETE' THEN NULL ELSE to_jsonb(NEW) - 'current_refresh_hash' END
+    CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE to_jsonb(OLD) - 'current_refresh_hash' - 'verified_email' END,
+    CASE WHEN TG_OP = 'DELETE' THEN NULL ELSE to_jsonb(NEW) - 'current_refresh_hash' - 'verified_email' END
   );
   RETURN NULL;
 END
@@ -113,10 +113,10 @@ REVOKE ALL ON FUNCTION authz_write.record_login_session_audit_event()
   FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar,
   account_service, enrolment_service, account_auditor, abuse_service;
 
--- Inserting or deleting a login session audits its row image without exposing the refresh hash.
+-- Inserting or deleting a login session audits its row image without its refresh hash and verified email.
 CREATE TRIGGER login_sessions_row_audit AFTER INSERT OR DELETE ON login_sessions
   FOR EACH ROW EXECUTE FUNCTION authz_write.record_login_session_audit_event();
--- Changing a login session audits both row images with their refresh hashes omitted.
+-- Changing a login session audits both row images without their refresh hashes and verified emails.
 CREATE TRIGGER login_sessions_update_audit AFTER UPDATE ON login_sessions
   FOR EACH ROW WHEN (OLD IS DISTINCT FROM NEW)
   EXECUTE FUNCTION authz_write.record_login_session_audit_event();

@@ -20,6 +20,7 @@ CREATE TABLE login_sessions (
   refreshed_at TIMESTAMPTZ,
   provider TEXT NOT NULL CHECK (provider ~ '^[a-z][a-z0-9_]{0,62}$'),
   issuer TEXT NOT NULL CHECK (issuer LIKE 'https://%' AND length(issuer) <= 2048),
+  verified_email TEXT CHECK (verified_email <> '' AND length(verified_email) <= 320),
   CHECK (created_at <= idle_deadline AND idle_deadline <= absolute_deadline),
   CHECK (refreshed_at >= created_at),
   CHECK (revoked_at >= created_at)
@@ -35,6 +36,7 @@ COMMENT ON COLUMN login_sessions.created_at IS 'Session creation time, defaultin
 COMMENT ON COLUMN login_sessions.refreshed_at IS 'Time of the last successful refresh, or `NULL` before the first refresh.';
 COMMENT ON COLUMN login_sessions.provider IS 'Login provider name using lowercase letters, digits and underscores.';
 COMMENT ON COLUMN login_sessions.issuer IS 'HTTPS issuer address recorded when the session is created.';
+COMMENT ON COLUMN login_sessions.verified_email IS 'Email address the login provider verified, in the provider''s case and at most 320 characters, or `NULL` when it gave none.';
 -- Supports session visibility and bulk revocation by user, plus cascading user deletion.
 CREATE INDEX ON login_sessions(user_id);
 ALTER TABLE login_sessions ENABLE ROW LEVEL SECURITY;

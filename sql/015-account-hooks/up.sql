@@ -101,7 +101,7 @@ BEGIN
     now(),
     authz.caller_id(),
     authz.acting_installation_namespace_id(), authz.acting_installation_id(),
-    TG_TABLE_NAME, TG_OP::authz.audit_operation,
+    TG_TABLE_NAME::text, TG_OP::authz.audit_operation,
     CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE to_jsonb(OLD) - 'current_refresh_hash' END,
     CASE WHEN TG_OP = 'DELETE' THEN NULL ELSE to_jsonb(NEW) - 'current_refresh_hash' END
   );

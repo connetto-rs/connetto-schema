@@ -8,7 +8,7 @@ use connetto_schema_lint::{
 };
 use connetto_schema_replica::{
     Principal, Replica, SELECTION, SERVER_DERIVED_TABLES, Scenario, Selection, TRANSLATION,
-    Template, lease, regex_functions, setting_function,
+    Template, lease, setting_function,
 };
 use pg2sqlite::prelude::{Placement, TranslationWarning};
 use sql_traits::prelude::{ColumnLike, DatabaseLike, ForeignKeyLike, ParseOptions, TableLike};
@@ -131,8 +131,7 @@ fn replica_deployment() -> Deployment {
         .with_credential(&format!("{}()", setting_function("app.verified_email")))
         .expect("verified email parses")
         .with_request_setting(&format!("{}()", setting_function("app.installation_id")))
-        .expect("installation parses")
-        .with_regex_function(regex_functions().matches);
+        .expect("installation parses");
     if let Some(table) = held(TENANT_ROOT) {
         deployment = deployment.with_tenant_key("main", table, ["namespace_id", "id"]);
     }
@@ -419,6 +418,13 @@ fn sqlippy_reports_nothing() {
                 TargetName::new(&format!("{table}_rls"), false),
             );
         }
+    }
+    // pg2sqlite queues every deferred check in one table, as wide as the widest check, so SQLite compiles each write faster
+    let deferred_checks = || TargetName::new("pg2sqlite_deferred_checks", false);
+    constrainer.allow_table("numbered_columns", deferred_checks());
+    // Only generated triggers write the source, and pg2sqlite#1047 is to bound it
+    for rule in ["unbounded_text_column", "empty_text_allowed"] {
+        constrainer.allow_column(rule, deferred_checks(), "source");
     }
     allow_role_schema(&mut constrainer);
     let findings: Vec<String> = constrainer

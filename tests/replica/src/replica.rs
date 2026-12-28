@@ -21,7 +21,6 @@ use crate::{
     error::Context,
     jsonb_functions,
     model::{Line, cells, quote},
-    regex_functions,
 };
 
 diesel::define_sql_function! {
@@ -95,9 +94,6 @@ impl Replica {
         case_fold_functions()
             .register(&mut connection)
             .context(|| "registering the case fold functions".into())?;
-        regex_functions()
-            .register(&mut connection)
-            .context(|| "registering the regex function".into())?;
         register_settings(&mut connection, principal)
             .context(|| "registering the setting functions".into())?;
         let kind = principal.kind();

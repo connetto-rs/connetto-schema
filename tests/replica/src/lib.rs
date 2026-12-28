@@ -40,9 +40,8 @@ pub use model::{
 use pg2sqlite::{
     postgres,
     prelude::{
-        ArrayRepresentation, CaseFoldFunctions, JsonbFunctions, Pg2Sqlite, Pg2SqliteOptions,
-        RolePermissions, Script, SessionVariableMapping, TableManifestEntry, TranslationWarning,
-        UuidRepresentation,
+        ArrayRepresentation, Pg2Sqlite, Pg2SqliteOptions, RolePermissions, Script,
+        SessionVariableMapping, TableManifestEntry, TranslationWarning, UuidRepresentation,
     },
 };
 pub use replica::Replica;
@@ -146,19 +145,6 @@ pub fn setting_function(setting: &str) -> String {
     setting.replace('.', "_")
 }
 
-/// The functions and collation the replica's `jsonb` columns use.
-#[must_use]
-pub fn jsonb_functions() -> JsonbFunctions {
-    JsonbFunctions::new("pg_jsonb", "pg_jsonb_text", "pg_jsonb")
-}
-
-/// The functions the replica's `lower` and `upper` call, folding as the
-/// server's glibc `en_US.utf8` collation does.
-#[must_use]
-pub fn case_fold_functions() -> CaseFoldFunctions {
-    CaseFoldFunctions::new("pg_lower", "pg_upper")
-}
-
 /// The options the source and a client's statement translate under.
 ///
 /// # Panics
@@ -173,8 +159,6 @@ pub fn query_options() -> Pg2SqliteOptions {
         .with_rls_audit_table_name("rls_violations")
         .with_rls_exemption_function(RLS_EXEMPTION_FUNCTION)
         .with_delivery_function(RLS_EXEMPTION_FUNCTION)
-        .with_jsonb_functions(jsonb_functions())
-        .with_case_fold_functions(case_fold_functions())
         .with_server_derived_write_function("replica_server_derived_write")
         .with_runtime_role_function(ROLE_FUNCTION)
         .with_deployment(requests());

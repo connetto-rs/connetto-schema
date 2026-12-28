@@ -26,7 +26,6 @@ fn role_setting_in_owner_rights_helper() {
         let requests =
             Deployment::new("schema_reader", ["authenticated"], []).expect("declared caller kind");
         let options = Pg2SqliteOptions::default()
-            .with_rls_audit_table_name("rls_violations")
             .with_rls_exemption_function("replica_rls_exempt")
             .with_deployment(requests)
             .with_runtime_role_function("replica_acting_role");

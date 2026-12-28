@@ -3555,13 +3555,13 @@ BEGIN
     SELECT 1 FROM public.grantees grantee
     WHERE grantee.namespace_id = NEW.namespace_id AND grantee.id = NEW.id AND grantee.kind = NEW.kind
   ) AND NOT (CASE NEW.kind
-    WHEN 'organization' THEN EXISTS (SELECT 1 FROM public.organizations organization
+    WHEN 'organization'::authz.grantee_kind THEN EXISTS (SELECT 1 FROM public.organizations organization
       WHERE organization.namespace_id = NEW.namespace_id AND organization.id = NEW.id)
-    WHEN 'team' THEN EXISTS (SELECT 1 FROM public.teams team
+    WHEN 'team'::authz.grantee_kind THEN EXISTS (SELECT 1 FROM public.teams team
       WHERE team.namespace_id = NEW.namespace_id AND team.id = NEW.id)
-    WHEN 'link' THEN EXISTS (SELECT 1 FROM public.share_links link
+    WHEN 'link'::authz.grantee_kind THEN EXISTS (SELECT 1 FROM public.share_links link
       WHERE link.namespace_id = NEW.namespace_id AND link.id = NEW.id)
-    WHEN 'installation' THEN EXISTS (SELECT 1 FROM public.app_installations installation
+    WHEN 'installation'::authz.grantee_kind THEN EXISTS (SELECT 1 FROM public.app_installations installation
       WHERE installation.namespace_id = NEW.namespace_id AND installation.id = NEW.id)
   END) THEN
     RAISE EXCEPTION 'grantee % requires its % row', NEW.id, NEW.kind USING ERRCODE = 'check_violation';
@@ -4046,7 +4046,7 @@ BEGIN
     now(), changed.organization_namespace_id, changed.organization_id,
     authz.caller_id(),
     authz.acting_installation_namespace_id(), authz.acting_installation_id(),
-    TG_TABLE_NAME, TG_OP::authz.audit_operation,
+    TG_TABLE_NAME::text, TG_OP::authz.audit_operation,
     CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE to_jsonb(OLD) END,
     CASE WHEN TG_OP = 'DELETE' THEN NULL ELSE to_jsonb(NEW) END
   );
@@ -4074,7 +4074,7 @@ BEGIN
     authz.caller_id(),
     authz.acting_installation_namespace_id(), authz.acting_installation_id(),
     changed.namespace_id, changed.id, changed.kind,
-    TG_TABLE_NAME, TG_OP::authz.audit_operation,
+    TG_TABLE_NAME::text, TG_OP::authz.audit_operation,
     CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE to_jsonb(OLD) END,
     CASE WHEN TG_OP = 'DELETE' THEN NULL ELSE to_jsonb(NEW) END
   );
@@ -4102,7 +4102,7 @@ BEGIN
     authz.caller_id(),
     authz.acting_installation_namespace_id(), authz.acting_installation_id(),
     changed.resource_namespace_id, changed.resource_id, changed.resource_kind,
-    TG_TABLE_NAME, TG_OP::authz.audit_operation,
+    TG_TABLE_NAME::text, TG_OP::authz.audit_operation,
     CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE to_jsonb(OLD) END,
     CASE WHEN TG_OP = 'DELETE' THEN NULL ELSE to_jsonb(NEW) END
   );
@@ -4121,7 +4121,7 @@ BEGIN
     now(),
     authz.caller_id(),
     authz.acting_installation_namespace_id(), authz.acting_installation_id(),
-    TG_TABLE_NAME, TG_OP::authz.audit_operation,
+    TG_TABLE_NAME::text, TG_OP::authz.audit_operation,
     CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE to_jsonb(OLD) END,
     CASE WHEN TG_OP = 'DELETE' THEN NULL ELSE to_jsonb(NEW) END
   );
@@ -4211,7 +4211,7 @@ BEGIN
       table_name, operation, old_row, new_row)
   SELECT now(), changed.organization_namespace_id, changed.organization_id, caller.actor_id,
     caller.installation_namespace_id, caller.installation_id, changed.namespace_id, changed.id, changed.kind,
-    TG_TABLE_NAME, 'UPDATE'::authz.audit_operation, to_jsonb(previous), to_jsonb(changed)
+    TG_TABLE_NAME::text, 'UPDATE'::authz.audit_operation, to_jsonb(previous), to_jsonb(changed)
   FROM old_rows previous JOIN new_rows changed USING (namespace_id, id)
   CROSS JOIN (SELECT authz.caller_id() AS actor_id,
     authz.acting_installation_namespace_id() AS installation_namespace_id,
@@ -4241,7 +4241,7 @@ BEGIN
       table_name, operation, old_row, new_row)
   SELECT now(), submission.organization_namespace_id, submission.organization_id, authz.caller_id(),
     authz.acting_installation_namespace_id(), authz.acting_installation_id(), submission.namespace_id, submission.id, submission.kind,
-    TG_TABLE_NAME, 'INSERT'::authz.audit_operation, NULL, to_jsonb(NEW)
+    TG_TABLE_NAME::text, 'INSERT'::authz.audit_operation, NULL, to_jsonb(NEW)
   FROM public.resources submission
   WHERE submission.namespace_id = NEW.namespace_id AND submission.id = NEW.id;
   RETURN NULL;
@@ -5653,7 +5653,7 @@ BEGIN
     now(),
     authz.caller_id(),
     authz.acting_installation_namespace_id(), authz.acting_installation_id(),
-    TG_TABLE_NAME, TG_OP::authz.audit_operation,
+    TG_TABLE_NAME::text, TG_OP::authz.audit_operation,
     CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE to_jsonb(OLD) - 'current_refresh_hash' END,
     CASE WHEN TG_OP = 'DELETE' THEN NULL ELSE to_jsonb(NEW) - 'current_refresh_hash' END
   );

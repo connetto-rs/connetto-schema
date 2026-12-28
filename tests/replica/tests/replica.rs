@@ -305,42 +305,8 @@ const UNREAD_COLUMN_ALLOWANCES: &[ColumnAllowance] = &[
     ),
 ];
 
-/// The text columns whose bounds are judged per caller kind, where `SQLippy` does not look.
-const ROLE_BOUNDED_COLUMNS: &[(&str, &str)] = &[
-    ("account_events", "table_name"),
-    ("account_events", "provider"),
-    ("account_events", "issuer"),
-    ("account_events", "reason"),
-    ("app_wake_endpoints", "wake_url"),
-    ("apps", "name"),
-    ("audit_events", "table_name"),
-    ("invitations", "email"),
-    ("login_sessions", "provider"),
-    ("login_sessions", "issuer"),
-    ("platform_audit_events", "table_name"),
-    ("platform_user_blocks", "reason"),
-];
-
 /// Allows what the one schema for every caller kind cannot avoid, each rule on the tables and columns it reports.
 fn allow_role_schema(constrainer: &mut DefaultConstrainer<ParserDB>) {
-    // Their key is nullable where it carries the marker of a caller kind or a column hidden from one
-    for table in [
-        "grantees",
-        "namespaces",
-        "proposals",
-        "revisions",
-        "savepoints",
-    ] {
-        constrainer.allow_table(
-            "nullable_unique_column",
-            TargetName::new(physical(table), false),
-        );
-    }
-    for (table, column) in ROLE_BOUNDED_COLUMNS {
-        for rule in ["unbounded_text_column", "empty_text_allowed"] {
-            constrainer.allow_column(rule, TargetName::new(physical(table), false), column);
-        }
-    }
     for table in UNREAD_TABLES.iter().filter_map(|table| held(table)) {
         constrainer.allow_table("missing_primary_key", TargetName::new(table, false));
     }

@@ -739,6 +739,45 @@ BEGIN
 END
 $$;
 
+-- Records actor, installation, the key and kind of the root a row belongs to and row images for the audit triggers of versioned tables.
+-- The arguments are the two columns holding the root key and the column holding the root's kind.
+-- A row of no organization has no organization history.
+CREATE FUNCTION authz_write.record_owned_audit_event() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  changed JSONB;
+  root_namespace_id UUID;
+  root_id UUID;
+  root_kind authz.resource_kind;
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    changed := to_jsonb(OLD);
+  ELSE
+    changed := to_jsonb(NEW);
+  END IF;
+  IF (changed ->> 'organization_id') IS NULL THEN
+    RETURN NULL;
+  END IF;
+  root_namespace_id := (changed ->> TG_ARGV[0])::UUID;
+  root_id := (changed ->> TG_ARGV[1])::UUID;
+  root_kind := (changed ->> TG_ARGV[2])::authz.resource_kind;
+  INSERT INTO public.audit_events
+    (at, organization_namespace_id, organization_id, actor_id,
+      installation_namespace_id, installation_id, resource_namespace_id, resource_id, resource_kind,
+      table_name, operation, old_row, new_row)
+  VALUES (
+    now(), (changed ->> 'organization_namespace_id')::UUID, (changed ->> 'organization_id')::UUID,
+    authz.caller_id(),
+    authz.acting_installation_namespace_id(), authz.acting_installation_id(),
+    root_namespace_id, root_id, root_kind,
+    TG_TABLE_NAME::TEXT, TG_OP::authz.audit_operation,
+    CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE to_jsonb(OLD) END,
+    CASE WHEN TG_OP = 'DELETE' THEN NULL ELSE to_jsonb(NEW) END
+  );
+  RETURN NULL;
+END
+$$;
+
 -- Records actor, installation and row images for platform-scoped audit triggers.
 CREATE FUNCTION authz_write.record_platform_audit_event() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
@@ -948,6 +987,7 @@ ALTER FUNCTION authz_write.grant_fork_creator_admin() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.record_audit_event() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.record_resource_audit_event() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.record_grant_audit_event() OWNER TO authz_writer;
+ALTER FUNCTION authz_write.record_owned_audit_event() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.record_platform_audit_event() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.record_resource_update_audit_events() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.record_submission_decision_audit_event() OWNER TO authz_writer;

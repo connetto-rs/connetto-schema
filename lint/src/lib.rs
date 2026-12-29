@@ -325,6 +325,11 @@ pub fn deployment(cluster: &PgDieselDatabase) -> Deployment {
         )
         .with_audit_function(
             "authz_write",
+            "record_owned_audit_event",
+            [WriteEvent::Insert, WriteEvent::Update, WriteEvent::Delete],
+        )
+        .with_audit_function(
+            "authz_write",
             "record_resource_update_audit_events",
             [WriteEvent::Update],
         )

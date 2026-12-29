@@ -19,7 +19,7 @@ use pg_diesel::{
 };
 
 /// Tables of the fixture application whose rows belong to an organization.
-const TENANT_TABLES: [&str; 8] = [
+const TENANT_TABLES: [&str; 14] = [
     "kitchens",
     "recipes",
     "baking_recipes",
@@ -28,11 +28,20 @@ const TENANT_TABLES: [&str; 8] = [
     "recipe_steps",
     "recipe_step_orders",
     "recipe_step_recipes",
+    "recipes_conflicts",
+    "baking_recipes_conflicts",
+    "parameters_conflicts",
+    "recipe_parameters_conflicts",
+    "recipe_steps_conflicts",
+    "recipe_step_recipes_conflicts",
 ];
 
 fn declarations() -> Declarations {
     Declarations::default()
-        .with_root(Root::new("public", "recipes"))
+        .with_root(
+            Root::new("public", "recipes")
+                .with_freeze_check("public", "require_publishable_recipe"),
+        )
         .with_read_carrying(ReadCarrying::new(
             "public",
             "recipe_step_recipes",
@@ -271,7 +280,7 @@ fn leaving_delete_actions() -> [(&'static str, Finding); 3] {
 }
 
 /// Changes of the fixture beside the finding each adds.
-fn unusable_keys() -> [(&'static str, Finding); 10] {
+fn unusable_keys() -> [(&'static str, Finding); 11] {
     let table = || "public.recipe_steps".to_owned();
     let root = || "public.recipes".to_owned();
     [
@@ -342,6 +351,13 @@ fn unusable_keys() -> [(&'static str, Finding); 10] {
             },
         ),
         (
+            "DROP FUNCTION require_publishable_recipe",
+            Finding::MissingFreezeCheck {
+                root: root(),
+                function: "public.require_publishable_recipe".to_owned(),
+            },
+        ),
+        (
             "ALTER TABLE recipes DROP CONSTRAINT recipes_live_fkey",
             Finding::IncompleteRoot {
                 root: root(),
@@ -349,9 +365,9 @@ fn unusable_keys() -> [(&'static str, Finding); 10] {
             },
         ),
         (
-            "ALTER TABLE recipe_steps RENAME TO steps_whose_name_leaves_no_room_for_the_prefix_of_a_function",
+            "ALTER TABLE recipe_steps ADD COLUMN a_column_whose_name_leaves_no_room_for_the_prefix_of_a_side INTEGER",
             Finding::LongName {
-                name: "known_steps_whose_name_leaves_no_room_for_the_prefix_of_a_function".to_owned(),
+                name: "base_a_column_whose_name_leaves_no_room_for_the_prefix_of_a_side".to_owned(),
             },
         ),
     ]

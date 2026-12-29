@@ -209,3 +209,17 @@ ALTER TABLE recipe_step_recipes FORCE ROW LEVEL SECURITY;
 GRANT SELECT, INSERT (recipe_namespace_id, recipe_id, step_namespace_id, step_id, used_recipe_namespace_id, used_recipe_id, root_kind,
     organization_namespace_id, organization_id, factor),
   UPDATE (factor), DELETE ON recipe_step_recipes TO authenticated, bot_installation, delegated;
+
+-- Refuses to freeze a recipe without a step.
+CREATE FUNCTION require_publishable_recipe(namespace_id UUID, id UUID) RETURNS VOID
+LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM public.recipe_steps step
+    WHERE step.recipe_namespace_id = $1 AND step.recipe_id = $2
+  ) THEN
+    RAISE EXCEPTION 'recipe % has no step', $2 USING ERRCODE = 'check_violation';
+  END IF;
+END
+$$;
+REVOKE EXECUTE ON FUNCTION require_publishable_recipe(UUID, UUID) FROM PUBLIC;

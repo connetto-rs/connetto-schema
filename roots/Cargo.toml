@@ -3,12 +3,12 @@ name = "connetto-schema-roots"
 version = "0.0.0"
 edition = "2024"
 publish = false
-description = "Generates the policies, freeze guards and audit triggers of an application's versioned roots"
+description = "Generates the policies, freeze guards, live views, conflict tables and copy functions of an application's versioned roots"
 
 [dependencies]
 pg_diesel = { git = "https://github.com/connetto-rs/pg_diesel", branch = "main", default-features = false }
 sql-traits = { git = "https://github.com/connetto-rs/sql-traits", branch = "main" }
-sqlparser = { git = "https://github.com/apache/datafusion-sqlparser-rs", branch = "main" }
+sqlparser = { git = "https://github.com/apache/datafusion-sqlparser-rs", branch = "main", features = ["visitor"] }
 thiserror = "2"
 
 [dev-dependencies]

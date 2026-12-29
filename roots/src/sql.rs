@@ -7,7 +7,7 @@ use std::{
 
 use crate::{
     Finding,
-    model::{Carried, Member, Name, ORGANIZATION, Role, RootModel},
+    model::{Carried, Column, Member, Name, ORGANIZATION, Role, RootModel},
 };
 
 /// The length `PostgreSQL` truncates an identifier to.
@@ -184,10 +184,21 @@ fn scope(table: &str, verb: &str) -> String {
     )
 }
 
+fn has_conflicts(member: &Member) -> bool {
+    !member.data.is_empty()
+}
+
 fn has_extensions(root: &RootModel) -> bool {
     root.members
         .iter()
         .any(|member| member.role == Role::Extension)
+}
+
+/// The columns a conflict table adds to its source's key.
+fn conflict_columns(member: &Member) -> impl Iterator<Item = (&'static str, &Column)> {
+    ["base", "live", "fork"]
+        .into_iter()
+        .flat_map(|side| member.data.iter().map(move |column| (side, column)))
 }
 
 /// A finding for each generated name `PostgreSQL` would truncate.
@@ -195,7 +206,7 @@ pub(crate) fn long_names(roots: &[RootModel]) -> Vec<Finding> {
     let mut names = BTreeSet::new();
     for root in roots {
         let table = &root.name.1;
-        names.extend(["readable", "writable"].map(|prefix| format!("{prefix}_{table}")));
+        names.extend(["readable", "writable", "copy"].map(|prefix| format!("{prefix}_{table}")));
         if has_extensions(root) {
             names.insert(format!("record_{table}_extension_audit_event"));
             names.insert(format!("record_{table}_extension_deletes"));
@@ -203,8 +214,16 @@ pub(crate) fn long_names(roots: &[RootModel]) -> Vec<Finding> {
         }
         for member in &root.members {
             let table = &member.name.1;
+            names.insert(format!("live_{table}"));
             if member.logical.is_some() {
                 names.insert(format!("known_{table}"));
+            }
+            if has_conflicts(member) {
+                names.insert(format!("{table}_conflicts"));
+                names.extend(
+                    conflict_columns(member)
+                        .map(|(side, column)| format!("{side}_{}", column.name)),
+                );
             }
         }
     }
@@ -233,10 +252,11 @@ pub(crate) fn write(roots: &[RootModel]) -> String {
         .map(|member| member.name.0.as_str())
         .filter(|schema| *schema != "public")
         .collect();
+    push!(out, "GRANT USAGE ON SCHEMA authz TO authz_freezer;");
     for schema in schemas {
         push!(
             out,
-            "GRANT USAGE ON SCHEMA {} TO authz_owner, authz_writer;",
+            "GRANT USAGE ON SCHEMA {} TO authz_owner, authz_writer, authz_freezer;",
             ident(schema)
         );
     }
@@ -258,22 +278,37 @@ pub(crate) fn write(roots: &[RootModel]) -> String {
             policies(&mut out, root, member);
             scopes(&mut out, root, member);
             audit(&mut out, root, member);
+            live_view(&mut out, root, member);
+            if has_conflicts(member) {
+                conflicts(&mut out, root, member);
+            }
         }
         if has_extensions(root) {
             extension_deletes(&mut out, root);
         }
+        copy(&mut out, root);
     }
     out
 }
 
 fn privileges(out: &mut String, root: &RootModel) {
+    let tables: Vec<String> = root
+        .members
+        .iter()
+        .map(|member| relation(&member.name))
+        .collect();
+    push!(
+        out,
+        "\nGRANT SELECT, INSERT, DELETE ON {} TO authz_freezer;",
+        tables.join(", ")
+    );
     let read: Vec<String> = root
         .members
         .iter()
         .filter(|member| member.role == Role::Root || !member.carried.is_empty())
         .map(|member| relation(&member.name))
         .collect();
-    push!(out, "\nGRANT SELECT ON {} TO authz_owner;", read.join(", "));
+    push!(out, "GRANT SELECT ON {} TO authz_owner;", read.join(", "));
     if has_extensions(root) {
         let read: Vec<String> = root
             .members
@@ -282,6 +317,14 @@ fn privileges(out: &mut String, root: &RootModel) {
             .map(|member| relation(&member.name))
             .collect();
         push!(out, "GRANT SELECT ON {} TO authz_writer;", read.join(", "));
+    }
+    if let Some((schema, function)) = &root.freeze_check {
+        push!(
+            out,
+            "GRANT EXECUTE ON FUNCTION {}.{}(UUID, UUID) TO authz_freezer;",
+            ident(schema),
+            ident(function)
+        );
     }
 }
 
@@ -969,4 +1012,234 @@ CREATE TRIGGER {} BEFORE DELETE ON {}
         inner(&root.name.1, "extension_deletes"),
         relation(&root.name)
     );
+}
+
+fn live_view(out: &mut String, root: &RootModel, member: &Member) {
+    let view = object(&member.name, "live_", "");
+    let columns = member
+        .columns
+        .iter()
+        .map(|column| ident(&column.name))
+        .collect::<Vec<_>>()
+        .join(", ");
+    push!(
+        out,
+        "\n-- The rows of {} outside every copy.
+CREATE VIEW {view} WITH (security_invoker = true) AS
+SELECT {columns}
+FROM {}
+WHERE {};",
+        member.name.1,
+        relation(&member.name),
+        of_kind(member, "ownable", || {
+            let [namespace, id] = root.root().root_key.each_ref().map(|column| ident(column));
+            format!(
+                "SELECT root.{namespace}, root.{id} FROM {} root WHERE root.{} = 'ownable'::authz.resource_kind",
+                relation(&root.name),
+                ident(&root.kind)
+            )
+        })
+    );
+    if !member.callers.select.is_empty() {
+        push!(
+            out,
+            "GRANT SELECT ON {view} TO {};",
+            member.callers.select.join(", ")
+        );
+    }
+}
+
+fn conflicts(out: &mut String, root: &RootModel, member: &Member) {
+    let source = &member.name.1;
+    let table = object(&member.name, "", "_conflicts");
+    let kind = member.kind.as_deref().unwrap_or("root_kind");
+    let key = list(&member.root_key);
+    let root_key = &root.root().root_key;
+    let type_of = |name: &str| {
+        &member
+            .columns
+            .iter()
+            .find(|column| column.name == name)
+            .expect("a key column is a column")
+            .data_type
+    };
+    push!(
+        out,
+        "\n-- The rows of {source} a refresh left in conflict, with what the base, the live row and the fork hold.
+CREATE TABLE {table} ("
+    );
+    for column in member.root_key.iter().chain(&member.rest) {
+        push!(out, "  {} {} NOT NULL,", ident(column), type_of(column));
+    }
+    push!(
+        out,
+        "  {} authz.resource_kind NOT NULL GENERATED ALWAYS AS ('fork'::authz.resource_kind) STORED,",
+        ident(kind)
+    );
+    for column in ORGANIZATION {
+        push!(out, "  {column} UUID NOT NULL,");
+    }
+    for side in ["base", "live", "fork"] {
+        push!(out, "  {side}_present BOOLEAN NOT NULL,");
+    }
+    for (side, column) in conflict_columns(member) {
+        let collation = column
+            .collation
+            .as_ref()
+            .map_or_else(String::new, |collation| format!(" COLLATE {collation}"));
+        let name = ident(&format!("{side}_{}", column.name));
+        let checks: String = column
+            .checks_on(&name)
+            .map(|check| format!(" CHECK ({check})"))
+            .collect::<Vec<_>>()
+            .concat();
+        push!(out, "  {name} {}{collation}{checks},", column.data_type);
+    }
+    push!(
+        out,
+        "  PRIMARY KEY ({}),",
+        list(member.root_key.iter().chain(&member.rest))
+    );
+    push!(
+        out,
+        "  CHECK ((base_present AND live_present) OR (base_present AND fork_present) OR (live_present AND fork_present)),"
+    );
+    for side in ["base", "live", "fork"] {
+        let absent = member
+            .data
+            .iter()
+            .map(|column| format!("{} IS NULL", ident(&format!("{side}_{}", column.name))))
+            .collect::<Vec<_>>()
+            .join(" AND ");
+        push!(out, "  CHECK ({side}_present OR ({absent})),");
+    }
+    push!(
+        out,
+        "  FOREIGN KEY ({key}, {}, {}) REFERENCES {} ({}, {}, {}) ON DELETE CASCADE
+);
+ALTER TABLE {table} ENABLE ROW LEVEL SECURITY;
+ALTER TABLE {table} FORCE ROW LEVEL SECURITY;
+GRANT SELECT, INSERT, DELETE ON {table} TO authz_freezer;",
+        ident(kind),
+        ORGANIZATION.join(", "),
+        relation(&root.name),
+        list(root_key),
+        ident(&root.kind),
+        ORGANIZATION.join(", "),
+    );
+    conflict_policies(out, root, member);
+}
+
+/// Shows the conflicts of a fork to its readers and lets its writers delete
+/// the ones they resolved.
+fn conflict_policies(out: &mut String, root: &RootModel, member: &Member) {
+    let source = &member.name.1;
+    let bare = format!("{source}_conflicts");
+    let table = object(&member.name, "", "_conflicts");
+    let key = list(&member.root_key);
+    let read = scope(source, "read");
+    if !member.callers.select.is_empty() {
+        push!(
+            out,
+            "GRANT SELECT ON {table} TO {callers};
+CREATE POLICY {} ON {table} FOR SELECT TO {callers}
+  USING (({key}) IN (SELECT * FROM {}()));",
+            inner(&bare, "select"),
+            object(&root.name, "readable_", ""),
+            callers = member.callers.select.join(", "),
+        );
+        let agents = agents(&member.callers.select);
+        if !agents.is_empty() {
+            push!(
+                out,
+                "CREATE POLICY {} ON {table} AS RESTRICTIVE FOR SELECT TO {}\n  USING ({read});",
+                inner(&bare, "scope_read"),
+                agents.join(", ")
+            );
+        }
+    }
+    if !member.callers.update.is_empty() {
+        push!(
+            out,
+            "GRANT DELETE ON {table} TO {callers};
+CREATE POLICY {} ON {table} FOR DELETE TO {callers}
+  USING (({key}) IN (SELECT * FROM {}()));",
+            inner(&bare, "delete"),
+            object(&root.name, "writable_", ""),
+            callers = member.callers.update.join(", "),
+        );
+        let agents = agents(&member.callers.update);
+        if !agents.is_empty() {
+            push!(
+                out,
+                "CREATE POLICY {} ON {table} AS RESTRICTIVE FOR DELETE TO {}\n  USING ({}\n    AND {read});",
+                inner(&bare, "scope_delete"),
+                agents.join(", "),
+                scope(source, "propose")
+            );
+        }
+    }
+}
+
+fn copy(out: &mut String, root: &RootModel) {
+    let function = object(&root.name, "copy_", "");
+    let signature = format!("{function}(UUID, UUID, UUID, UUID, authz.resource_kind, BOOLEAN)");
+    push!(
+        out,
+        "\n-- Copies a row of {} and every row it owns under the key and kind of an existing resource.
+CREATE FUNCTION {function}(
+  source_namespace_id UUID, source_id UUID, target_namespace_id UUID, target_id UUID, target_kind authz.resource_kind, target_archived BOOLEAN
+) RETURNS VOID
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+BEGIN",
+        root.name.1
+    );
+    for member in &root.members {
+        let written: Vec<&Column> = member
+            .columns
+            .iter()
+            .filter(|column| !column.generated)
+            .collect();
+        let values: Vec<String> = written
+            .iter()
+            .map(|column| {
+                let name = &column.name;
+                if *name == member.root_key[0] {
+                    "target_namespace_id".to_owned()
+                } else if *name == member.root_key[1] {
+                    "target_id".to_owned()
+                } else if member.kind.as_ref() == Some(name) {
+                    "target_kind".to_owned()
+                } else if member.own_archive.contains(name) {
+                    "target_archived".to_owned()
+                } else {
+                    format!("source.{}", ident(name))
+                }
+            })
+            .collect();
+        push!(
+            out,
+            "  INSERT INTO {} ({})
+  SELECT {}
+  FROM {} source WHERE source.{} = source_namespace_id AND source.{} = source_id;",
+            relation(&member.name),
+            list(written.iter().map(|column| &column.name)),
+            values.join(", "),
+            relation(&member.name),
+            ident(&member.root_key[0]),
+            ident(&member.root_key[1])
+        );
+    }
+    if let Some((schema, check)) = &root.freeze_check {
+        push!(
+            out,
+            "  IF target_kind IN ('proposal'::authz.resource_kind, 'revision'::authz.resource_kind) THEN
+    PERFORM {}.{}(target_namespace_id, target_id);
+  END IF;",
+            ident(schema),
+            ident(check)
+        );
+    }
+    push!(out, "END\n$$;");
+    owned_function(out, &signature, "authz_freezer", "");
 }

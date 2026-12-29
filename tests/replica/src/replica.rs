@@ -17,9 +17,7 @@ use pg2sqlite_runtime::statement_refusals::Authorizer;
 
 use crate::{
     ColumnKind, HarnessError, Principal, TRANSLATION, TableShape, Verdict, ViewRows,
-    case_fold_functions,
     error::Context,
-    jsonb_functions,
     model::{Line, cells, quote},
 };
 
@@ -88,12 +86,6 @@ impl Replica {
                 target: "an in-memory replica".into(),
                 source,
             })?;
-        jsonb_functions()
-            .register(&mut connection)
-            .context(|| "registering the jsonb functions".into())?;
-        case_fold_functions()
-            .register(&mut connection)
-            .context(|| "registering the case fold functions".into())?;
         register_settings(&mut connection, principal)
             .context(|| "registering the setting functions".into())?;
         let kind = principal.kind();

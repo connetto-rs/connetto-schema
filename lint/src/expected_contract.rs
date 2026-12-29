@@ -112,6 +112,24 @@ const PARENT_KEYS: &[(&str, &str)] = &[
     ),
 ];
 
+/// The key an insert into each table names, checked past the read cap of a caller whose list holds the insert alone.
+const INSERT_ONLY_KEYS: &[(&str, &str)] = &[
+    ("grants", "grants_pkey"),
+    ("installation_blocks", "installation_blocks_pkey"),
+    ("team_members", "team_members_pkey"),
+    ("user_blocks", "user_blocks_pkey"),
+    ("user_grants", "user_grants_pkey"),
+];
+
+/// The parent an insert into each table names, checked past the read cap of a caller whose list holds the insert alone.
+const INSERT_ONLY_PARENTS: &[(&str, &str)] = &[
+    ("resources", "resources_parent_fkey"),
+    (
+        "teams",
+        "teams_organization_namespace_id_organization_id_parent_nam_fkey",
+    ),
+];
+
 /// Applies the caller-bound access and entity-lifetime contract.
 pub(super) fn allow(constrainer: &mut DefaultConstrainer<PgDieselDatabase>) {
     let table = |name| TargetName::new(name, false);
@@ -135,5 +153,23 @@ pub(super) fn allow(constrainer: &mut DefaultConstrainer<PgDieselDatabase>) {
     // Parent-key existence is accepted where authorization does not expose parent contents.
     for (name, key) in PARENT_KEYS {
         constrainer.allow_foreign_key("foreign_key_existence_oracle", table(name), key);
+    }
+    // The insert policies admit only rows the caller holds the authority to write, so it learns whether such a row exists.
+    for (name, key) in INSERT_ONLY_KEYS {
+        constrainer.allow_index("unique_key_existence_oracle", table(name), key);
+    }
+    for (name, key) in INSERT_ONLY_PARENTS {
+        constrainer.allow_foreign_key("foreign_key_existence_oracle", table(name), key);
+    }
+    // A registration code is redeemed by its secret alone, and a repeated hash tells of a code only to who knows that hash.
+    for rule in [
+        "unique_key_existence_oracle",
+        "unscoped_unique_constraint_on_row_level_security_table",
+    ] {
+        constrainer.allow_index(
+            rule,
+            table("app_registration_codes"),
+            "app_registration_codes_code_hash_key",
+        );
     }
 }

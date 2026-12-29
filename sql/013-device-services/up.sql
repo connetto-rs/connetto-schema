@@ -4,8 +4,8 @@ GRANT UPDATE (id) ON users TO authz_owner;
 CREATE DOMAIN authz.clock_duration AS INTERVAL
   CHECK (VALUE >= INTERVAL '0' AND date_trunc('month', VALUE) = INTERVAL '0' AND date_trunc('day', VALUE) = INTERVAL '0');
 
--- Validates scope syntax and requires read access for each write permission during device enrolment
--- and renewal.
+-- Validates scope syntax and requires read access for each update and delete permission during device
+-- enrolment and renewal.
 CREATE FUNCTION authz_private.check_device_scope(device_scope TEXT) RETURNS VOID
 LANGUAGE plpgsql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
@@ -14,9 +14,9 @@ BEGIN
     RAISE EXCEPTION 'invalid device scope' USING ERRCODE = 'check_violation';
   END IF;
   IF EXISTS (SELECT 1 FROM unnest(string_to_array(device_scope, ',')) AS entries(entry)
-    WHERE split_part(entry, ':', 2) IN ('insert', 'update', 'delete')
+    WHERE split_part(entry, ':', 2) IN ('update', 'delete')
       AND (NOT ((split_part(entry, ':', 1) || ':read') = ANY(string_to_array(device_scope, ','))))) THEN
-    RAISE EXCEPTION 'write entries require a read entry on the same table' USING ERRCODE = 'check_violation';
+    RAISE EXCEPTION 'update and delete entries require a read entry on the same table' USING ERRCODE = 'check_violation';
   END IF;
 END
 $$;

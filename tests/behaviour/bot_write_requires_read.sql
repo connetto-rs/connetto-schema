@@ -2,7 +2,7 @@
 SET search_path = public, test_tools;
 BEGIN;
 \ir ../fixture.sql
-SELECT plan(7);
+SELECT plan(12);
 SELECT pg_temp.provision('10000000-0000-7000-8000-000000000001');
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000001');
 SET ROLE authenticated;
@@ -35,13 +35,26 @@ SELECT set_config('app.app_namespace_id', pg_temp.namespace_of('10000000-0000-70
 SELECT set_config('app.app_id', '20000000-0000-7000-8000-000000000001', true);
 SELECT set_config('app.installation_namespace_id', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001')::text, true);
 SELECT set_config('app.installation_id', '90000000-0000-7000-8000-000000000001', true);
-SELECT set_config('app.bot_list', 'resources:read,users:read,installation_blocks:insert,installation_blocks:update,installation_blocks:delete', true);
+SELECT set_config('app.bot_list', 'resources:read,users:read,app_installations:read,installation_blocks:insert,installation_blocks:update,installation_blocks:delete', true);
+INSERT INTO agent_consents (user_id, installation_namespace_id, installation_id, organization_namespace_id, organization_id)
+SELECT '10000000-0000-7000-8000-000000000001', namespace_id, id, organization_namespace_id, organization_id FROM app_installations;
+SAVEPOINT blind_insert;
+SET ROLE delegated;
+SELECT lives_ok($query$INSERT INTO installation_blocks (organization_namespace_id, organization_id, installation_namespace_id, installation_id)
+  VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '90000000-0000-7000-8000-000000000002')$query$,
+  'write-only delegated caller can insert');
+SELECT is((SELECT count(*) FROM installation_blocks), 0::BIGINT, 'write-only delegated caller reads no row');
+ROLLBACK TO SAVEPOINT blind_insert;
 SET ROLE bot_installation;
 SAVEPOINT blind_insert;
-SELECT throws_ok($query$INSERT INTO installation_blocks (organization_namespace_id, organization_id, installation_namespace_id, installation_id)
+SELECT lives_ok($query$INSERT INTO installation_blocks (organization_namespace_id, organization_id, installation_namespace_id, installation_id)
   VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '90000000-0000-7000-8000-000000000002')$query$,
-  '42501', NULL, 'write-only bot cannot insert');
+  'write-only bot can insert');
+SELECT is((SELECT count(*) FROM installation_blocks), 0::BIGINT, 'write-only bot reads no row');
 ROLLBACK TO SAVEPOINT blind_insert;
+SELECT throws_ok($query$INSERT INTO installation_blocks (organization_namespace_id, organization_id, installation_namespace_id, installation_id)
+  VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '90000000-0000-7000-8000-000000000002') RETURNING installation_id$query$,
+  '42501', NULL, 'write-only bot cannot insert with a returned row');
 SELECT set_config('app.bot_list', 'resources:read,users:read,app_installations:read,installation_blocks:read,installation_blocks:insert,installation_blocks:update,installation_blocks:delete', true);
 SELECT lives_ok($query$INSERT INTO installation_blocks (organization_namespace_id, organization_id, installation_namespace_id, installation_id)
   VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '90000000-0000-7000-8000-000000000002')$query$,
@@ -64,9 +77,14 @@ RESET ROLE;
 SELECT is_empty($query$
   SELECT tablename, policyname FROM pg_policies
   WHERE schemaname = 'public' AND policyname = tablename || '_bot_' || lower(cmd)
-    AND cmd IN ('INSERT', 'UPDATE', 'DELETE')
+    AND cmd IN ('UPDATE', 'DELETE')
     AND (coalesce(qual, with_check) NOT LIKE '%list_allows(''' || tablename || '''::text, ''read''::authz.list_verb)%'
       OR (with_check IS NOT NULL AND with_check NOT LIKE '%list_allows(''' || tablename || '''::text, ''read''::authz.list_verb)%'))
-$query$, 'every bot write cap requires its table read entry');
+$query$, 'every bot update and delete cap requires its table read entry');
+SELECT is_empty($query$
+  SELECT tablename, policyname FROM pg_policies
+  WHERE schemaname = 'public' AND policyname = tablename || '_bot_insert'
+    AND (with_check NOT LIKE '%list_allows(''' || tablename || '''::text, ''insert''::authz.list_verb)%' OR with_check LIKE '%''read''%')
+$query$, 'every bot insert cap requires its table insert entry alone');
 SELECT * FROM finish();
 ROLLBACK;

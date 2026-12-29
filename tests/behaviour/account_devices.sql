@@ -66,8 +66,9 @@ SELECT ok((SELECT unrestricted FROM device_enrolments),'wildcard scope sets unre
 SELECT is((SELECT count(*) FROM device_enrolment_scopes),0::bigint,'wildcard scope clears child rows');
 SELECT throws_ok($query$INSERT INTO device_enrolment_scopes(enrolment_id,table_name,verb) VALUES (sha256('public key'::bytea),'resources','read')$query$,'23503',NULL,'unrestricted enrolment refuses child scope');
 SET ROLE enrolment_service;
+SELECT lives_ok($query$SELECT authz.renew_device(sha256('public key'::bytea),'10000000-0000-7000-8000-000000000001','30000000-0000-7000-8000-000000000001','resources:insert')$query$,'device scope admits an insert without a read');
 SELECT authz.renew_device(sha256('public key'::bytea),'10000000-0000-7000-8000-000000000001','30000000-0000-7000-8000-000000000001','');
-SELECT throws_ok($query$SELECT authz.renew_device(sha256('public key'::bytea),'10000000-0000-7000-8000-000000000001','30000000-0000-7000-8000-000000000001','resources:update')$query$,'23514',NULL,'device scope refuses blind writes');
+SELECT throws_ok($query$SELECT authz.renew_device(sha256('public key'::bytea),'10000000-0000-7000-8000-000000000001','30000000-0000-7000-8000-000000000001','resources:update')$query$,'23514',NULL,'device scope refuses blind updates');
 RESET ROLE;
 SELECT ok((SELECT NOT unrestricted FROM device_enrolments),'empty scope is restricted');
 SELECT is((SELECT count(*) FROM device_enrolment_scopes),0::bigint,'empty scope grants no verbs');

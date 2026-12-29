@@ -5,7 +5,7 @@ CREATE POLICY connetto_file_manifests_bot_read ON connetto_file_manifests AS RES
   USING ((SELECT authz.list_allows('connetto_file_manifests', 'read'::authz.list_verb)));
 
 CREATE POLICY connetto_file_manifests_bot_insert ON connetto_file_manifests AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('connetto_file_manifests', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_file_manifests', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('connetto_file_manifests', 'insert'::authz.list_verb)));
 
 CREATE POLICY connetto_file_manifests_bot_update ON connetto_file_manifests AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('connetto_file_manifests', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_file_manifests', 'read'::authz.list_verb)))
@@ -27,7 +27,7 @@ CREATE POLICY connetto_file_manifest_chunks_bot_read ON connetto_file_manifest_c
   USING ((SELECT authz.list_allows('connetto_file_manifest_chunks', 'read'::authz.list_verb)));
 
 CREATE POLICY connetto_file_manifest_chunks_bot_insert ON connetto_file_manifest_chunks AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('connetto_file_manifest_chunks', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_file_manifest_chunks', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('connetto_file_manifest_chunks', 'insert'::authz.list_verb)));
 
 CREATE POLICY connetto_file_manifest_chunks_bot_update ON connetto_file_manifest_chunks AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('connetto_file_manifest_chunks', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_file_manifest_chunks', 'read'::authz.list_verb)))
@@ -49,7 +49,7 @@ CREATE POLICY connetto_file_chunks_bot_read ON connetto_file_chunks AS RESTRICTI
   USING ((SELECT authz.list_allows('connetto_file_chunks', 'read'::authz.list_verb)));
 
 CREATE POLICY connetto_file_chunks_bot_insert ON connetto_file_chunks AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('connetto_file_chunks', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_file_chunks', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('connetto_file_chunks', 'insert'::authz.list_verb)));
 
 CREATE POLICY connetto_file_chunks_bot_update ON connetto_file_chunks AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('connetto_file_chunks', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_file_chunks', 'read'::authz.list_verb)))
@@ -71,7 +71,7 @@ CREATE POLICY connetto_file_traffic_days_bot_read ON connetto_file_traffic_days 
   USING ((SELECT authz.list_allows('connetto_file_traffic_days', 'read'::authz.list_verb)));
 
 CREATE POLICY connetto_file_traffic_days_bot_insert ON connetto_file_traffic_days AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('connetto_file_traffic_days', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_file_traffic_days', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('connetto_file_traffic_days', 'insert'::authz.list_verb)));
 
 CREATE POLICY connetto_file_traffic_days_bot_update ON connetto_file_traffic_days AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('connetto_file_traffic_days', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_file_traffic_days', 'read'::authz.list_verb)))
@@ -93,7 +93,7 @@ CREATE POLICY connetto_file_principal_keys_bot_read ON connetto_file_principal_k
   USING ((SELECT authz.list_allows('connetto_file_principal_keys', 'read'::authz.list_verb)));
 
 CREATE POLICY connetto_file_principal_keys_bot_insert ON connetto_file_principal_keys AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('connetto_file_principal_keys', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_file_principal_keys', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('connetto_file_principal_keys', 'insert'::authz.list_verb)));
 
 CREATE POLICY connetto_file_principal_keys_bot_update ON connetto_file_principal_keys AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('connetto_file_principal_keys', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_file_principal_keys', 'read'::authz.list_verb)))
@@ -115,7 +115,7 @@ CREATE POLICY connetto_file_attachments_bot_read ON connetto_file_attachments AS
   USING ((SELECT authz.list_allows('connetto_file_attachments', 'read'::authz.list_verb)));
 
 CREATE POLICY connetto_file_attachments_bot_insert ON connetto_file_attachments AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('connetto_file_attachments', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_file_attachments', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('connetto_file_attachments', 'insert'::authz.list_verb)));
 
 CREATE POLICY connetto_file_attachments_bot_update ON connetto_file_attachments AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('connetto_file_attachments', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_file_attachments', 'read'::authz.list_verb)))

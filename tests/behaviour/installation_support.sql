@@ -47,7 +47,7 @@ SELECT is((SELECT count(*) FROM app_installations), 0::bigint, 'delegated withou
 RESET ROLE;
 SELECT set_config('app.bot_list', '', true);
 SET ROLE bot;
-SELECT is((SELECT count(*) FROM app_installations), 0::bigint, 'bot registry reads retain the list cap');
+SELECT is((SELECT count(*) FROM app_installations), 2::bigint, 'a bot reads its own app''s installations without a list entry');
 RESET ROLE;
 SET CONSTRAINTS ALL IMMEDIATE;
 SELECT * FROM finish();

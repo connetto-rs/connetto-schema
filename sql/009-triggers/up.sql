@@ -984,18 +984,19 @@ CREATE CONSTRAINT TRIGGER agent_consents_allocation_update AFTER UPDATE ON agent
   WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION authz_write.check_consent_allocation();
 
 -- Checks registration code writes for expiry within one hour and at most one live code per app.
+-- The issuing client's clock may be five minutes off, and redemption takes a code until five minutes past its expiry.
 CREATE FUNCTION authz_write.check_registration_code() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
   UPDATE public.apps SET name = name WHERE namespace_id = NEW.app_namespace_id AND id = NEW.app_id;
-  IF NEW.expires_at <= now() OR NEW.expires_at > now() + interval '1 hour' THEN
+  IF NEW.expires_at < now() - interval '5 minutes' OR NEW.expires_at > now() + interval '1 hour 5 minutes' THEN
     RAISE EXCEPTION 'registration codes expire within one hour' USING ERRCODE = 'check_violation';
   END IF;
   IF EXISTS (
     SELECT 1 FROM public.app_registration_codes code
     WHERE code.app_namespace_id = NEW.app_namespace_id AND code.app_id = NEW.app_id
       AND (code.namespace_id, code.id) <> (NEW.namespace_id, NEW.id)
-      AND code.expires_at > now()
+      AND code.expires_at >= now() - interval '5 minutes'
   ) THEN
     RAISE EXCEPTION 'an app has at most one live registration code' USING ERRCODE = 'check_violation';
   END IF;

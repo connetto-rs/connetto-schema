@@ -1,0 +1,282 @@
+//! Generates the SQL that versions an application's roots, from a
+//! `pg_diesel` read of the applied application schema.
+//!
+//! A root is a table holding one row per live resource and per copy of it. The
+//! tables it owns are found through their keys, and an application declares
+//! only what its keys cannot say, the [`ReadCarrying`] references.
+//! [`generate()`] writes the policies, freeze guards, scope policies and audit
+//! triggers as one SQL slice, which the application commits. [`check()`]
+//! reports the keys the generator cannot build on.
+
+mod model;
+mod sql;
+
+use std::fmt;
+
+use pg_diesel::PgDieselDatabase;
+use sql_traits::errors::LookupError;
+
+/// A table holding one row per live resource and per copy of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Root {
+    pub(crate) schema: String,
+    pub(crate) table: String,
+}
+
+impl Root {
+    /// The root table `table` of `schema`.
+    pub fn new(schema: impl Into<String>, table: impl Into<String>) -> Self {
+        Self {
+            schema: schema.into(),
+            table: table.into(),
+        }
+    }
+}
+
+/// A frozen reference of an owned table that admits the readers of its root to
+/// the revision it names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReadCarrying {
+    pub(crate) schema: String,
+    pub(crate) table: String,
+    pub(crate) foreign_key: String,
+}
+
+impl ReadCarrying {
+    /// The reference held by the constraint `foreign_key` of `table`.
+    pub fn new(
+        schema: impl Into<String>,
+        table: impl Into<String>,
+        foreign_key: impl Into<String>,
+    ) -> Self {
+        Self {
+            schema: schema.into(),
+            table: table.into(),
+            foreign_key: foreign_key.into(),
+        }
+    }
+}
+
+/// What an application declares about its roots.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Declarations {
+    pub(crate) roots: Vec<Root>,
+    pub(crate) read_carrying: Vec<ReadCarrying>,
+}
+
+impl Declarations {
+    /// Adds a root.
+    #[must_use]
+    pub fn with_root(mut self, root: Root) -> Self {
+        self.roots.push(root);
+        self
+    }
+
+    /// Adds a read-carrying reference.
+    #[must_use]
+    pub fn with_read_carrying(mut self, reference: ReadCarrying) -> Self {
+        self.read_carrying.push(reference);
+        self
+    }
+}
+
+/// A key or declaration the generator cannot build on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Finding {
+    /// The declared root is no table of the read.
+    MissingRoot {
+        /// The declared table.
+        root: String,
+    },
+    /// The root lacks one of the keys every root holds.
+    IncompleteRoot {
+        /// The root table.
+        root: String,
+        /// The key it lacks.
+        missing: &'static str,
+    },
+    /// A table references a root with its own kind column, but its primary key
+    /// does not start with that root's key.
+    KeyWithoutRoot {
+        /// The table.
+        table: String,
+        /// The foreign key onto the root.
+        foreign_key: String,
+    },
+    /// A table's primary key starts with a root's key, but no foreign key
+    /// checks that key together with the root's kind.
+    OwnershipWithoutKind {
+        /// The table.
+        table: String,
+        /// The root its primary key starts with.
+        root: String,
+    },
+    /// A copied table lacks `organization_namespace_id` or `organization_id`.
+    WithoutOrganization {
+        /// The table.
+        table: String,
+    },
+    /// Several foreign keys declare the ownership of one table.
+    SeveralOwners {
+        /// The table.
+        table: String,
+        /// The foreign keys.
+        foreign_keys: Vec<String>,
+    },
+    /// A table shared between owners does not reference `resources` with the
+    /// key and kind of its owner.
+    SharedWithoutKind {
+        /// The table.
+        table: String,
+    },
+    /// Two roots own rows of one shared table, which the generated policies
+    /// cannot tell apart.
+    SharedBetweenRoots {
+        /// The table.
+        table: String,
+    },
+    /// The declared read-carrying reference is no foreign key of an owned
+    /// table onto a declared root.
+    MissingReference {
+        /// The table.
+        table: String,
+        /// The declared constraint.
+        foreign_key: String,
+    },
+    /// A read-carrying reference does not pin its target's kind to `revision`
+    /// through a constant generated column.
+    ReferenceNotFrozen {
+        /// The table.
+        table: String,
+        /// The foreign key.
+        foreign_key: String,
+    },
+    /// A foreign key leaving the copied rows of a root deletes or changes them
+    /// with the row it references, frozen ones included.
+    DeleteActionLeavingRoot {
+        /// The table.
+        table: String,
+        /// The foreign key.
+        foreign_key: String,
+    },
+    /// Foreign keys checked immediately form a cycle, so no order of tables
+    /// copies the root.
+    Cycle {
+        /// The tables of the cycle and those that wait on it.
+        tables: Vec<String>,
+    },
+    /// A generated name exceeds the 63 bytes `PostgreSQL` keeps.
+    LongName {
+        /// The name.
+        name: String,
+    },
+}
+
+impl fmt::Display for Finding {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::MissingRoot { root } => write!(formatter, "the root {root} is no table"),
+            Self::IncompleteRoot { root, missing } => {
+                write!(formatter, "the root {root} lacks {missing}")
+            }
+            Self::KeyWithoutRoot { table, foreign_key } => write!(
+                formatter,
+                "the primary key of {table} does not start with the root key its foreign key {foreign_key} holds"
+            ),
+            Self::OwnershipWithoutKind { table, root } => write!(
+                formatter,
+                "the primary key of {table} starts with the key of {root}, but no foreign key checks it with the root's kind"
+            ),
+            Self::SeveralOwners {
+                table,
+                foreign_keys,
+            } => write!(
+                formatter,
+                "{table} declares its ownership through {}",
+                foreign_keys.join(", ")
+            ),
+            Self::WithoutOrganization { table } => write!(
+                formatter,
+                "{table} lacks organization_namespace_id or organization_id"
+            ),
+            Self::SharedWithoutKind { table } => write!(
+                formatter,
+                "the shared table {table} does not reference resources with its owner's key and kind"
+            ),
+            Self::SharedBetweenRoots { table } => {
+                write!(formatter, "several roots own rows of {table}")
+            }
+            Self::MissingReference { table, foreign_key } => write!(
+                formatter,
+                "the read-carrying {foreign_key} of {table} is no foreign key of an owned table onto a root"
+            ),
+            Self::ReferenceNotFrozen { table, foreign_key } => write!(
+                formatter,
+                "the read-carrying {foreign_key} of {table} does not pin its target to a revision"
+            ),
+            Self::DeleteActionLeavingRoot { table, foreign_key } => write!(
+                formatter,
+                "the foreign key {foreign_key} of {table} leaves its root, so its delete action must be RESTRICT or NO ACTION"
+            ),
+            Self::Cycle { tables } => write!(
+                formatter,
+                "immediate foreign keys between {} form a cycle",
+                tables.join(", ")
+            ),
+            Self::LongName { name } => {
+                write!(formatter, "the generated name {name} exceeds 63 bytes")
+            }
+        }
+    }
+}
+
+/// Why no SQL was generated.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum Error {
+    /// The read does not resolve one of its own objects.
+    #[error(transparent)]
+    Lookup(#[from] LookupError),
+    /// The schema or the declarations do not pass [`check()`].
+    #[error("{}", .0.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n"))]
+    Findings(Vec<Finding>),
+}
+
+/// The findings on the roots `declarations` names in `database`, none when
+/// [`generate()`] can write their slice.
+///
+/// # Errors
+///
+/// Returns [`Error::Lookup`] when the read does not resolve one of its own
+/// objects.
+pub fn check(
+    database: &PgDieselDatabase,
+    declarations: &Declarations,
+) -> Result<Vec<Finding>, Error> {
+    let (roots, mut findings) = model::read(database, declarations)?;
+    findings.extend(sql::long_names(&roots));
+    Ok(findings)
+}
+
+/// The SQL slice versioning the roots `declarations` names in `database`, to
+/// apply after the slices that create their tables.
+///
+/// For each root `r` the slice holds `readable_r()` and `writable_r()`, the
+/// keys the caller reads and writes. An application linting the slice declares
+/// `writable_r()` within `readable_r()`, and `writable_r_forks()` of a root
+/// with typed tables within `writable_r()`.
+///
+/// # Errors
+///
+/// Returns [`Error::Findings`] with what [`check()`] reports, or
+/// [`Error::Lookup`] when the read does not resolve one of its own objects.
+pub fn generate(database: &PgDieselDatabase, declarations: &Declarations) -> Result<String, Error> {
+    let (roots, mut findings) = model::read(database, declarations)?;
+    findings.extend(sql::long_names(&roots));
+    if findings.is_empty() {
+        Ok(sql::write(&roots))
+    } else {
+        Err(Error::Findings(findings))
+    }
+}

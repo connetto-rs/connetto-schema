@@ -1,0 +1,741 @@
+//! The roots of a schema and the tables copied with them, read from its keys.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+
+use pg_diesel::PgDieselDatabase;
+use sql_traits::{errors::LookupError, prelude::*, structs::ConstraintDeferral};
+use sqlparser::ast::ReferentialAction;
+
+use crate::{Declarations, Finding};
+
+/// The roles requests reach application tables as.
+pub(crate) const CALLERS: [&str; 4] = ["authenticated", "anon", "bot_installation", "delegated"];
+
+/// The columns naming a row's organization, which the core's audit functions
+/// read by these names.
+pub(crate) const ORGANIZATION: [&str; 2] = ["organization_namespace_id", "organization_id"];
+
+/// A schema and a table name.
+pub(crate) type Name = (String, String);
+
+#[derive(Debug, Clone)]
+pub(crate) struct Column {
+    pub(crate) name: String,
+    nullable: bool,
+    generated: bool,
+    /// The literal a constant generated column holds.
+    constant: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct ForeignKey {
+    pub(crate) name: String,
+    pub(crate) target: Name,
+    /// The host columns beside the columns they reference.
+    pub(crate) pairs: Vec<(String, String)>,
+    immediate: bool,
+    /// Whether a deleted target deletes or changes the referencing row.
+    changes_on_delete: bool,
+}
+
+impl ForeignKey {
+    /// The host column referencing `target`.
+    pub(crate) fn host_of(&self, target: &str) -> Option<&str> {
+        self.pairs
+            .iter()
+            .find(|(_, referenced)| referenced == target)
+            .map(|(host, _)| host.as_str())
+    }
+
+    /// The host columns referencing each of `targets`, when all are referenced.
+    fn hosts_of(&self, targets: &[String]) -> Option<Vec<String>> {
+        targets
+            .iter()
+            .map(|target| self.host_of(target).map(str::to_owned))
+            .collect()
+    }
+
+    fn has_host(&self, column: &str) -> bool {
+        self.pairs.iter().any(|(host, _)| host == column)
+    }
+}
+
+/// The callers holding each privilege on a table.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Callers {
+    pub(crate) select: Vec<&'static str>,
+    pub(crate) insert: Vec<&'static str>,
+    pub(crate) update: Vec<&'static str>,
+    pub(crate) delete: Vec<&'static str>,
+}
+
+#[derive(Debug, Clone)]
+struct Table {
+    name: Name,
+    columns: Vec<Column>,
+    primary_key: Vec<String>,
+    foreign_keys: Vec<ForeignKey>,
+    callers: Callers,
+    /// Tables a caller agent can name through a column it inserts or updates.
+    insert_targets: BTreeSet<String>,
+    update_targets: BTreeSet<String>,
+}
+
+impl Table {
+    fn column(&self, name: &str) -> Option<&Column> {
+        self.columns.iter().find(|column| column.name == name)
+    }
+
+    /// The literal `column` holds in every row, without its cast.
+    fn constant(&self, column: &str) -> Option<&str> {
+        let constant = self.column(column)?.constant.as_deref()?;
+        constant.strip_prefix('\'')?.split('\'').next()
+    }
+}
+
+/// How a copied table relates to its root.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Role {
+    /// The root itself.
+    Root,
+    /// Its primary key starts with the root key, and it holds the root's kind.
+    Owned,
+    /// Its whole primary key is the root key, and it holds no kind.
+    Extension,
+    /// Its rows belong to the root and to other owners.
+    Shared,
+}
+
+/// The logical key of a row that callers mint.
+#[derive(Debug, Clone)]
+pub(crate) struct LogicalKey {
+    pub(crate) namespace: String,
+    pub(crate) id: String,
+}
+
+/// A read-carrying reference held by a copied table.
+#[derive(Debug, Clone)]
+pub(crate) struct Carried {
+    pub(crate) root: Name,
+    pub(crate) columns: [String; 2],
+    pub(crate) nullable: bool,
+}
+
+/// A table copied with its root, the root included.
+#[derive(Debug, Clone)]
+pub(crate) struct Member {
+    pub(crate) name: Name,
+    pub(crate) role: Role,
+    /// The columns holding the root key.
+    pub(crate) root_key: [String; 2],
+    /// The column holding the root's kind, absent on extensions.
+    pub(crate) kind: Option<String>,
+    pub(crate) logical: Option<LogicalKey>,
+    /// Every column following an archive state.
+    pub(crate) archive: BTreeSet<String>,
+    pub(crate) carried: Vec<Carried>,
+    pub(crate) callers: Callers,
+    pub(crate) insert_targets: BTreeSet<String>,
+    pub(crate) update_targets: BTreeSet<String>,
+}
+
+/// A root with the tables copied with it, in an order that satisfies their
+/// immediate foreign keys, the root among them.
+#[derive(Debug, Clone)]
+pub(crate) struct RootModel {
+    pub(crate) name: Name,
+    pub(crate) kind: String,
+    pub(crate) live: [String; 2],
+    pub(crate) members: Vec<Member>,
+}
+
+impl RootModel {
+    pub(crate) fn root(&self) -> &Member {
+        self.members
+            .iter()
+            .find(|member| member.role == Role::Root)
+            .expect("a root is copied with itself")
+    }
+}
+
+fn shown((schema, table): &Name) -> String {
+    format!("{schema}.{table}")
+}
+
+/// The foreign keys `table` holds.
+fn foreign_keys(
+    table: &<PgDieselDatabase as DatabaseLike>::Table,
+    database: &PgDieselDatabase,
+) -> Result<Vec<ForeignKey>, LookupError> {
+    let mut foreign_keys = Vec::new();
+    for key in table.foreign_keys(database)? {
+        let target = key.referenced_table(database)?;
+        foreign_keys.push(ForeignKey {
+            name: key
+                .constraint_name(database)?
+                .map_or_else(String::new, std::borrow::Cow::into_owned),
+            target: (
+                target
+                    .stored_table_schema()
+                    .map_or_else(|| "public".to_owned(), std::borrow::Cow::into_owned),
+                target.stored_table_name().into_owned(),
+            ),
+            pairs: key
+                .host_columns(database)?
+                .zip(key.referenced_columns(database)?)
+                .map(|(host, referenced)| {
+                    (
+                        host.stored_column_name().into_owned(),
+                        referenced.stored_column_name().into_owned(),
+                    )
+                })
+                .collect(),
+            immediate: key.deferral(database) == ConstraintDeferral::NotDeferrable,
+            changes_on_delete: !matches!(
+                key.on_delete(database),
+                ReferentialAction::Restrict | ReferentialAction::NoAction
+            ),
+        });
+    }
+    Ok(foreign_keys)
+}
+
+/// Reads every table of `database`.
+fn tables(database: &PgDieselDatabase) -> Result<BTreeMap<Name, Table>, LookupError> {
+    let mut tables = BTreeMap::new();
+    for table in database.tables() {
+        let name = (
+            table
+                .stored_table_schema()
+                .map_or_else(|| "public".to_owned(), std::borrow::Cow::into_owned),
+            table.stored_table_name().into_owned(),
+        );
+        let mut columns = Vec::new();
+        for column in table.columns(database)? {
+            columns.push(Column {
+                name: column.stored_column_name().into_owned(),
+                nullable: column.is_nullable(database)?,
+                generated: column.generation_expression().is_some(),
+                constant: column.generated_constant().map(ToString::to_string),
+            });
+        }
+        let foreign_keys = foreign_keys(table, database)?;
+        let mut callers = Callers::default();
+        let mut insert_targets = BTreeSet::new();
+        let mut update_targets = BTreeSet::new();
+        for caller in CALLERS {
+            let Some(role) = database.role(caller) else {
+                continue;
+            };
+            let held = table.privileges(role, database)?;
+            if held.select.on_any_column() {
+                callers.select.push(caller);
+            }
+            if held.insert.on_any_column() {
+                callers.insert.push(caller);
+            }
+            if held.update.on_any_column() {
+                callers.update.push(caller);
+            }
+            if held.delete {
+                callers.delete.push(caller);
+            }
+            if !matches!(caller, "bot_installation" | "delegated") {
+                continue;
+            }
+            for (key, read) in table.foreign_keys(database)?.zip(&foreign_keys) {
+                if read.target == name {
+                    continue;
+                }
+                for column in key.host_columns(database)? {
+                    if held.insert.on_column(column) {
+                        insert_targets.insert(read.target.1.clone());
+                    }
+                    if held.update.on_column(column) {
+                        update_targets.insert(read.target.1.clone());
+                    }
+                }
+            }
+        }
+        let primary_key = table
+            .primary_key_columns(database)?
+            .map(|column| column.stored_column_name().into_owned())
+            .collect();
+        tables.insert(
+            name.clone(),
+            Table {
+                name,
+                columns,
+                primary_key,
+                foreign_keys,
+                callers,
+                insert_targets,
+                update_targets,
+            },
+        );
+    }
+    Ok(tables)
+}
+
+fn resources() -> Name {
+    ("public".to_owned(), "resources".to_owned())
+}
+
+/// Every column that follows `resources.archived` through a chain of foreign
+/// keys.
+fn archive_columns(tables: &BTreeMap<Name, Table>) -> HashSet<(Name, String)> {
+    let mut found = HashSet::from([(resources(), "archived".to_owned())]);
+    loop {
+        let before = found.len();
+        for table in tables.values() {
+            for key in &table.foreign_keys {
+                for (host, referenced) in &key.pairs {
+                    if found.contains(&(key.target.clone(), referenced.clone())) {
+                        found.insert((table.name.clone(), host.clone()));
+                    }
+                }
+            }
+        }
+        if found.len() == before {
+            return found;
+        }
+    }
+}
+
+/// The keys of a root table every member is read against.
+struct RootKeys {
+    name: Name,
+    key: [String; 2],
+    kind: String,
+    live: [String; 2],
+}
+
+/// The two columns of `columns` when there are exactly two.
+fn pair(columns: &[String]) -> Option<[String; 2]> {
+    <[String; 2]>::try_from(columns.to_vec()).ok()
+}
+
+/// The foreign key of `table` onto the key and kind of a resource.
+fn resource_key(table: &Table) -> Option<&ForeignKey> {
+    table.foreign_keys.iter().find(|key| {
+        key.target == resources()
+            && ["namespace_id", "id", "kind", "organization_id"]
+                .iter()
+                .all(|column| key.host_of(column).is_some())
+    })
+}
+
+fn root_keys(
+    tables: &BTreeMap<Name, Table>,
+    declarations: &Declarations,
+    findings: &mut Vec<Finding>,
+) -> Vec<RootKeys> {
+    let mut roots = Vec::new();
+    for declared in &declarations.roots {
+        let name = (declared.schema.clone(), declared.table.clone());
+        let Some(table) = tables.get(&name) else {
+            findings.push(Finding::MissingRoot { root: shown(&name) });
+            continue;
+        };
+        let mut lacks = |missing| {
+            findings.push(Finding::IncompleteRoot {
+                root: shown(&name),
+                missing,
+            });
+        };
+        let Some(key) = pair(&table.primary_key) else {
+            lacks("a primary key of one namespace and one id");
+            continue;
+        };
+        let Some(resource) = resource_key(table).filter(|resource| {
+            resource.host_of("namespace_id") == Some(&key[0])
+                && resource.host_of("id") == Some(&key[1])
+        }) else {
+            lacks("a foreign key onto the organization, key and kind of its resource");
+            continue;
+        };
+        let kind = resource.host_of("kind").expect("checked above").to_owned();
+        let live = table.foreign_keys.iter().find_map(|candidate| {
+            let constant = candidate.host_of(&kind)?;
+            if candidate.target != name
+                || table.constant(constant) != Some("ownable")
+                || candidate.pairs.len() != 5
+                || ORGANIZATION
+                    .iter()
+                    .any(|column| candidate.host_of(column) != Some(column))
+            {
+                return None;
+            }
+            pair(&candidate.hosts_of(&key)?)
+        });
+        let Some(live) = live else {
+            lacks(
+                "a foreign key onto the key, kind and organization of its live row through a constant `ownable` kind",
+            );
+            continue;
+        };
+        roots.push(RootKeys {
+            name,
+            key,
+            kind,
+            live,
+        });
+    }
+    roots
+}
+
+/// How `table` belongs to `root`, with its root key and kind columns.
+fn membership(
+    table: &Table,
+    root: &RootKeys,
+    findings: &mut Vec<Finding>,
+) -> Option<(Role, [String; 2], Option<String>)> {
+    if table.name == root.name {
+        return Some((Role::Root, root.key.clone(), Some(root.kind.clone())));
+    }
+    let mut owners = Vec::new();
+    let mut prefix = None;
+    for key in &table.foreign_keys {
+        if key.target != root.name {
+            continue;
+        }
+        let Some(hosts) = key.hosts_of(&root.key) else {
+            continue;
+        };
+        let starts = table.primary_key.starts_with(&hosts);
+        if starts {
+            prefix = pair(&hosts);
+        }
+        if let Some(kind) = key.host_of(&root.kind) {
+            if table.column(kind).is_some_and(|column| column.generated) {
+                if starts {
+                    // Rows under one fixed kind, such as a fork's conflicts, are never copied.
+                    return None;
+                }
+            } else if starts {
+                owners.push((key.name.clone(), kind.to_owned()));
+            } else {
+                findings.push(Finding::KeyWithoutRoot {
+                    table: shown(&table.name),
+                    foreign_key: key.name.clone(),
+                });
+            }
+        }
+    }
+    let root_key = prefix?;
+    if owners.len() > 1 {
+        findings.push(Finding::SeveralOwners {
+            table: shown(&table.name),
+            foreign_keys: owners.into_iter().map(|(name, _)| name).collect(),
+        });
+        return None;
+    }
+    match owners.pop() {
+        Some((_, kind)) => Some((Role::Owned, root_key, Some(kind))),
+        None if table.primary_key.len() == 2 => Some((Role::Extension, root_key, None)),
+        None => {
+            findings.push(Finding::OwnershipWithoutKind {
+                table: shown(&table.name),
+                root: shown(&root.name),
+            });
+            None
+        }
+    }
+}
+
+/// The table whose whole primary key is the target of `table`'s.
+fn supertypes<'tables>(
+    table: &'tables Table,
+    tables: &'tables BTreeMap<Name, Table>,
+) -> impl Iterator<Item = &'tables Table> {
+    table.foreign_keys.iter().filter_map(|key| {
+        let target = tables.get(&key.target)?;
+        (target.name != table.name
+            && key.hosts_of(&target.primary_key).as_ref() == Some(&table.primary_key))
+        .then_some(target)
+    })
+}
+
+/// Reads the roots `declarations` names, with what keeps the generator from
+/// writing them.
+pub(crate) fn read(
+    database: &PgDieselDatabase,
+    declarations: &Declarations,
+) -> Result<(Vec<RootModel>, Vec<Finding>), LookupError> {
+    let tables = tables(database)?;
+    let archive = archive_columns(&tables);
+    let mut findings = Vec::new();
+    let roots = root_keys(&tables, declarations, &mut findings);
+    let carried = carried_references(&tables, &roots, declarations, &mut findings);
+
+    let mut shared_by: HashMap<Name, Name> = HashMap::new();
+    let mut models = Vec::new();
+    for root in &roots {
+        let mut kept: BTreeMap<Name, (Role, [String; 2], Option<String>)> = BTreeMap::new();
+        for table in tables.values() {
+            if let Some(found) = membership(table, root, &mut findings) {
+                kept.insert(table.name.clone(), found);
+            }
+        }
+        let owned: Vec<Name> = kept
+            .iter()
+            .filter(|(_, (role, ..))| *role == Role::Owned)
+            .map(|(name, _)| name.clone())
+            .collect();
+        for name in owned {
+            for supertype in supertypes(&tables[&name], &tables) {
+                if kept.contains_key(&supertype.name) {
+                    continue;
+                }
+                let found = resource_key(supertype).and_then(|resource| {
+                    let hosts = resource.hosts_of(&["namespace_id".to_owned(), "id".to_owned()])?;
+                    supertype
+                        .primary_key
+                        .starts_with(&hosts)
+                        .then(|| pair(&hosts))
+                        .flatten()
+                        .zip(resource.host_of("kind"))
+                });
+                let Some((root_key, kind)) = found else {
+                    findings.push(Finding::SharedWithoutKind {
+                        table: shown(&supertype.name),
+                    });
+                    continue;
+                };
+                if shared_by
+                    .insert(supertype.name.clone(), root.name.clone())
+                    .is_some_and(|other| other != root.name)
+                {
+                    findings.push(Finding::SharedBetweenRoots {
+                        table: shown(&supertype.name),
+                    });
+                }
+                kept.insert(
+                    supertype.name.clone(),
+                    (Role::Shared, root_key, Some(kind.to_owned())),
+                );
+            }
+        }
+        for name in kept.keys() {
+            if ORGANIZATION
+                .iter()
+                .any(|column| tables[name].column(column).is_none())
+            {
+                findings.push(Finding::WithoutOrganization { table: shown(name) });
+            }
+        }
+        findings.extend(delete_actions(&kept, &tables));
+        let members = copy_order(&kept, &tables, &mut findings)
+            .into_iter()
+            .map(|name| {
+                let (role, root_key, kind) = kept[&name].clone();
+                member(
+                    &tables[&name],
+                    role,
+                    root_key,
+                    kind,
+                    &kept,
+                    &archive,
+                    &carried,
+                )
+            })
+            .collect();
+        models.push(RootModel {
+            name: root.name.clone(),
+            kind: root.kind.clone(),
+            live: root.live.clone(),
+            members,
+        });
+    }
+    findings.extend(unowned_references(&models, &carried));
+    Ok((models, findings))
+}
+
+/// A finding for each foreign key that leaves the rows copied with a root and
+/// deletes or changes the referencing row with its target. A key stays among
+/// them when it holds the row's root key as the root key of its target.
+fn delete_actions(
+    kept: &BTreeMap<Name, (Role, [String; 2], Option<String>)>,
+    tables: &BTreeMap<Name, Table>,
+) -> Vec<Finding> {
+    let resource = resources();
+    let resource_root_key = ["namespace_id".to_owned(), "id".to_owned()];
+    let mut findings = Vec::new();
+    for (name, (role, root_key, _)) in kept {
+        if *role == Role::Root {
+            continue;
+        }
+        for key in &tables[name].foreign_keys {
+            let target_root_key = if key.target == resource {
+                Some(&resource_root_key)
+            } else {
+                kept.get(&key.target).map(|(_, root_key, _)| root_key)
+            };
+            let stays = target_root_key.is_some_and(|target| {
+                target
+                    .iter()
+                    .zip(root_key)
+                    .all(|(referenced, host)| key.host_of(referenced) == Some(host))
+            });
+            if key.changes_on_delete && !stays {
+                findings.push(Finding::DeleteActionLeavingRoot {
+                    table: shown(name),
+                    foreign_key: key.name.clone(),
+                });
+            }
+        }
+    }
+    findings
+}
+
+/// A finding for each declared reference on a table no root owns.
+fn unowned_references(
+    models: &[RootModel],
+    carried: &BTreeMap<Name, Vec<(String, Carried)>>,
+) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    for (table, references) in carried {
+        if !models.iter().any(|model| {
+            model
+                .members
+                .iter()
+                .any(|member| member.name == *table && member.role != Role::Shared)
+        }) {
+            for (foreign_key, _) in references {
+                findings.push(Finding::MissingReference {
+                    table: shown(table),
+                    foreign_key: foreign_key.clone(),
+                });
+            }
+        }
+    }
+    findings
+}
+
+/// The declared read-carrying references, by the table that holds them.
+fn carried_references(
+    tables: &BTreeMap<Name, Table>,
+    roots: &[RootKeys],
+    declarations: &Declarations,
+    findings: &mut Vec<Finding>,
+) -> BTreeMap<Name, Vec<(String, Carried)>> {
+    let mut carried: BTreeMap<Name, Vec<(String, Carried)>> = BTreeMap::new();
+    for declared in &declarations.read_carrying {
+        let name = (declared.schema.clone(), declared.table.clone());
+        let found = tables.get(&name).and_then(|table| {
+            let key = table
+                .foreign_keys
+                .iter()
+                .find(|key| key.name == declared.foreign_key)?;
+            let root = roots.iter().find(|root| root.name == key.target)?;
+            let columns = pair(&key.hosts_of(&root.key)?)?;
+            Some((table, key, root, columns))
+        });
+        let Some((table, key, root, columns)) = found else {
+            findings.push(Finding::MissingReference {
+                table: shown(&name),
+                foreign_key: declared.foreign_key.clone(),
+            });
+            continue;
+        };
+        if key
+            .host_of(&root.kind)
+            .and_then(|kind| table.constant(kind))
+            != Some("revision")
+        {
+            findings.push(Finding::ReferenceNotFrozen {
+                table: shown(&name),
+                foreign_key: declared.foreign_key.clone(),
+            });
+            continue;
+        }
+        let nullable = columns
+            .iter()
+            .any(|column| table.column(column).is_some_and(|column| column.nullable));
+        carried.entry(name).or_default().push((
+            declared.foreign_key.clone(),
+            Carried {
+                root: root.name.clone(),
+                columns,
+                nullable,
+            },
+        ));
+    }
+    carried
+}
+
+/// `kept` ordered so that every table follows the tables its immediate foreign
+/// keys reference, the lowest name first among those ready.
+fn copy_order(
+    kept: &BTreeMap<Name, (Role, [String; 2], Option<String>)>,
+    tables: &BTreeMap<Name, Table>,
+    findings: &mut Vec<Finding>,
+) -> Vec<Name> {
+    let mut waiting: Vec<&Name> = kept.keys().collect();
+    let mut ordered: Vec<Name> = Vec::with_capacity(waiting.len());
+    while !waiting.is_empty() {
+        let ready = waiting.iter().position(|name| {
+            tables[*name].foreign_keys.iter().all(|key| {
+                !key.immediate || key.target == **name || !waiting.contains(&&key.target)
+            })
+        });
+        let Some(ready) = ready else {
+            findings.push(Finding::Cycle {
+                tables: waiting.iter().map(|name| shown(name)).collect(),
+            });
+            ordered.extend(waiting.into_iter().cloned());
+            break;
+        };
+        ordered.push(waiting.remove(ready).clone());
+    }
+    ordered
+}
+
+fn member(
+    table: &Table,
+    role: Role,
+    root_key: [String; 2],
+    kind: Option<String>,
+    kept: &BTreeMap<Name, (Role, [String; 2], Option<String>)>,
+    archive: &HashSet<(Name, String)>,
+    carried: &BTreeMap<Name, Vec<(String, Carried)>>,
+) -> Member {
+    let archive: BTreeSet<String> = table
+        .columns
+        .iter()
+        .filter(|column| archive.contains(&(table.name.clone(), column.name.clone())))
+        .map(|column| column.name.clone())
+        .collect();
+    // The pair names another row when a foreign key holds it, unless that row is the shared one it extends.
+    let logical = match &table.primary_key[2..] {
+        [namespace, id]
+            if !table.foreign_keys.iter().any(|key| {
+                key.has_host(namespace)
+                    && key.has_host(id)
+                    && kept
+                        .get(&key.target)
+                        .is_none_or(|(role, ..)| *role != Role::Shared)
+            }) =>
+        {
+            Some(LogicalKey {
+                namespace: namespace.clone(),
+                id: id.clone(),
+            })
+        }
+        _ => None,
+    };
+    Member {
+        name: table.name.clone(),
+        role,
+        root_key,
+        kind,
+        logical,
+        archive,
+        carried: carried.get(&table.name).map_or_else(Vec::new, |found| {
+            found.iter().map(|(_, carried)| carried.clone()).collect()
+        }),
+        callers: table.callers.clone(),
+        insert_targets: table.insert_targets.clone(),
+        update_targets: table.update_targets.clone(),
+    }
+}

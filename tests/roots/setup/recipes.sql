@@ -45,26 +45,6 @@ VALUES (:'namespace', :'soup', 'ownable', :'namespace', :'organization', :'autho
 INSERT INTO kitchens (namespace_id, id, organization_namespace_id, organization_id, name)
 VALUES (:'namespace', :'kitchen', :'namespace', :'organization', 'canteen');
 
--- Copies every row of a recipe under the key and kind of an existing resource of its namespace.
-CREATE FUNCTION pg_temp.copy_recipe(source UUID, target UUID, target_kind TEXT) RETURNS VOID LANGUAGE plpgsql AS $$
-DECLARE
-  copied RECORD;
-  written TEXT;
-BEGIN
-  FOR copied IN SELECT * FROM (VALUES ('recipes', 'id', 'kind'), ('baking_recipes', 'id', NULL), ('parameters', 'owner_id', 'owner_kind'),
-    ('recipe_parameters', 'recipe_id', 'root_kind'), ('recipe_steps', 'recipe_id', 'root_kind'), ('recipe_step_orders', 'recipe_id', 'root_kind'),
-    ('recipe_step_recipes', 'recipe_id', 'root_kind')) named (table_name, key, kind)
-  LOOP
-    SELECT string_agg(quote_ident(attname), ', ') INTO written FROM pg_attribute
-    WHERE attrelid = copied.table_name::regclass AND attnum > 0 AND attgenerated = '' AND NOT attisdropped;
-    EXECUTE format('INSERT INTO %1$I (%2$s) SELECT %2$s FROM (SELECT (jsonb_populate_record(NULL::%1$I, to_jsonb(held) || $1)).*
-      FROM %1$I held WHERE held.%3$I = $2) renamed', copied.table_name, written, copied.key)
-      USING jsonb_build_object(copied.key, target)
-        || CASE WHEN copied.kind IS NULL THEN '{}' ELSE jsonb_build_object(copied.kind, target_kind) END, source;
-  END LOOP;
-END
-$$;
-
 -- The admin writes both live recipes through the generated policies.
 SET ROLE authenticated;
 INSERT INTO recipes (namespace_id, id, organization_namespace_id, organization_id, live_namespace_id, live_id, project_namespace_id, project_id, name, weight)
@@ -84,16 +64,17 @@ VALUES (:'namespace', :'soup', :'namespace', :'boil', :'namespace', :'organizati
 INSERT INTO recipe_step_orders (recipe_namespace_id, recipe_id, earlier_step_namespace_id, earlier_step_id, later_step_namespace_id, later_step_id,
   organization_namespace_id, organization_id)
 VALUES (:'namespace', :'soup', :'namespace', :'boil', :'namespace', :'season', :'namespace', :'organization');
-RESET ROLE;
-SELECT pg_temp.copy_recipe(:'bread', :'bread_revision', 'revision');
+SET ROLE authz_freezer;
+SELECT copy_recipes(:'namespace', :'bread', :'namespace', :'bread_revision', 'revision', FALSE);
 SET ROLE authenticated;
 INSERT INTO recipe_step_recipes (recipe_namespace_id, recipe_id, step_namespace_id, step_id, used_recipe_namespace_id, used_recipe_id,
   organization_namespace_id, organization_id, factor)
 VALUES (:'namespace', :'soup', :'namespace', :'season', :'namespace', :'bread_revision', :'namespace', :'organization', 3);
+SET ROLE authz_freezer;
+SELECT copy_recipes(:'namespace', :'soup', :'namespace', :'fork', 'fork', FALSE);
+SELECT copy_recipes(:'namespace', :'fork', :'namespace', :'savepoint', 'savepoint', FALSE);
+SELECT copy_recipes(:'namespace', :'fork', :'namespace', :'proposal', 'proposal', FALSE);
 RESET ROLE;
-SELECT pg_temp.copy_recipe(:'soup', :'fork', 'fork');
-SELECT pg_temp.copy_recipe(:'fork', :'savepoint', 'savepoint');
-SELECT pg_temp.copy_recipe(:'fork', :'proposal', 'proposal');
 SET CONSTRAINTS ALL IMMEDIATE;
 
 CREATE FUNCTION pg_temp.affected_rows(statement TEXT) RETURNS BIGINT LANGUAGE plpgsql AS $$

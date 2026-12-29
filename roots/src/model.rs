@@ -1,10 +1,13 @@
 //! The roots of a schema and the tables copied with them, read from its keys.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::{
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    ops::ControlFlow,
+};
 
 use pg_diesel::PgDieselDatabase;
 use sql_traits::{errors::LookupError, prelude::*, structs::ConstraintDeferral};
-use sqlparser::ast::ReferentialAction;
+use sqlparser::ast::{Expr, Ident, ReferentialAction, visit_expressions_mut};
 
 use crate::{Declarations, Finding};
 
@@ -21,10 +24,31 @@ pub(crate) type Name = (String, String);
 #[derive(Debug, Clone)]
 pub(crate) struct Column {
     pub(crate) name: String,
-    nullable: bool,
-    generated: bool,
+    pub(crate) data_type: String,
+    pub(crate) collation: Option<String>,
+    pub(crate) nullable: bool,
+    pub(crate) generated: bool,
     /// The literal a constant generated column holds.
     constant: Option<String>,
+    /// The check constraints reading this column alone.
+    checks: Vec<Expr>,
+}
+
+impl Column {
+    /// The column's own checks on a copy of its value named `name`.
+    pub(crate) fn checks_on(&self, name: &str) -> impl Iterator<Item = Expr> {
+        self.checks.iter().map(move |check| {
+            let mut check = check.clone();
+            // The name is already quoted as an identifier where it needs to be.
+            let _: ControlFlow<()> = visit_expressions_mut(&mut check, |expression| {
+                if let Expr::Identifier(column) = expression {
+                    *column = Ident::new(name);
+                }
+                ControlFlow::Continue(())
+            });
+            check
+        })
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -126,13 +150,20 @@ pub(crate) struct Carried {
 pub(crate) struct Member {
     pub(crate) name: Name,
     pub(crate) role: Role,
+    pub(crate) columns: Vec<Column>,
     /// The columns holding the root key.
     pub(crate) root_key: [String; 2],
     /// The column holding the root's kind, absent on extensions.
     pub(crate) kind: Option<String>,
+    /// The primary key columns after the root key.
+    pub(crate) rest: Vec<String>,
     pub(crate) logical: Option<LogicalKey>,
+    /// The columns following the archive state of the root's own resource.
+    pub(crate) own_archive: BTreeSet<String>,
     /// Every column following an archive state.
     pub(crate) archive: BTreeSet<String>,
+    /// The columns a review compares.
+    pub(crate) data: Vec<Column>,
     pub(crate) carried: Vec<Carried>,
     pub(crate) callers: Callers,
     pub(crate) insert_targets: BTreeSet<String>,
@@ -146,6 +177,7 @@ pub(crate) struct RootModel {
     pub(crate) name: Name,
     pub(crate) kind: String,
     pub(crate) live: [String; 2],
+    pub(crate) freeze_check: Option<Name>,
     pub(crate) members: Vec<Member>,
 }
 
@@ -212,11 +244,25 @@ fn tables(database: &PgDieselDatabase) -> Result<BTreeMap<Name, Table>, LookupEr
         );
         let mut columns = Vec::new();
         for column in table.columns(database)? {
+            let mut checks = Vec::new();
+            for check in column.check_constraints(database)? {
+                if check.number_of_columns(database)? == 1 {
+                    checks.push(check.expression().clone());
+                }
+            }
             columns.push(Column {
                 name: column.stored_column_name().into_owned(),
+                data_type: column.data_type(database).spelled(database).to_string(),
+                collation: match column.collation(database)? {
+                    ColumnCollation::Named(named) if named.name().name() != "default" => {
+                        Some(named.name().to_string())
+                    }
+                    _ => None,
+                },
                 nullable: column.is_nullable(database)?,
                 generated: column.generation_expression().is_some(),
                 constant: column.generated_constant().map(ToString::to_string),
+                checks,
             });
         }
         let foreign_keys = foreign_keys(table, database)?;
@@ -308,6 +354,7 @@ struct RootKeys {
     key: [String; 2],
     kind: String,
     live: [String; 2],
+    freeze_check: Option<Name>,
 }
 
 /// The two columns of `columns` when there are exactly two.
@@ -326,10 +373,11 @@ fn resource_key(table: &Table) -> Option<&ForeignKey> {
 }
 
 fn root_keys(
+    database: &PgDieselDatabase,
     tables: &BTreeMap<Name, Table>,
     declarations: &Declarations,
     findings: &mut Vec<Finding>,
-) -> Vec<RootKeys> {
+) -> Result<Vec<RootKeys>, LookupError> {
     let mut roots = Vec::new();
     for declared in &declarations.roots {
         let name = (declared.schema.clone(), declared.table.clone());
@@ -337,6 +385,16 @@ fn root_keys(
             findings.push(Finding::MissingRoot { root: shown(&name) });
             continue;
         };
+        if let Some((schema, function)) = &declared.freeze_check
+            && database
+                .function_by_stored_identity(Some(schema), function)?
+                .is_none()
+        {
+            findings.push(Finding::MissingFreezeCheck {
+                root: shown(&name),
+                function: format!("{schema}.{function}"),
+            });
+        }
         let mut lacks = |missing| {
             findings.push(Finding::IncompleteRoot {
                 root: shown(&name),
@@ -379,9 +437,10 @@ fn root_keys(
             key,
             kind,
             live,
+            freeze_check: declared.freeze_check.clone(),
         });
     }
-    roots
+    Ok(roots)
 }
 
 /// How `table` belongs to `root`, with its root key and kind columns.
@@ -465,7 +524,7 @@ pub(crate) fn read(
     let tables = tables(database)?;
     let archive = archive_columns(&tables);
     let mut findings = Vec::new();
-    let roots = root_keys(&tables, declarations, &mut findings);
+    let roots = root_keys(database, &tables, declarations, &mut findings)?;
     let carried = carried_references(&tables, &roots, declarations, &mut findings);
 
     let mut shared_by: HashMap<Name, Name> = HashMap::new();
@@ -534,6 +593,7 @@ pub(crate) fn read(
                     role,
                     root_key,
                     kind,
+                    root,
                     &kept,
                     &archive,
                     &carried,
@@ -544,6 +604,7 @@ pub(crate) fn read(
             name: root.name.clone(),
             kind: root.kind.clone(),
             live: root.live.clone(),
+            freeze_check: root.freeze_check.clone(),
             members,
         });
     }
@@ -691,23 +752,37 @@ fn copy_order(
     ordered
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one call site assembling a member from the facts read for it"
+)]
 fn member(
     table: &Table,
     role: Role,
     root_key: [String; 2],
     kind: Option<String>,
+    root: &RootKeys,
     kept: &BTreeMap<Name, (Role, [String; 2], Option<String>)>,
     archive: &HashSet<(Name, String)>,
     carried: &BTreeMap<Name, Vec<(String, Carried)>>,
 ) -> Member {
+    let rest = table.primary_key[2..].to_vec();
     let archive: BTreeSet<String> = table
         .columns
         .iter()
         .filter(|column| archive.contains(&(table.name.clone(), column.name.clone())))
         .map(|column| column.name.clone())
         .collect();
+    let own_archive = table
+        .foreign_keys
+        .iter()
+        .filter(|key| root_key.iter().all(|column| key.has_host(column)))
+        .flat_map(|key| &key.pairs)
+        .filter(|(host, _)| archive.contains(host))
+        .map(|(host, _)| host.clone())
+        .collect();
     // The pair names another row when a foreign key holds it, unless that row is the shared one it extends.
-    let logical = match &table.primary_key[2..] {
+    let logical = match rest.as_slice() {
         [namespace, id]
             if !table.foreign_keys.iter().any(|key| {
                 key.has_host(namespace)
@@ -724,13 +799,36 @@ fn member(
         }
         _ => None,
     };
+    // Columns that place a row rather than describe it.
+    let mut placing: BTreeSet<&str> = table.primary_key.iter().map(String::as_str).collect();
+    placing.extend(kind.as_deref());
+    placing.extend(ORGANIZATION);
+    placing.extend(archive.iter().map(String::as_str));
+    if role == Role::Root {
+        placing.extend(root.live.iter().map(String::as_str));
+        for key in &table.foreign_keys {
+            if key.target == resources() && key.host_of("parent_id").is_some() {
+                placing.extend(key.pairs.iter().map(|(host, _)| host.as_str()));
+            }
+        }
+    }
+    let data = table
+        .columns
+        .iter()
+        .filter(|column| !column.generated && !placing.contains(column.name.as_str()))
+        .cloned()
+        .collect();
     Member {
         name: table.name.clone(),
         role,
+        columns: table.columns.clone(),
         root_key,
         kind,
+        rest,
         logical,
+        own_archive,
         archive,
+        data,
         carried: carried.get(&table.name).map_or_else(Vec::new, |found| {
             found.iter().map(|(_, carried)| carried.clone()).collect()
         }),

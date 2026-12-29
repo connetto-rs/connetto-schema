@@ -3,9 +3,10 @@
 //!
 //! A root is a table holding one row per live resource and per copy of it. The
 //! tables it owns are found through their keys, and an application declares
-//! only what its keys cannot say, the [`ReadCarrying`] references.
-//! [`generate()`] writes the policies, freeze guards, scope policies and audit
-//! triggers as one SQL slice, which the application commits. [`check()`]
+//! only what its keys cannot say, the [`ReadCarrying`] references and each
+//! [`Root`]'s freeze check. [`generate()`] writes the policies, freeze guards,
+//! scope policies, audit triggers, live views, conflict tables and copy
+//! functions as one SQL slice, which the application commits. [`check()`]
 //! reports the keys the generator cannot build on.
 
 mod model;
@@ -21,6 +22,7 @@ use sql_traits::errors::LookupError;
 pub struct Root {
     pub(crate) schema: String,
     pub(crate) table: String,
+    pub(crate) freeze_check: Option<(String, String)>,
 }
 
 impl Root {
@@ -29,7 +31,21 @@ impl Root {
         Self {
             schema: schema.into(),
             table: table.into(),
+            freeze_check: None,
         }
+    }
+
+    /// Runs `function` of `schema` on every proposal and revision once its
+    /// rows are copied. It takes the root key as `(UUID, UUID)`, returns
+    /// `VOID` and raises to refuse the copy.
+    #[must_use]
+    pub fn with_freeze_check(
+        mut self,
+        schema: impl Into<String>,
+        function: impl Into<String>,
+    ) -> Self {
+        self.freeze_check = Some((schema.into(), function.into()));
+        self
     }
 }
 
@@ -95,6 +111,13 @@ pub enum Finding {
         root: String,
         /// The key it lacks.
         missing: &'static str,
+    },
+    /// The root's freeze check is no function of the read.
+    MissingFreezeCheck {
+        /// The root table.
+        root: String,
+        /// The declared function.
+        function: String,
     },
     /// A table references a root with its own kind column, but its primary key
     /// does not start with that root's key.
@@ -180,6 +203,10 @@ impl fmt::Display for Finding {
             Self::IncompleteRoot { root, missing } => {
                 write!(formatter, "the root {root} lacks {missing}")
             }
+            Self::MissingFreezeCheck { root, function } => write!(
+                formatter,
+                "the freeze check {function} of {root} is no function"
+            ),
             Self::KeyWithoutRoot { table, foreign_key } => write!(
                 formatter,
                 "the primary key of {table} does not start with the root key its foreign key {foreign_key} holds"

@@ -2,7 +2,7 @@
 SET search_path = public, test_tools;
 BEGIN;
 \ir setup/recipes.sql
-SELECT plan(33);
+SELECT plan(43);
 
 -- Reads.
 SELECT pg_temp.act(:'admin');
@@ -10,6 +10,12 @@ SET ROLE authenticated;
 SELECT set_eq('SELECT * FROM visible_roots',
   format('SELECT * FROM pg_temp.soup_tables(%L) UNION ALL SELECT * FROM pg_temp.bread_tables(%L, %L)', :'soup', :'bread', :'bread_revision'),
   'an organization admin reads the live rows and revisions of every table, never a private fork, its savepoint or its proposal');
+SELECT set_eq($query$SELECT 'recipes', id FROM live_recipes UNION ALL SELECT 'baking_recipes', id FROM live_baking_recipes
+  UNION ALL SELECT 'parameters', owner_id FROM live_parameters UNION ALL SELECT 'recipe_parameters', recipe_id FROM live_recipe_parameters
+  UNION ALL SELECT 'recipe_steps', recipe_id FROM live_recipe_steps UNION ALL SELECT 'recipe_step_orders', recipe_id FROM live_recipe_step_orders
+  UNION ALL SELECT 'recipe_step_recipes', recipe_id FROM live_recipe_step_recipes$query$,
+  format('SELECT * FROM pg_temp.soup_tables(%L) UNION ALL SELECT * FROM pg_temp.bread_tables(%L)', :'soup', :'bread'),
+  'the live views hold no copy');
 RESET ROLE;
 
 SELECT pg_temp.act(:'author');
@@ -107,7 +113,8 @@ UPDATE user_grants SET role = 'admin' WHERE resource_id = :'fork' AND user_id = 
 INSERT INTO resources (namespace_id, id, kind, organization_namespace_id, organization_id, parent_namespace_id, parent_id, parent_kind)
 VALUES (:'namespace', '64000000-0000-7000-8000-000000000002', 'revision', :'namespace', :'organization', :'namespace', :'bread', 'ownable');
 INSERT INTO revisions (namespace_id, id, root_namespace_id, root_id, number) VALUES (:'namespace', '64000000-0000-7000-8000-000000000002', :'namespace', :'bread', 2);
-SELECT pg_temp.copy_recipe(:'bread', '64000000-0000-7000-8000-000000000002', 'revision');
+SET ROLE authz_freezer;
+SELECT copy_recipes(:'namespace', :'bread', :'namespace', '64000000-0000-7000-8000-000000000002', 'revision', FALSE);
 SET ROLE authenticated;
 SELECT throws_ok(format($statement$INSERT INTO recipe_step_recipes (recipe_namespace_id, recipe_id, step_namespace_id, step_id, used_recipe_namespace_id, used_recipe_id, root_kind, organization_namespace_id, organization_id)
   VALUES (%L, %L, %L, %L, %L, '64000000-0000-7000-8000-000000000002', 'fork', %L, %L)$statement$,
@@ -117,6 +124,35 @@ SELECT lives_ok(format($statement$INSERT INTO recipe_step_recipes (recipe_namesp
   VALUES (%L, %L, %L, %L, %L, %L, 'fork', %L, %L)$statement$,
   :'namespace', :'fork', :'namespace', :'boil', :'namespace', :'bread_revision', :'namespace', :'organization'),
   'a writer names a revision it reads');
+RESET ROLE;
+
+-- Conflicts.
+INSERT INTO recipes_conflicts (namespace_id, id, organization_namespace_id, organization_id, base_present, live_present, fork_present, base_name, live_name, fork_name)
+VALUES (:'namespace', :'fork', :'namespace', :'organization', TRUE, TRUE, TRUE, 'soup', 'stock', 'broth');
+INSERT INTO recipe_steps_conflicts (recipe_namespace_id, recipe_id, namespace_id, id, organization_namespace_id, organization_id,
+  base_present, live_present, fork_present, base_instruction, fork_instruction)
+VALUES (:'namespace', :'fork', :'namespace', :'boil', :'namespace', :'organization', TRUE, FALSE, TRUE, 'boil', 'simmer');
+SELECT throws_ok(format($statement$INSERT INTO recipes_conflicts (namespace_id, id, organization_namespace_id, organization_id, base_present, live_present, fork_present)
+  VALUES (%L, %L, %L, %L, TRUE, TRUE, TRUE)$statement$, :'namespace', :'soup', :'namespace', :'organization'), '23503', NULL, 'only a fork holds conflicts');
+SELECT throws_ok(format('UPDATE recipes_conflicts SET fork_present = FALSE WHERE id = %L', :'fork'), '23514', NULL, 'an absent side holds no value');
+SELECT throws_ok(format('UPDATE recipes_conflicts SET base_name = %L WHERE id = %L', '', :'fork'), '23514', NULL,
+  'a side keeps the checks of the column it copies');
+SET ROLE authenticated;
+SELECT is(pg_temp.affected_rows('SELECT 1 FROM recipes_conflicts'), 1::bigint, 'a fork''s creator reads its conflicts');
+SELECT is(pg_temp.affected_rows('DELETE FROM recipes_conflicts'), 1::bigint, 'a fork''s writer resolves a conflict by deleting it');
+SELECT throws_ok(format($statement$INSERT INTO recipes_conflicts (namespace_id, id, organization_namespace_id, organization_id, base_present, live_present, fork_present)
+  VALUES (%L, %L, %L, %L, TRUE, TRUE, TRUE)$statement$, :'namespace', :'fork', :'namespace', :'organization'), '42501', NULL, 'a client records no conflict');
+RESET ROLE;
+INSERT INTO user_grants (resource_namespace_id, resource_id, resource_kind, organization_namespace_id, organization_id, user_id, role)
+VALUES (:'namespace', :'fork', 'fork', :'namespace', :'organization', :'reader', 'reader');
+SELECT pg_temp.act(:'reader');
+SET ROLE authenticated;
+SELECT is(pg_temp.affected_rows('SELECT 1 FROM recipe_steps_conflicts'), 1::bigint, 'a reader of a fork reads its conflicts');
+SELECT is(pg_temp.affected_rows('DELETE FROM recipe_steps_conflicts'), 0::bigint, 'a reader of a fork resolves none');
+RESET ROLE;
+SELECT pg_temp.act(:'admin');
+SET ROLE authenticated;
+SELECT is(pg_temp.affected_rows('SELECT 1 FROM recipe_steps_conflicts'), 0::bigint, 'an organization admin reads no conflict of a private fork');
 RESET ROLE;
 
 INSERT INTO user_grants (resource_namespace_id, resource_id, resource_kind, organization_namespace_id, organization_id, user_id, role)

@@ -14,7 +14,7 @@ lock_login_session
 t                 
 (1 row)
 
-step revoke: SELECT authz.revoke_login_session('30000000-0000-7000-8000-000000000001'); <waiting ...>
+step revoke: SELECT authz.revoke_login_session('30000000-0000-7000-8000-000000000001','logged_out'); <waiting ...>
 step bind_commit: COMMIT;
 step revoke: <... completed>
 revoke_login_session
@@ -38,7 +38,7 @@ t
 
 step bind_begin: BEGIN; SET ROLE account_service;
 step revoke_begin: BEGIN; SET ROLE account_service;
-step revoke: SELECT authz.revoke_login_session('30000000-0000-7000-8000-000000000001');
+step revoke: SELECT authz.revoke_login_session('30000000-0000-7000-8000-000000000001','logged_out');
 revoke_login_session
 --------------------
 t                   

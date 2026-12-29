@@ -13,7 +13,7 @@ FROM (VALUES ('30000000-0000-7000-8000-000000000001','10000000-0000-7000-8000-00
   ('30000000-0000-7000-8000-000000000006','10000000-0000-7000-8000-000000000001')) AS sessions(session_id,user_id);
 SELECT authz.store_provider_tokens(session_id::uuid,'https://issuer.example','access secret','refresh secret',now()+interval '1 hour')
 FROM (VALUES ('30000000-0000-7000-8000-000000000001'),('30000000-0000-7000-8000-000000000002'),('30000000-0000-7000-8000-000000000006')) AS sessions(session_id);
-SELECT authz.revoke_login_session('30000000-0000-7000-8000-000000000004');
+SELECT authz.revoke_login_session('30000000-0000-7000-8000-000000000004','logged_out');
 RESET ROLE;
 UPDATE login_sessions SET created_at=now()-interval '3 hours', idle_deadline=now()-interval '1 hour' WHERE id='30000000-0000-7000-8000-000000000003';
 UPDATE login_sessions SET created_at=now()-interval '2 hours' WHERE id='30000000-0000-7000-8000-000000000006';
@@ -45,7 +45,7 @@ UPDATE login_sessions SET revoked_at=NULL WHERE id='30000000-0000-7000-8000-0000
 SET ROLE account_service;
 SELECT is(authz.refresh_login_session('30000000-0000-7000-8000-000000000005',sha256('30000000-0000-7000-8000-000000000005'::bytea),sha256('next'::bytea),now()+interval '2 hours'),
   'blocked'::authz.login_refresh,'refreshing an unrevoked session of a blocked user answers blocked');
-SELECT set_eq($query$SELECT authz.revoke_login_sessions('10000000-0000-7000-8000-000000000001','30000000-0000-7000-8000-000000000001')$query$,
+SELECT set_eq($query$SELECT authz.revoke_login_sessions('10000000-0000-7000-8000-000000000001','ended_others','30000000-0000-7000-8000-000000000001')$query$,
   $expected$VALUES ('30000000-0000-7000-8000-000000000003'::uuid),('30000000-0000-7000-8000-000000000006'::uuid)$expected$,
   'revoking a user''s other sessions answers the unrevoked ones it revoked, lapsed included');
 SELECT is_empty($query$SELECT * FROM authz.provider_tokens('30000000-0000-7000-8000-000000000006')$query$,'revoked sessions lose their provider tokens');

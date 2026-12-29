@@ -53,7 +53,7 @@ SELECT results_eq('SELECT id FROM login_sessions', $$VALUES ('30000000-0000-7000
   'core rows and policies work once the layer is removed');
 RESET ROLE;
 SET ROLE account_service;
-SELECT ok(authz.revoke_login_session('30000000-0000-7000-8000-000000000001'), 'core services work once the layer is removed');
+SELECT ok(authz.revoke_login_session('30000000-0000-7000-8000-000000000001','logged_out'), 'core services work once the layer is removed');
 RESET ROLE;
 
 \i /schema/layers/connetto/001-state/up.sql

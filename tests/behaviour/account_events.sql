@@ -48,7 +48,7 @@ SELECT authz.enrol_device('10000000-0000-7000-8000-000000000002','30000000-0000-
 SELECT authz.renew_device(sha256('audit public key'::bytea),'10000000-0000-7000-8000-000000000002','30000000-0000-7000-8000-000000000002','*');
 RESET ROLE;
 SET ROLE account_service;
-SELECT authz.revoke_login_session('30000000-0000-7000-8000-000000000002');
+SELECT authz.revoke_login_session('30000000-0000-7000-8000-000000000002','logged_out');
 RESET ROLE;
 SELECT is((SELECT count(*) FROM platform_audit_events WHERE table_name='login_sessions' AND operation='INSERT'),1::bigint,'session creation is audited');
 SELECT is((SELECT count(*) FROM platform_audit_events WHERE table_name='login_sessions' AND operation='UPDATE'),2::bigint,'session refresh and revocation are audited');

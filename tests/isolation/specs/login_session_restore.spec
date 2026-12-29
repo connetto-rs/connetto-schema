@@ -19,7 +19,7 @@ step "refresh_commit" { COMMIT; }
 
 session "revoker"
 step "revoke_begin" { BEGIN; SET ROLE account_service; }
-step "revoke" { SELECT authz.revoke_login_sessions('10000000-0000-7000-8000-000000000001',NULL) ORDER BY 1; }
+step "revoke" { SELECT authz.revoke_login_sessions('10000000-0000-7000-8000-000000000001','ended_all') ORDER BY 1; }
 step "revoke_commit" { COMMIT; }
 
 session "observer"

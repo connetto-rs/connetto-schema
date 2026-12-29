@@ -125,7 +125,7 @@ BEGIN
     SELECT certificate.issuer,certificate.id,coalesce(enrolment.revoked_at,now()),certificate.expires_at
     FROM public.device_certificates certificate WHERE certificate.enrolment_id=target_key
     ON CONFLICT (issuer,serial) DO NOTHING;
-  IF authz.revoke_login_session(enrolment.session_id) THEN
+  IF authz.revoke_login_session(enrolment.session_id,'session_revoked'::authz.session_end) THEN
     ended_session := enrolment.session_id;
   END IF;
 END

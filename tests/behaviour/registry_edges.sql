@@ -21,24 +21,26 @@ $query$, '42501', NULL, 'another organization admin cannot publish in this organ
 RESET ROLE;
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000001');
 
-CREATE FUNCTION pg_temp.issue_code(expiration TIMESTAMPTZ, target_app UUID DEFAULT '80000000-0000-7000-8000-000000000001', target_organization UUID DEFAULT '20000000-0000-7000-8000-000000000001', creator UUID DEFAULT '10000000-0000-7000-8000-000000000001') RETURNS VOID LANGUAGE sql AS $$
+CREATE FUNCTION pg_temp.issue_code(expiration TIMESTAMPTZ, target_app UUID DEFAULT '80000000-0000-7000-8000-000000000001', target_organization UUID DEFAULT '20000000-0000-7000-8000-000000000001', creator UUID DEFAULT '10000000-0000-7000-8000-000000000001', secret TEXT DEFAULT 'edge-secret') RETURNS VOID LANGUAGE sql AS $$
   INSERT INTO public.app_registration_codes
     (namespace_id, id, app_namespace_id, app_id, organization_namespace_id, organization_id, code_hash, created_by_id, expires_at)
   VALUES (pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), gen_random_uuid(),
     pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), target_app,
     pg_temp.namespace_of(CASE WHEN target_organization = '20000000-0000-7000-8000-000000000002' THEN '10000000-0000-7000-8000-000000000002'::uuid ELSE '10000000-0000-7000-8000-000000000001'::uuid END),
-    target_organization, sha256('edge-secret'::bytea), creator, expiration)
+    target_organization, sha256(secret::bytea), creator, expiration)
 $$;
-GRANT EXECUTE ON FUNCTION pg_temp.issue_code(TIMESTAMPTZ, UUID, UUID, UUID) TO authenticated;
+GRANT EXECUTE ON FUNCTION pg_temp.issue_code(TIMESTAMPTZ, UUID, UUID, UUID, TEXT) TO authenticated;
 SET CONSTRAINTS ALL IMMEDIATE;
 SET ROLE authenticated;
-SELECT throws_ok($query$SELECT pg_temp.issue_code(now() - interval '1 microsecond')$query$, '23514', NULL, 'a code cannot already be expired');
-SELECT throws_ok($query$SELECT pg_temp.issue_code(now())$query$, '23514', NULL, 'a code expiring exactly now is refused');
-SELECT throws_ok($query$SELECT pg_temp.issue_code(now() + interval '1 hour 1 microsecond')$query$, '23514', NULL, 'a code cannot exceed one hour');
+SELECT throws_ok($query$SELECT pg_temp.issue_code(now() - interval '5 minutes 1 microsecond')$query$, '23514', NULL, 'a code cannot have expired beyond the clock leeway');
+SAVEPOINT leeway;
+SELECT lives_ok($query$SELECT pg_temp.issue_code(now() - interval '5 minutes')$query$, 'a code may have expired within the clock leeway');
+ROLLBACK TO SAVEPOINT leeway;
+SELECT throws_ok($query$SELECT pg_temp.issue_code(now() + interval '1 hour 5 minutes 1 microsecond')$query$, '23514', NULL, 'a code cannot exceed one hour and the clock leeway');
 SELECT throws_ok($query$SELECT pg_temp.issue_code(now() + interval '1 minute', '80000000-0000-7000-8000-000000000099')$query$, '42501', NULL, 'a code requires a readable existing app');
 SELECT throws_ok($query$SELECT pg_temp.issue_code(now() + interval '1 minute', '80000000-0000-7000-8000-000000000001', '20000000-0000-7000-8000-000000000001', '10000000-0000-7000-8000-000000000002')$query$, '42501', NULL, 'a code cannot claim another creator');
-SELECT lives_ok($query$SELECT pg_temp.issue_code(now() + interval '1 hour')$query$, 'a code may expire exactly one hour later');
-SELECT throws_ok($query$SELECT pg_temp.issue_code(now() + interval '1 minute')$query$, '23514', NULL, 'an app cannot have two live codes');
+SELECT lives_ok($query$SELECT pg_temp.issue_code(now() + interval '1 hour 5 minutes')$query$, 'a code may expire one hour and the clock leeway later');
+SELECT throws_ok($query$SELECT pg_temp.issue_code(now() + interval '1 minute', secret => 'second-secret')$query$, '23514', NULL, 'an app cannot have two live codes');
 RESET ROLE;
 SELECT ctid::text AS app_tuple FROM apps WHERE id = '80000000-0000-7000-8000-000000000001' \gset
 UPDATE app_registration_codes SET expires_at = expires_at;
@@ -47,7 +49,7 @@ UPDATE app_registration_codes SET expires_at = now() + interval '30 minutes';
 SELECT is((SELECT count(*) FROM audit_events WHERE table_name = 'app_registration_codes' AND operation = 'UPDATE'), 1::bigint, 'changed codes record their audit update');
 UPDATE app_registration_codes SET expires_at = expires_at;
 SELECT is((SELECT count(*) FROM audit_events WHERE table_name = 'app_registration_codes' AND operation = 'UPDATE'), 1::bigint, 'unchanged codes produce no audit update');
-SELECT throws_ok($query$SELECT pg_temp.issue_code(now() + interval '1 minute', '80000000-0000-7000-8000-000000000001', '20000000-0000-7000-8000-000000000002')$query$, '23503', NULL, 'code organization must match its app even for a privileged writer');
+SELECT throws_ok($query$SELECT pg_temp.issue_code(now() + interval '1 minute', '80000000-0000-7000-8000-000000000001', '20000000-0000-7000-8000-000000000002', secret => 'second-secret')$query$, '23503', NULL, 'code organization must match its app even for a privileged writer');
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000002');
 SET ROLE authenticated;
 SELECT is((SELECT count(*) FROM app_registration_codes), 0::bigint, 'another organization admin cannot read a code');
@@ -55,15 +57,22 @@ SELECT throws_ok($query$SELECT pg_temp.issue_code(now() + interval '1 minute', '
 RESET ROLE;
 SELECT set_config('test.code_namespace', namespace_id::text, true), set_config('test.code_id', id::text, true) FROM app_registration_codes;
 SET ROLE app_registrar;
-SELECT lives_ok($query$SELECT authz.redeem_registration_code(current_setting('test.code_namespace')::uuid, current_setting('test.code_id')::uuid, 'edge-secret', decode(repeat('01',32),'hex'), '[]')$query$, 'consumption redeems exactly one code');
-SELECT throws_ok($query$SELECT authz.redeem_registration_code(current_setting('test.code_namespace')::uuid, current_setting('test.code_id')::uuid, 'edge-secret', decode(repeat('01',32),'hex'), '[]')$query$, '28000', 'invalid registration code', 'a consumed code cannot be consumed twice');
+SELECT lives_ok($query$SELECT authz.redeem_registration_code('edge-secret', decode(repeat('01',32),'hex'), '[]')$query$, 'consumption redeems exactly one code');
+SELECT throws_ok($query$SELECT authz.redeem_registration_code('edge-secret', decode(repeat('01',32),'hex'), '[]')$query$, '28000', 'invalid registration code', 'a consumed code cannot be consumed twice');
 RESET ROLE;
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000001');
 ALTER TABLE app_registration_codes DISABLE TRIGGER app_registration_codes_live;
-SELECT pg_temp.issue_code(now());
+SELECT pg_temp.issue_code(now() - interval '5 minutes');
 ALTER TABLE app_registration_codes ENABLE TRIGGER app_registration_codes_live;
 SET ROLE authenticated;
-SELECT lives_ok($query$SELECT pg_temp.issue_code(now() + interval '1 microsecond')$query$, 'a live code can replace a code expiring exactly now');
+SELECT throws_ok($query$SELECT pg_temp.issue_code(now() + interval '1 minute', secret => 'second-secret')$query$, '23514', NULL, 'a code stays live through the clock leeway');
+RESET ROLE;
+DELETE FROM app_registration_codes;
+ALTER TABLE app_registration_codes DISABLE TRIGGER app_registration_codes_live;
+SELECT pg_temp.issue_code(now() - interval '5 minutes 1 microsecond');
+ALTER TABLE app_registration_codes ENABLE TRIGGER app_registration_codes_live;
+SET ROLE authenticated;
+SELECT lives_ok($query$SELECT pg_temp.issue_code(now() + interval '1 microsecond', secret => 'second-secret')$query$, 'a live code can replace one expired beyond the clock leeway');
 RESET ROLE;
 SELECT is((SELECT count(*) FROM app_registration_codes), 2::bigint, 'expired history does not count as a live code');
 DELETE FROM app_registration_codes;
@@ -71,7 +80,7 @@ ALTER TABLE app_registration_codes DISABLE TRIGGER app_registration_codes_live;
 SELECT pg_temp.issue_code(now() - interval '1 day');
 ALTER TABLE app_registration_codes ENABLE TRIGGER app_registration_codes_live;
 SET ROLE authenticated;
-SELECT lives_ok($query$SELECT pg_temp.issue_code(now() + interval '1 minute')$query$, 'a live code can replace an older expired code');
+SELECT lives_ok($query$SELECT pg_temp.issue_code(now() + interval '1 minute', secret => 'second-secret')$query$, 'a live code can replace an older expired code');
 RESET ROLE;
 
 INSERT INTO app_list_versions (app_namespace_id, app_id, organization_namespace_id, organization_id, version)

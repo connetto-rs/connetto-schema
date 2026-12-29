@@ -299,7 +299,7 @@ LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
   IF EXISTS (SELECT FROM public.connetto_sync_events event WHERE event.id = NEW.id AND event.operation = NEW.operation)
     AND NOT (CASE NEW.operation
-      WHEN 'data_downloaded' THEN EXISTS (SELECT FROM public.connetto_sync_event_downloads details WHERE details.id = NEW.id)
+      WHEN 'data_downloaded'::public.connetto_sync_operation THEN EXISTS (SELECT FROM public.connetto_sync_event_downloads details WHERE details.id = NEW.id)
       ELSE EXISTS (SELECT FROM public.connetto_sync_event_writes details WHERE details.id = NEW.id)
     END) THEN
     RAISE EXCEPTION 'sync event % requires its % details', NEW.id, NEW.operation USING ERRCODE = 'check_violation';
@@ -574,7 +574,7 @@ CREATE POLICY connetto_epoch_bot_read ON connetto_epoch AS RESTRICTIVE FOR SELEC
   USING ((SELECT authz.list_allows('connetto_epoch', 'read'::authz.list_verb)));
 
 CREATE POLICY connetto_epoch_bot_insert ON connetto_epoch AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('connetto_epoch', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_epoch', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('connetto_epoch', 'insert'::authz.list_verb)));
 
 CREATE POLICY connetto_epoch_bot_update ON connetto_epoch AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('connetto_epoch', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_epoch', 'read'::authz.list_verb)))
@@ -596,7 +596,7 @@ CREATE POLICY connetto_policy_changes_bot_read ON connetto_policy_changes AS RES
   USING ((SELECT authz.list_allows('connetto_policy_changes', 'read'::authz.list_verb)));
 
 CREATE POLICY connetto_policy_changes_bot_insert ON connetto_policy_changes AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('connetto_policy_changes', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_policy_changes', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('connetto_policy_changes', 'insert'::authz.list_verb)));
 
 CREATE POLICY connetto_policy_changes_bot_update ON connetto_policy_changes AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('connetto_policy_changes', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_policy_changes', 'read'::authz.list_verb)))
@@ -618,7 +618,7 @@ CREATE POLICY connetto_writers_bot_read ON connetto_writers AS RESTRICTIVE FOR S
   USING ((SELECT authz.list_allows('connetto_writers', 'read'::authz.list_verb)));
 
 CREATE POLICY connetto_writers_bot_insert ON connetto_writers AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('connetto_writers', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_writers', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('connetto_writers', 'insert'::authz.list_verb)));
 
 CREATE POLICY connetto_writers_bot_update ON connetto_writers AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('connetto_writers', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_writers', 'read'::authz.list_verb)))
@@ -640,7 +640,7 @@ CREATE POLICY connetto_settlements_bot_read ON connetto_settlements AS RESTRICTI
   USING ((SELECT authz.list_allows('connetto_settlements', 'read'::authz.list_verb)));
 
 CREATE POLICY connetto_settlements_bot_insert ON connetto_settlements AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('connetto_settlements', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_settlements', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('connetto_settlements', 'insert'::authz.list_verb)));
 
 CREATE POLICY connetto_settlements_bot_update ON connetto_settlements AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('connetto_settlements', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_settlements', 'read'::authz.list_verb)))
@@ -662,7 +662,7 @@ CREATE POLICY connetto_session_writers_bot_read ON connetto_session_writers AS R
   USING ((SELECT authz.list_allows('connetto_session_writers', 'read'::authz.list_verb)));
 
 CREATE POLICY connetto_session_writers_bot_insert ON connetto_session_writers AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('connetto_session_writers', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_session_writers', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('connetto_session_writers', 'insert'::authz.list_verb)));
 
 CREATE POLICY connetto_session_writers_bot_update ON connetto_session_writers AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('connetto_session_writers', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_session_writers', 'read'::authz.list_verb)))
@@ -684,7 +684,7 @@ CREATE POLICY connetto_courier_notices_bot_read ON connetto_courier_notices AS R
   USING ((SELECT authz.list_allows('connetto_courier_notices', 'read'::authz.list_verb)));
 
 CREATE POLICY connetto_courier_notices_bot_insert ON connetto_courier_notices AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('connetto_courier_notices', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_courier_notices', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('connetto_courier_notices', 'insert'::authz.list_verb)));
 
 CREATE POLICY connetto_courier_notices_bot_update ON connetto_courier_notices AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('connetto_courier_notices', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_courier_notices', 'read'::authz.list_verb)))
@@ -706,7 +706,7 @@ CREATE POLICY connetto_sync_events_bot_read ON connetto_sync_events AS RESTRICTI
   USING ((SELECT authz.list_allows('connetto_sync_events', 'read'::authz.list_verb)));
 
 CREATE POLICY connetto_sync_events_bot_insert ON connetto_sync_events AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('connetto_sync_events', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_sync_events', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('connetto_sync_events', 'insert'::authz.list_verb)));
 
 CREATE POLICY connetto_sync_events_bot_update ON connetto_sync_events AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('connetto_sync_events', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_sync_events', 'read'::authz.list_verb)))
@@ -728,7 +728,7 @@ CREATE POLICY connetto_sync_event_writes_bot_read ON connetto_sync_event_writes 
   USING ((SELECT authz.list_allows('connetto_sync_event_writes', 'read'::authz.list_verb)));
 
 CREATE POLICY connetto_sync_event_writes_bot_insert ON connetto_sync_event_writes AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('connetto_sync_event_writes', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_sync_event_writes', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('connetto_sync_event_writes', 'insert'::authz.list_verb)));
 
 CREATE POLICY connetto_sync_event_writes_bot_update ON connetto_sync_event_writes AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('connetto_sync_event_writes', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_sync_event_writes', 'read'::authz.list_verb)))
@@ -750,7 +750,7 @@ CREATE POLICY connetto_sync_event_downloads_bot_read ON connetto_sync_event_down
   USING ((SELECT authz.list_allows('connetto_sync_event_downloads', 'read'::authz.list_verb)));
 
 CREATE POLICY connetto_sync_event_downloads_bot_insert ON connetto_sync_event_downloads AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('connetto_sync_event_downloads', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_sync_event_downloads', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('connetto_sync_event_downloads', 'insert'::authz.list_verb)));
 
 CREATE POLICY connetto_sync_event_downloads_bot_update ON connetto_sync_event_downloads AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('connetto_sync_event_downloads', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_sync_event_downloads', 'read'::authz.list_verb)))
@@ -772,7 +772,7 @@ CREATE POLICY connetto_durable_retirements_bot_read ON connetto_durable_retireme
   USING ((SELECT authz.list_allows('connetto_durable_retirements', 'read'::authz.list_verb)));
 
 CREATE POLICY connetto_durable_retirements_bot_insert ON connetto_durable_retirements AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('connetto_durable_retirements', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_durable_retirements', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('connetto_durable_retirements', 'insert'::authz.list_verb)));
 
 CREATE POLICY connetto_durable_retirements_bot_update ON connetto_durable_retirements AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('connetto_durable_retirements', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_durable_retirements', 'read'::authz.list_verb)))
@@ -794,7 +794,7 @@ CREATE POLICY connetto_oplog_entries_bot_read ON connetto_oplog_entries AS RESTR
   USING ((SELECT authz.list_allows('connetto_oplog_entries', 'read'::authz.list_verb)));
 
 CREATE POLICY connetto_oplog_entries_bot_insert ON connetto_oplog_entries AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('connetto_oplog_entries', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_oplog_entries', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('connetto_oplog_entries', 'insert'::authz.list_verb)));
 
 CREATE POLICY connetto_oplog_entries_bot_update ON connetto_oplog_entries AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('connetto_oplog_entries', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_oplog_entries', 'read'::authz.list_verb)))
@@ -816,7 +816,7 @@ CREATE POLICY connetto_oplog_commits_bot_read ON connetto_oplog_commits AS RESTR
   USING ((SELECT authz.list_allows('connetto_oplog_commits', 'read'::authz.list_verb)));
 
 CREATE POLICY connetto_oplog_commits_bot_insert ON connetto_oplog_commits AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('connetto_oplog_commits', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_oplog_commits', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('connetto_oplog_commits', 'insert'::authz.list_verb)));
 
 CREATE POLICY connetto_oplog_commits_bot_update ON connetto_oplog_commits AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('connetto_oplog_commits', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_oplog_commits', 'read'::authz.list_verb)))
@@ -838,7 +838,7 @@ CREATE POLICY connetto_oplog_xids_bot_read ON connetto_oplog_xids AS RESTRICTIVE
   USING ((SELECT authz.list_allows('connetto_oplog_xids', 'read'::authz.list_verb)));
 
 CREATE POLICY connetto_oplog_xids_bot_insert ON connetto_oplog_xids AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('connetto_oplog_xids', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_oplog_xids', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('connetto_oplog_xids', 'insert'::authz.list_verb)));
 
 CREATE POLICY connetto_oplog_xids_bot_update ON connetto_oplog_xids AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('connetto_oplog_xids', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_oplog_xids', 'read'::authz.list_verb)))
@@ -860,7 +860,7 @@ CREATE POLICY connetto_oplog_refusals_bot_read ON connetto_oplog_refusals AS RES
   USING ((SELECT authz.list_allows('connetto_oplog_refusals', 'read'::authz.list_verb)));
 
 CREATE POLICY connetto_oplog_refusals_bot_insert ON connetto_oplog_refusals AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('connetto_oplog_refusals', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_oplog_refusals', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('connetto_oplog_refusals', 'insert'::authz.list_verb)));
 
 CREATE POLICY connetto_oplog_refusals_bot_update ON connetto_oplog_refusals AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('connetto_oplog_refusals', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_oplog_refusals', 'read'::authz.list_verb)))
@@ -882,7 +882,7 @@ CREATE POLICY connetto_oplog_rules_bot_read ON connetto_oplog_rules AS RESTRICTI
   USING ((SELECT authz.list_allows('connetto_oplog_rules', 'read'::authz.list_verb)));
 
 CREATE POLICY connetto_oplog_rules_bot_insert ON connetto_oplog_rules AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('connetto_oplog_rules', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_oplog_rules', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('connetto_oplog_rules', 'insert'::authz.list_verb)));
 
 CREATE POLICY connetto_oplog_rules_bot_update ON connetto_oplog_rules AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('connetto_oplog_rules', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_oplog_rules', 'read'::authz.list_verb)))
@@ -904,7 +904,7 @@ CREATE POLICY connetto_durable_receipts_bot_read ON connetto_durable_receipts AS
   USING ((SELECT authz.list_allows('connetto_durable_receipts', 'read'::authz.list_verb)));
 
 CREATE POLICY connetto_durable_receipts_bot_insert ON connetto_durable_receipts AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('connetto_durable_receipts', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_durable_receipts', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('connetto_durable_receipts', 'insert'::authz.list_verb)));
 
 CREATE POLICY connetto_durable_receipts_bot_update ON connetto_durable_receipts AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('connetto_durable_receipts', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_durable_receipts', 'read'::authz.list_verb)))
@@ -926,7 +926,7 @@ CREATE POLICY connetto_durable_instances_bot_read ON connetto_durable_instances 
   USING ((SELECT authz.list_allows('connetto_durable_instances', 'read'::authz.list_verb)));
 
 CREATE POLICY connetto_durable_instances_bot_insert ON connetto_durable_instances AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('connetto_durable_instances', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_durable_instances', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('connetto_durable_instances', 'insert'::authz.list_verb)));
 
 CREATE POLICY connetto_durable_instances_bot_update ON connetto_durable_instances AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('connetto_durable_instances', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_durable_instances', 'read'::authz.list_verb)))
@@ -948,7 +948,7 @@ CREATE POLICY connetto_durable_unread_changes_bot_read ON connetto_durable_unrea
   USING ((SELECT authz.list_allows('connetto_durable_unread_changes', 'read'::authz.list_verb)));
 
 CREATE POLICY connetto_durable_unread_changes_bot_insert ON connetto_durable_unread_changes AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('connetto_durable_unread_changes', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_durable_unread_changes', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('connetto_durable_unread_changes', 'insert'::authz.list_verb)));
 
 CREATE POLICY connetto_durable_unread_changes_bot_update ON connetto_durable_unread_changes AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('connetto_durable_unread_changes', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_durable_unread_changes', 'read'::authz.list_verb)))
@@ -970,7 +970,7 @@ CREATE POLICY connetto_durable_failures_bot_read ON connetto_durable_failures AS
   USING ((SELECT authz.list_allows('connetto_durable_failures', 'read'::authz.list_verb)));
 
 CREATE POLICY connetto_durable_failures_bot_insert ON connetto_durable_failures AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('connetto_durable_failures', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_durable_failures', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('connetto_durable_failures', 'insert'::authz.list_verb)));
 
 CREATE POLICY connetto_durable_failures_bot_update ON connetto_durable_failures AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('connetto_durable_failures', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_durable_failures', 'read'::authz.list_verb)))
@@ -1226,7 +1226,7 @@ CREATE POLICY connetto_file_manifests_bot_read ON connetto_file_manifests AS RES
   USING ((SELECT authz.list_allows('connetto_file_manifests', 'read'::authz.list_verb)));
 
 CREATE POLICY connetto_file_manifests_bot_insert ON connetto_file_manifests AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('connetto_file_manifests', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_file_manifests', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('connetto_file_manifests', 'insert'::authz.list_verb)));
 
 CREATE POLICY connetto_file_manifests_bot_update ON connetto_file_manifests AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('connetto_file_manifests', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_file_manifests', 'read'::authz.list_verb)))
@@ -1248,7 +1248,7 @@ CREATE POLICY connetto_file_manifest_chunks_bot_read ON connetto_file_manifest_c
   USING ((SELECT authz.list_allows('connetto_file_manifest_chunks', 'read'::authz.list_verb)));
 
 CREATE POLICY connetto_file_manifest_chunks_bot_insert ON connetto_file_manifest_chunks AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('connetto_file_manifest_chunks', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_file_manifest_chunks', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('connetto_file_manifest_chunks', 'insert'::authz.list_verb)));
 
 CREATE POLICY connetto_file_manifest_chunks_bot_update ON connetto_file_manifest_chunks AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('connetto_file_manifest_chunks', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_file_manifest_chunks', 'read'::authz.list_verb)))
@@ -1270,7 +1270,7 @@ CREATE POLICY connetto_file_chunks_bot_read ON connetto_file_chunks AS RESTRICTI
   USING ((SELECT authz.list_allows('connetto_file_chunks', 'read'::authz.list_verb)));
 
 CREATE POLICY connetto_file_chunks_bot_insert ON connetto_file_chunks AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('connetto_file_chunks', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_file_chunks', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('connetto_file_chunks', 'insert'::authz.list_verb)));
 
 CREATE POLICY connetto_file_chunks_bot_update ON connetto_file_chunks AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('connetto_file_chunks', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_file_chunks', 'read'::authz.list_verb)))
@@ -1292,7 +1292,7 @@ CREATE POLICY connetto_file_traffic_days_bot_read ON connetto_file_traffic_days 
   USING ((SELECT authz.list_allows('connetto_file_traffic_days', 'read'::authz.list_verb)));
 
 CREATE POLICY connetto_file_traffic_days_bot_insert ON connetto_file_traffic_days AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('connetto_file_traffic_days', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_file_traffic_days', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('connetto_file_traffic_days', 'insert'::authz.list_verb)));
 
 CREATE POLICY connetto_file_traffic_days_bot_update ON connetto_file_traffic_days AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('connetto_file_traffic_days', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_file_traffic_days', 'read'::authz.list_verb)))
@@ -1314,7 +1314,7 @@ CREATE POLICY connetto_file_principal_keys_bot_read ON connetto_file_principal_k
   USING ((SELECT authz.list_allows('connetto_file_principal_keys', 'read'::authz.list_verb)));
 
 CREATE POLICY connetto_file_principal_keys_bot_insert ON connetto_file_principal_keys AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('connetto_file_principal_keys', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_file_principal_keys', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('connetto_file_principal_keys', 'insert'::authz.list_verb)));
 
 CREATE POLICY connetto_file_principal_keys_bot_update ON connetto_file_principal_keys AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('connetto_file_principal_keys', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_file_principal_keys', 'read'::authz.list_verb)))
@@ -1336,7 +1336,7 @@ CREATE POLICY connetto_file_attachments_bot_read ON connetto_file_attachments AS
   USING ((SELECT authz.list_allows('connetto_file_attachments', 'read'::authz.list_verb)));
 
 CREATE POLICY connetto_file_attachments_bot_insert ON connetto_file_attachments AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('connetto_file_attachments', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_file_attachments', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('connetto_file_attachments', 'insert'::authz.list_verb)));
 
 CREATE POLICY connetto_file_attachments_bot_update ON connetto_file_attachments AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('connetto_file_attachments', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_file_attachments', 'read'::authz.list_verb)))
@@ -1372,6 +1372,7 @@ CREATE ROLE identity_writer NOLOGIN;
 CREATE ROLE authz_owner NOLOGIN BYPASSRLS;
 CREATE ROLE authz_writer NOLOGIN BYPASSRLS;
 CREATE ROLE authz_mover NOLOGIN;
+CREATE ROLE authz_freezer NOLOGIN BYPASSRLS;
 CREATE ROLE account_service NOLOGIN;
 CREATE ROLE enrolment_service NOLOGIN;
 CREATE ROLE account_auditor NOLOGIN;
@@ -1987,7 +1988,7 @@ CREATE TABLE app_registration_codes (
   app_id UUID NOT NULL,
   organization_namespace_id UUID NOT NULL,
   organization_id UUID NOT NULL,
-  code_hash BYTEA NOT NULL CHECK (octet_length(code_hash) = 32),
+  code_hash BYTEA NOT NULL UNIQUE CHECK (octet_length(code_hash) = 32),
   created_by_id UUID NOT NULL,
   expires_at TIMESTAMPTZ NOT NULL,
   PRIMARY KEY (namespace_id, id),
@@ -2001,9 +2002,9 @@ COMMENT ON COLUMN app_registration_codes.app_namespace_id IS 'Namespace of the a
 COMMENT ON COLUMN app_registration_codes.app_id IS 'Identifier of the application being registered.';
 COMMENT ON COLUMN app_registration_codes.organization_namespace_id IS 'Namespace of the organization owning the registering application.';
 COMMENT ON COLUMN app_registration_codes.organization_id IS 'Identifier of the organization owning the registering application.';
-COMMENT ON COLUMN app_registration_codes.code_hash IS '32-byte hash of the registration code.';
+COMMENT ON COLUMN app_registration_codes.code_hash IS 'SHA-256 hash of the registration code, which alone names the row at redemption.';
 COMMENT ON COLUMN app_registration_codes.created_by_id IS 'Identity of the user who issued the registration code.';
-COMMENT ON COLUMN app_registration_codes.expires_at IS 'Code expiration time, required to fall within one hour of validation.';
+COMMENT ON COLUMN app_registration_codes.expires_at IS 'Code expiration time by the issuing client''s clock, required to fall within one hour of validation with five minutes of leeway for clock skew.';
 -- Supports registration-code cleanup when the owning application is deleted.
 CREATE INDEX ON app_registration_codes (organization_namespace_id, organization_id, app_namespace_id, app_id);
 -- Supports registration-code visibility for the issuing user.
@@ -3151,22 +3152,32 @@ GRANT SELECT, DELETE, UPDATE (id) ON app_registration_codes TO authz_owner;
 GRANT SELECT, UPDATE (public_key) ON apps TO authz_owner;
 GRANT SELECT, INSERT ON app_list_versions, app_list_entries TO authz_owner;
 
--- Validates and stores a versioned app list during registration or publication.
-CREATE FUNCTION authz_private.insert_app_list(target_namespace UUID, target_app UUID, target_version BIGINT, entries JSONB) RETURNS VOID
-LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, pg_temp AS $$
+-- Checks the shape and verbs of a presented app list during registration or publication.
+CREATE FUNCTION authz_private.check_app_list(entries JSONB) RETURNS VOID
+LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
   IF entries IS NULL OR jsonb_typeof(entries) <> 'array' THEN
     RAISE EXCEPTION 'list entries must be an array' USING ERRCODE = 'check_violation';
   END IF;
   IF EXISTS (
     SELECT 1 FROM jsonb_to_recordset(entries) AS entry(table_name TEXT, verb authz.list_verb, optional BOOLEAN)
-    WHERE entry.verb <> 'read'::authz.list_verb AND NOT EXISTS (
+    WHERE entry.verb NOT IN ('read'::authz.list_verb, 'insert'::authz.list_verb) AND NOT EXISTS (
       SELECT 1 FROM jsonb_to_recordset(entries) AS readable(table_name TEXT, verb authz.list_verb, optional BOOLEAN)
       WHERE readable.table_name = entry.table_name AND readable.verb = 'read'::authz.list_verb
     )
   ) THEN
-    RAISE EXCEPTION 'write entries require a read entry on the same table' USING ERRCODE = 'check_violation';
+    RAISE EXCEPTION 'entries other than read and insert require a read entry on the same table' USING ERRCODE = 'check_violation';
   END IF;
+END
+$$;
+ALTER FUNCTION authz_private.check_app_list(JSONB) OWNER TO authz_owner;
+REVOKE EXECUTE ON FUNCTION authz_private.check_app_list(JSONB)
+  FROM PUBLIC, anon, authenticated, bot_installation, bot, delegated, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
+
+-- Stores a checked app list as the given version during registration or publication.
+CREATE FUNCTION authz_private.insert_app_list(target_namespace UUID, target_app UUID, target_version BIGINT, entries JSONB) RETURNS VOID
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
   INSERT INTO public.app_list_versions (app_namespace_id, app_id, organization_namespace_id, organization_id, version)
     SELECT application.namespace_id, application.id, application.organization_namespace_id, application.organization_id, target_version
     FROM public.apps application WHERE application.namespace_id = target_namespace AND application.id = target_app;
@@ -3182,37 +3193,89 @@ ALTER FUNCTION authz_private.insert_app_list(UUID, UUID, BIGINT, JSONB) OWNER TO
 REVOKE EXECUTE ON FUNCTION authz_private.insert_app_list(UUID, UUID, BIGINT, JSONB)
   FROM PUBLIC, anon, authenticated, bot_installation, bot, delegated, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
 
--- Lets the app registrar consume a valid code to register a public key and initial list.
-CREATE FUNCTION authz.redeem_registration_code(code_namespace UUID, code_id UUID, secret BYTEA, public_key BYTEA, entries JSONB) RETURNS VOID
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+-- Reports whether a user may still issue registration codes for an organization, by the conditions that admit a new code.
+-- The function clears the session's identity settings and acts as the user, and they return to their values when it ends.
+CREATE FUNCTION authz_private.may_issue_codes(issuer UUID, target_namespace UUID, target_organization UUID) RETURNS BOOLEAN
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, pg_temp
+SET app.user_id = '' SET app.installation_namespace_id = '' SET app.installation_id = '' SET app.link_ids = '' AS $$
+BEGIN
+  PERFORM set_config('app.user_id', issuer::TEXT, true);
+  RETURN (target_namespace, target_organization) IN (SELECT * FROM authz_private.organizations_with('authenticated', 'admin'::authz.role))
+    AND NOT EXISTS (
+      SELECT 1 FROM public.platform_user_blocks block
+      WHERE block.id = issuer AND (block.expires_at IS NULL OR block.expires_at > now())
+    );
+END
+$$;
+ALTER FUNCTION authz_private.may_issue_codes(UUID, UUID, UUID) OWNER TO authz_owner;
+REVOKE EXECUTE ON FUNCTION authz_private.may_issue_codes(UUID, UUID, UUID)
+  FROM PUBLIC, anon, authenticated, bot_installation, bot, delegated, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
+
+-- What redeeming a registration code did to the app's public key.
+CREATE TYPE authz.key_registration AS ENUM ('registered', 'rotated', 'unchanged');
+
+-- Lets the app registrar consume the code a secret names, storing the presented public key and publishing the presented
+-- list when it differs from the app's latest one. Answers the app, what happened to its key, and the version published
+-- or NULL. An unknown or expired code, a blocked app and an issuer who may no longer issue codes are refused alike.
+CREATE FUNCTION authz.redeem_registration_code(secret BYTEA, public_key BYTEA, entries JSONB)
+RETURNS TABLE (app_namespace_id UUID, app_id UUID, key_registration authz.key_registration, published_version BIGINT)
+LANGUAGE plpgsql SECURITY DEFINER ROWS 1 SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   registration public.app_registration_codes%ROWTYPE;
-  verifier BYTEA := sha256(secret);
-  difference INTEGER := 0;
+  stored_key BYTEA;
+  latest_version BIGINT;
 BEGIN
   PERFORM authz.refuse_repeatable_read();
   SELECT code.* INTO registration FROM public.app_registration_codes code
-    WHERE code.namespace_id = code_namespace AND code.id = code_id FOR UPDATE;
-  IF NOT FOUND OR secret IS NULL THEN
-    RAISE EXCEPTION 'invalid registration code' USING ERRCODE = 'invalid_authorization_specification';
-  END IF;
-  FOR byte_index IN 0..31 LOOP
-    difference := difference | (get_byte(registration.code_hash, byte_index) # get_byte(verifier, byte_index));
-  END LOOP;
-  IF difference <> 0 OR registration.expires_at <= clock_timestamp() THEN
+    WHERE code.code_hash = sha256(secret) FOR UPDATE;
+  IF NOT FOUND OR clock_timestamp() > registration.expires_at + interval '5 minutes'
+    OR EXISTS (
+      SELECT 1 FROM public.app_blocks block
+      WHERE block.app_namespace_id = registration.app_namespace_id AND block.app_id = registration.app_id
+        AND (block.expires_at IS NULL OR block.expires_at > now())
+    )
+    OR NOT authz_private.may_issue_codes(registration.created_by_id,
+      registration.organization_namespace_id, registration.organization_id) THEN
     RAISE EXCEPTION 'invalid registration code' USING ERRCODE = 'invalid_authorization_specification';
   END IF;
   IF public_key IS NULL OR octet_length(public_key) <> 32 THEN
     RAISE EXCEPTION 'public key must contain 32 bytes' USING ERRCODE = 'check_violation';
   END IF;
-  UPDATE public.apps application SET public_key = redeem_registration_code.public_key
-    WHERE application.namespace_id = registration.app_namespace_id AND application.id = registration.app_id
-      AND application.public_key IS NULL;
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'app is already registered' USING ERRCODE = 'check_violation';
+  PERFORM authz_private.check_app_list(entries);
+
+  app_namespace_id := registration.app_namespace_id;
+  app_id := registration.app_id;
+  SELECT application.public_key INTO stored_key FROM public.apps application
+    WHERE application.namespace_id = registration.app_namespace_id AND application.id = registration.app_id FOR UPDATE;
+  key_registration := CASE WHEN stored_key IS NULL THEN 'registered'::authz.key_registration
+    WHEN stored_key = redeem_registration_code.public_key THEN 'unchanged'::authz.key_registration
+    ELSE 'rotated'::authz.key_registration END;
+  IF key_registration <> 'unchanged'::authz.key_registration THEN
+    UPDATE public.apps application SET public_key = redeem_registration_code.public_key
+      WHERE application.namespace_id = registration.app_namespace_id AND application.id = registration.app_id;
   END IF;
-  PERFORM authz_private.insert_app_list(registration.app_namespace_id, registration.app_id, 1, entries);
-  DELETE FROM public.app_registration_codes code WHERE code.namespace_id = code_namespace AND code.id = code_id;
+
+  SELECT max(published.version) INTO latest_version FROM public.app_list_versions published
+    WHERE published.app_namespace_id = registration.app_namespace_id AND published.app_id = registration.app_id;
+  IF latest_version IS NULL OR EXISTS (
+    WITH presented AS (
+      SELECT entry.table_name, entry.verb, entry.optional
+      FROM jsonb_to_recordset(entries) AS entry(table_name TEXT, verb authz.list_verb, optional BOOLEAN)
+    ), latest AS (
+      SELECT entry.table_name, entry.verb, entry.optional FROM public.app_list_entries entry
+      WHERE entry.app_namespace_id = registration.app_namespace_id AND entry.app_id = registration.app_id
+        AND entry.version = latest_version
+    )
+    (SELECT * FROM presented EXCEPT SELECT * FROM latest)
+    UNION ALL
+    (SELECT * FROM latest EXCEPT SELECT * FROM presented)
+  ) THEN
+    published_version := coalesce(latest_version, 0) + 1;
+    PERFORM authz_private.insert_app_list(registration.app_namespace_id, registration.app_id, published_version, entries);
+  END IF;
+  DELETE FROM public.app_registration_codes code
+    WHERE code.namespace_id = registration.namespace_id AND code.id = registration.id;
+  RETURN NEXT;
 END
 $$;
 
@@ -3235,15 +3298,16 @@ BEGIN
     WHERE published.app_namespace_id = app_namespace AND published.app_id = publish_list_version.app_id), 0) THEN
     RAISE EXCEPTION 'list version must increase' USING ERRCODE = 'check_violation';
   END IF;
+  PERFORM authz_private.check_app_list(entries);
   PERFORM authz_private.insert_app_list(app_namespace, app_id, version, entries);
 END
 $$;
-ALTER FUNCTION authz.redeem_registration_code(UUID, UUID, BYTEA, BYTEA, JSONB) OWNER TO authz_owner;
+ALTER FUNCTION authz.redeem_registration_code(BYTEA, BYTEA, JSONB) OWNER TO authz_owner;
 ALTER FUNCTION authz.publish_list_version(UUID, UUID, BIGINT, JSONB) OWNER TO authz_owner;
-REVOKE EXECUTE ON FUNCTION authz.redeem_registration_code(UUID, UUID, BYTEA, BYTEA, JSONB),
+REVOKE EXECUTE ON FUNCTION authz.redeem_registration_code(BYTEA, BYTEA, JSONB),
   authz.publish_list_version(UUID, UUID, BIGINT, JSONB)
   FROM PUBLIC, anon, authenticated, bot_installation, bot, delegated, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
-GRANT EXECUTE ON FUNCTION authz.redeem_registration_code(UUID, UUID, BYTEA, BYTEA, JSONB),
+GRANT EXECUTE ON FUNCTION authz.redeem_registration_code(BYTEA, BYTEA, JSONB),
   authz.publish_list_version(UUID, UUID, BIGINT, JSONB) TO app_registrar;
 
 REVOKE ALL ON grantees, users, platform_operators, organizations, memberships, invitations, teams, team_members, resources, grants, user_grants, share_links, user_blocks, installation_blocks, apps, app_installations, installation_permissions, audit_events, platform_audit_events FROM PUBLIC, authenticated, identity_writer;
@@ -4028,8 +4092,7 @@ CREATE POLICY namespaces_bot_read ON namespaces AS RESTRICTIVE FOR SELECT TO bot
   USING ((SELECT authz.list_allows('namespaces', 'read'::authz.list_verb)) OR id = (SELECT authz.caller_namespace()) OR reserved);
 
 CREATE POLICY namespaces_bot_insert ON namespaces AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('namespaces', 'insert'::authz.list_verb))
-    AND (SELECT authz.list_allows('namespaces', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('namespaces', 'insert'::authz.list_verb)));
 
 CREATE POLICY namespaces_bot_update ON namespaces AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('namespaces', 'update'::authz.list_verb))
@@ -4053,8 +4116,7 @@ CREATE POLICY grantees_bot_read ON grantees AS RESTRICTIVE FOR SELECT TO bot, bo
   USING ((SELECT authz.list_allows('grantees', 'read'::authz.list_verb)) OR (namespace_id, id) IN (SELECT * FROM authz.caller_grantees()));
 
 CREATE POLICY grantees_bot_insert ON grantees AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('grantees', 'insert'::authz.list_verb))
-    AND (SELECT authz.list_allows('grantees', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('grantees', 'insert'::authz.list_verb)));
 
 CREATE POLICY grantees_bot_update ON grantees AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('grantees', 'update'::authz.list_verb))
@@ -4078,8 +4140,7 @@ CREATE POLICY users_bot_read ON users AS RESTRICTIVE FOR SELECT TO bot, bot_inst
   USING ((SELECT authz.list_allows('users', 'read'::authz.list_verb)) OR id = (SELECT authz.user_id()));
 
 CREATE POLICY users_bot_insert ON users AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('users', 'insert'::authz.list_verb))
-    AND (SELECT authz.list_allows('users', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('users', 'insert'::authz.list_verb)));
 
 CREATE POLICY users_bot_update ON users AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('users', 'update'::authz.list_verb))
@@ -4103,8 +4164,7 @@ CREATE POLICY platform_operators_bot_read ON platform_operators AS RESTRICTIVE F
   USING ((SELECT authz.list_allows('platform_operators', 'read'::authz.list_verb)));
 
 CREATE POLICY platform_operators_bot_insert ON platform_operators AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('platform_operators', 'insert'::authz.list_verb))
-    AND (SELECT authz.list_allows('platform_operators', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('platform_operators', 'insert'::authz.list_verb)));
 
 CREATE POLICY platform_operators_bot_update ON platform_operators AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('platform_operators', 'update'::authz.list_verb))
@@ -4128,8 +4188,7 @@ CREATE POLICY organizations_bot_read ON organizations AS RESTRICTIVE FOR SELECT 
   USING ((SELECT authz.list_allows('organizations', 'read'::authz.list_verb)));
 
 CREATE POLICY organizations_bot_insert ON organizations AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('organizations', 'insert'::authz.list_verb))
-    AND (SELECT authz.list_allows('organizations', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('organizations', 'insert'::authz.list_verb)));
 
 CREATE POLICY organizations_bot_update ON organizations AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('organizations', 'update'::authz.list_verb))
@@ -4153,8 +4212,7 @@ CREATE POLICY invitations_bot_read ON invitations AS RESTRICTIVE FOR SELECT TO b
   USING ((SELECT authz.list_allows('invitations', 'read'::authz.list_verb)));
 
 CREATE POLICY invitations_bot_insert ON invitations AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('invitations', 'insert'::authz.list_verb))
-    AND (SELECT authz.list_allows('invitations', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('invitations', 'insert'::authz.list_verb)));
 
 CREATE POLICY invitations_bot_update ON invitations AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('invitations', 'update'::authz.list_verb))
@@ -4178,8 +4236,7 @@ CREATE POLICY memberships_bot_read ON memberships AS RESTRICTIVE FOR SELECT TO b
   USING ((SELECT authz.list_allows('memberships', 'read'::authz.list_verb)) OR user_id = (SELECT authz.user_id()));
 
 CREATE POLICY memberships_bot_insert ON memberships AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('memberships', 'insert'::authz.list_verb))
-    AND (SELECT authz.list_allows('memberships', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('memberships', 'insert'::authz.list_verb)));
 
 CREATE POLICY memberships_bot_update ON memberships AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('memberships', 'update'::authz.list_verb))
@@ -4205,8 +4262,7 @@ CREATE POLICY teams_bot_read ON teams AS RESTRICTIVE FOR SELECT TO bot, bot_inst
     OR (namespace_id, id) IN (SELECT member.team_namespace_id, member.team_id FROM team_members member WHERE member.user_id = (SELECT authz.user_id())));
 
 CREATE POLICY teams_bot_insert ON teams AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('teams', 'insert'::authz.list_verb))
-    AND (SELECT authz.list_allows('teams', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('teams', 'insert'::authz.list_verb)));
 
 CREATE POLICY teams_bot_update ON teams AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('teams', 'update'::authz.list_verb))
@@ -4230,8 +4286,7 @@ CREATE POLICY team_members_bot_read ON team_members AS RESTRICTIVE FOR SELECT TO
   USING ((SELECT authz.list_allows('team_members', 'read'::authz.list_verb)) OR user_id = (SELECT authz.user_id()));
 
 CREATE POLICY team_members_bot_insert ON team_members AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('team_members', 'insert'::authz.list_verb))
-    AND (SELECT authz.list_allows('team_members', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('team_members', 'insert'::authz.list_verb)));
 
 CREATE POLICY team_members_bot_update ON team_members AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('team_members', 'update'::authz.list_verb))
@@ -4255,8 +4310,7 @@ CREATE POLICY resources_bot_read ON resources AS RESTRICTIVE FOR SELECT TO bot, 
   USING ((SELECT authz.list_allows('resources', 'read'::authz.list_verb)));
 
 CREATE POLICY resources_bot_insert ON resources AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('resources', 'insert'::authz.list_verb))
-    AND (SELECT authz.list_allows('resources', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('resources', 'insert'::authz.list_verb)));
 
 CREATE POLICY resources_bot_update ON resources AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('resources', 'update'::authz.list_verb))
@@ -4324,8 +4378,7 @@ CREATE POLICY grants_bot_read ON grants AS RESTRICTIVE FOR SELECT TO bot, bot_in
   USING ((SELECT authz.list_allows('grants', 'read'::authz.list_verb)) OR (grantee_namespace_id, grantee_id) IN (SELECT * FROM authz.caller_grantees()));
 
 CREATE POLICY grants_bot_insert ON grants AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('grants', 'insert'::authz.list_verb))
-    AND (SELECT authz.list_allows('grants', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('grants', 'insert'::authz.list_verb)));
 
 CREATE POLICY grants_bot_update ON grants AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('grants', 'update'::authz.list_verb))
@@ -4349,8 +4402,7 @@ CREATE POLICY user_grants_bot_read ON user_grants AS RESTRICTIVE FOR SELECT TO b
   USING ((SELECT authz.list_allows('user_grants', 'read'::authz.list_verb)) OR user_id = (SELECT authz.user_id()));
 
 CREATE POLICY user_grants_bot_insert ON user_grants AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('user_grants', 'insert'::authz.list_verb))
-    AND (SELECT authz.list_allows('user_grants', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('user_grants', 'insert'::authz.list_verb)));
 
 CREATE POLICY user_grants_bot_update ON user_grants AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('user_grants', 'update'::authz.list_verb))
@@ -4374,8 +4426,7 @@ CREATE POLICY share_links_bot_read ON share_links AS RESTRICTIVE FOR SELECT TO b
   USING ((SELECT authz.list_allows('share_links', 'read'::authz.list_verb)));
 
 CREATE POLICY share_links_bot_insert ON share_links AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('share_links', 'insert'::authz.list_verb))
-    AND (SELECT authz.list_allows('share_links', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('share_links', 'insert'::authz.list_verb)));
 
 CREATE POLICY share_links_bot_update ON share_links AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('share_links', 'update'::authz.list_verb))
@@ -4399,8 +4450,7 @@ CREATE POLICY user_blocks_bot_read ON user_blocks AS RESTRICTIVE FOR SELECT TO b
   USING ((SELECT authz.list_allows('user_blocks', 'read'::authz.list_verb)) OR user_id = (SELECT authz.user_id()));
 
 CREATE POLICY user_blocks_bot_insert ON user_blocks AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('user_blocks', 'insert'::authz.list_verb))
-    AND (SELECT authz.list_allows('user_blocks', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('user_blocks', 'insert'::authz.list_verb)));
 
 CREATE POLICY user_blocks_bot_update ON user_blocks AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('user_blocks', 'update'::authz.list_verb))
@@ -4420,12 +4470,12 @@ CREATE POLICY apps_delegated_consent ON apps AS RESTRICTIVE FOR ALL TO delegated
   USING ((SELECT authz.has_live_consent()))
   WITH CHECK ((SELECT authz.has_live_consent()));
 
-CREATE POLICY apps_bot_read ON apps AS RESTRICTIVE FOR SELECT TO bot, bot_installation, delegated
+-- The read caps of the registry tables leave out `bot`, whose permissive policies show it its own app's rows alone.
+CREATE POLICY apps_bot_read ON apps AS RESTRICTIVE FOR SELECT TO bot_installation, delegated
   USING ((SELECT authz.list_allows('apps', 'read'::authz.list_verb)));
 
 CREATE POLICY apps_bot_insert ON apps AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('apps', 'insert'::authz.list_verb))
-    AND (SELECT authz.list_allows('apps', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('apps', 'insert'::authz.list_verb)));
 
 CREATE POLICY apps_bot_update ON apps AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('apps', 'update'::authz.list_verb))
@@ -4449,8 +4499,7 @@ CREATE POLICY app_registration_codes_bot_read ON app_registration_codes AS RESTR
   USING ((SELECT authz.list_allows('app_registration_codes', 'read'::authz.list_verb)));
 
 CREATE POLICY app_registration_codes_bot_insert ON app_registration_codes AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('app_registration_codes', 'insert'::authz.list_verb))
-    AND (SELECT authz.list_allows('app_registration_codes', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('app_registration_codes', 'insert'::authz.list_verb)));
 
 CREATE POLICY app_registration_codes_bot_update ON app_registration_codes AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('app_registration_codes', 'update'::authz.list_verb))
@@ -4470,12 +4519,11 @@ CREATE POLICY app_list_versions_delegated_consent ON app_list_versions AS RESTRI
   USING ((SELECT authz.has_live_consent()))
   WITH CHECK ((SELECT authz.has_live_consent()));
 
-CREATE POLICY app_list_versions_bot_read ON app_list_versions AS RESTRICTIVE FOR SELECT TO bot, bot_installation, delegated
+CREATE POLICY app_list_versions_bot_read ON app_list_versions AS RESTRICTIVE FOR SELECT TO bot_installation, delegated
   USING ((SELECT authz.list_allows('app_list_versions', 'read'::authz.list_verb)));
 
 CREATE POLICY app_list_versions_bot_insert ON app_list_versions AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('app_list_versions', 'insert'::authz.list_verb))
-    AND (SELECT authz.list_allows('app_list_versions', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('app_list_versions', 'insert'::authz.list_verb)));
 
 CREATE POLICY app_list_versions_bot_update ON app_list_versions AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('app_list_versions', 'update'::authz.list_verb))
@@ -4495,12 +4543,11 @@ CREATE POLICY app_list_entries_delegated_consent ON app_list_entries AS RESTRICT
   USING ((SELECT authz.has_live_consent()))
   WITH CHECK ((SELECT authz.has_live_consent()));
 
-CREATE POLICY app_list_entries_bot_read ON app_list_entries AS RESTRICTIVE FOR SELECT TO bot, bot_installation, delegated
+CREATE POLICY app_list_entries_bot_read ON app_list_entries AS RESTRICTIVE FOR SELECT TO bot_installation, delegated
   USING ((SELECT authz.list_allows('app_list_entries', 'read'::authz.list_verb)));
 
 CREATE POLICY app_list_entries_bot_insert ON app_list_entries AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('app_list_entries', 'insert'::authz.list_verb))
-    AND (SELECT authz.list_allows('app_list_entries', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('app_list_entries', 'insert'::authz.list_verb)));
 
 CREATE POLICY app_list_entries_bot_update ON app_list_entries AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('app_list_entries', 'update'::authz.list_verb))
@@ -4520,15 +4567,14 @@ CREATE POLICY app_installations_delegated_consent ON app_installations AS RESTRI
   USING ((SELECT authz.has_live_consent()))
   WITH CHECK ((SELECT authz.has_live_consent()));
 
-CREATE POLICY app_installations_bot_read ON app_installations AS RESTRICTIVE FOR SELECT TO bot, bot_installation, delegated
+CREATE POLICY app_installations_bot_read ON app_installations AS RESTRICTIVE FOR SELECT TO bot_installation, delegated
   USING ((SELECT authz.list_allows('app_installations', 'read'::authz.list_verb))
     OR ((SELECT authz.caller_kind()) = 'bot_installation'
       AND namespace_id = (SELECT NULLIF(current_setting('app.installation_namespace_id', true), '')::UUID)
       AND id = (SELECT NULLIF(current_setting('app.installation_id', true), '')::UUID)));
 
 CREATE POLICY app_installations_bot_insert ON app_installations AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('app_installations', 'insert'::authz.list_verb))
-    AND (SELECT authz.list_allows('app_installations', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('app_installations', 'insert'::authz.list_verb)));
 
 CREATE POLICY app_installations_bot_update ON app_installations AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('app_installations', 'update'::authz.list_verb))
@@ -4554,8 +4600,7 @@ CREATE POLICY installation_blocks_bot_read ON installation_blocks AS RESTRICTIVE
       AND installation_id = (SELECT authz.acting_installation_id())));
 
 CREATE POLICY installation_blocks_bot_insert ON installation_blocks AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('installation_blocks', 'insert'::authz.list_verb))
-    AND (SELECT authz.list_allows('installation_blocks', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('installation_blocks', 'insert'::authz.list_verb)));
 
 CREATE POLICY installation_blocks_bot_update ON installation_blocks AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('installation_blocks', 'update'::authz.list_verb))
@@ -4575,12 +4620,11 @@ CREATE POLICY installation_optional_tables_delegated_consent ON installation_opt
   USING ((SELECT authz.has_live_consent()))
   WITH CHECK ((SELECT authz.has_live_consent()));
 
-CREATE POLICY installation_optional_tables_bot_read ON installation_optional_tables AS RESTRICTIVE FOR SELECT TO bot, bot_installation, delegated
+CREATE POLICY installation_optional_tables_bot_read ON installation_optional_tables AS RESTRICTIVE FOR SELECT TO bot_installation, delegated
   USING ((SELECT authz.list_allows('installation_optional_tables', 'read'::authz.list_verb)));
 
 CREATE POLICY installation_optional_tables_bot_insert ON installation_optional_tables AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('installation_optional_tables', 'insert'::authz.list_verb))
-    AND (SELECT authz.list_allows('installation_optional_tables', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('installation_optional_tables', 'insert'::authz.list_verb)));
 
 CREATE POLICY installation_optional_tables_bot_update ON installation_optional_tables AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('installation_optional_tables', 'update'::authz.list_verb))
@@ -4604,8 +4648,7 @@ CREATE POLICY audit_events_bot_read ON audit_events AS RESTRICTIVE FOR SELECT TO
   USING ((SELECT authz.list_allows('audit_events', 'read'::authz.list_verb)));
 
 CREATE POLICY audit_events_bot_insert ON audit_events AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('audit_events', 'insert'::authz.list_verb))
-    AND (SELECT authz.list_allows('audit_events', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('audit_events', 'insert'::authz.list_verb)));
 
 CREATE POLICY audit_events_bot_update ON audit_events AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('audit_events', 'update'::authz.list_verb))
@@ -4629,8 +4672,7 @@ CREATE POLICY platform_audit_events_bot_read ON platform_audit_events AS RESTRIC
   USING ((SELECT authz.list_allows('platform_audit_events', 'read'::authz.list_verb)));
 
 CREATE POLICY platform_audit_events_bot_insert ON platform_audit_events AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('platform_audit_events', 'insert'::authz.list_verb))
-    AND (SELECT authz.list_allows('platform_audit_events', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('platform_audit_events', 'insert'::authz.list_verb)));
 
 CREATE POLICY platform_audit_events_bot_update ON platform_audit_events AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('platform_audit_events', 'update'::authz.list_verb))
@@ -4654,8 +4696,7 @@ CREATE POLICY app_wake_endpoints_bot_read ON app_wake_endpoints AS RESTRICTIVE F
   USING ((SELECT authz.list_allows('app_wake_endpoints', 'read'::authz.list_verb)));
 
 CREATE POLICY app_wake_endpoints_bot_insert ON app_wake_endpoints AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('app_wake_endpoints', 'insert'::authz.list_verb))
-    AND (SELECT authz.list_allows('app_wake_endpoints', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('app_wake_endpoints', 'insert'::authz.list_verb)));
 
 CREATE POLICY app_wake_endpoints_bot_update ON app_wake_endpoints AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('app_wake_endpoints', 'update'::authz.list_verb))
@@ -4919,13 +4960,13 @@ BEGIN
     SELECT 1 FROM public.grantees grantee
     WHERE grantee.namespace_id = NEW.namespace_id AND grantee.id = NEW.id AND grantee.kind = NEW.kind
   ) AND NOT (CASE NEW.kind
-    WHEN 'organization' THEN EXISTS (SELECT 1 FROM public.organizations organization
+    WHEN 'organization'::authz.grantee_kind THEN EXISTS (SELECT 1 FROM public.organizations organization
       WHERE organization.namespace_id = NEW.namespace_id AND organization.id = NEW.id)
-    WHEN 'team' THEN EXISTS (SELECT 1 FROM public.teams team
+    WHEN 'team'::authz.grantee_kind THEN EXISTS (SELECT 1 FROM public.teams team
       WHERE team.namespace_id = NEW.namespace_id AND team.id = NEW.id)
-    WHEN 'link' THEN EXISTS (SELECT 1 FROM public.share_links link
+    WHEN 'link'::authz.grantee_kind THEN EXISTS (SELECT 1 FROM public.share_links link
       WHERE link.namespace_id = NEW.namespace_id AND link.id = NEW.id)
-    WHEN 'installation' THEN EXISTS (SELECT 1 FROM public.app_installations installation
+    WHEN 'installation'::authz.grantee_kind THEN EXISTS (SELECT 1 FROM public.app_installations installation
       WHERE installation.namespace_id = NEW.namespace_id AND installation.id = NEW.id)
   END) THEN
     RAISE EXCEPTION 'grantee % requires its % row', NEW.id, NEW.kind USING ERRCODE = 'check_violation';
@@ -5410,7 +5451,7 @@ BEGIN
     now(), changed.organization_namespace_id, changed.organization_id,
     authz.caller_id(),
     authz.acting_installation_namespace_id(), authz.acting_installation_id(),
-    TG_TABLE_NAME, TG_OP::authz.audit_operation,
+    TG_TABLE_NAME::text, TG_OP::authz.audit_operation,
     CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE to_jsonb(OLD) END,
     CASE WHEN TG_OP = 'DELETE' THEN NULL ELSE to_jsonb(NEW) END
   );
@@ -5438,7 +5479,7 @@ BEGIN
     authz.caller_id(),
     authz.acting_installation_namespace_id(), authz.acting_installation_id(),
     changed.namespace_id, changed.id, changed.kind,
-    TG_TABLE_NAME, TG_OP::authz.audit_operation,
+    TG_TABLE_NAME::text, TG_OP::authz.audit_operation,
     CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE to_jsonb(OLD) END,
     CASE WHEN TG_OP = 'DELETE' THEN NULL ELSE to_jsonb(NEW) END
   );
@@ -5466,7 +5507,46 @@ BEGIN
     authz.caller_id(),
     authz.acting_installation_namespace_id(), authz.acting_installation_id(),
     changed.resource_namespace_id, changed.resource_id, changed.resource_kind,
-    TG_TABLE_NAME, TG_OP::authz.audit_operation,
+    TG_TABLE_NAME::text, TG_OP::authz.audit_operation,
+    CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE to_jsonb(OLD) END,
+    CASE WHEN TG_OP = 'DELETE' THEN NULL ELSE to_jsonb(NEW) END
+  );
+  RETURN NULL;
+END
+$$;
+
+-- Records actor, installation, the key and kind of the root a row belongs to and row images for the audit triggers of versioned tables.
+-- The arguments are the two columns holding the root key and the column holding the root's kind.
+-- A row of no organization has no organization history.
+CREATE FUNCTION authz_write.record_owned_audit_event() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  changed JSONB;
+  root_namespace_id UUID;
+  root_id UUID;
+  root_kind authz.resource_kind;
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    changed := to_jsonb(OLD);
+  ELSE
+    changed := to_jsonb(NEW);
+  END IF;
+  IF (changed ->> 'organization_id') IS NULL THEN
+    RETURN NULL;
+  END IF;
+  root_namespace_id := (changed ->> TG_ARGV[0])::UUID;
+  root_id := (changed ->> TG_ARGV[1])::UUID;
+  root_kind := (changed ->> TG_ARGV[2])::authz.resource_kind;
+  INSERT INTO public.audit_events
+    (at, organization_namespace_id, organization_id, actor_id,
+      installation_namespace_id, installation_id, resource_namespace_id, resource_id, resource_kind,
+      table_name, operation, old_row, new_row)
+  VALUES (
+    now(), (changed ->> 'organization_namespace_id')::UUID, (changed ->> 'organization_id')::UUID,
+    authz.caller_id(),
+    authz.acting_installation_namespace_id(), authz.acting_installation_id(),
+    root_namespace_id, root_id, root_kind,
+    TG_TABLE_NAME::TEXT, TG_OP::authz.audit_operation,
     CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE to_jsonb(OLD) END,
     CASE WHEN TG_OP = 'DELETE' THEN NULL ELSE to_jsonb(NEW) END
   );
@@ -5485,7 +5565,7 @@ BEGIN
     now(),
     authz.caller_id(),
     authz.acting_installation_namespace_id(), authz.acting_installation_id(),
-    TG_TABLE_NAME, TG_OP::authz.audit_operation,
+    TG_TABLE_NAME::text, TG_OP::authz.audit_operation,
     CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE to_jsonb(OLD) END,
     CASE WHEN TG_OP = 'DELETE' THEN NULL ELSE to_jsonb(NEW) END
   );
@@ -5575,7 +5655,7 @@ BEGIN
       table_name, operation, old_row, new_row)
   SELECT now(), changed.organization_namespace_id, changed.organization_id, caller.actor_id,
     caller.installation_namespace_id, caller.installation_id, changed.namespace_id, changed.id, changed.kind,
-    TG_TABLE_NAME, 'UPDATE'::authz.audit_operation, to_jsonb(previous), to_jsonb(changed)
+    TG_TABLE_NAME::text, 'UPDATE'::authz.audit_operation, to_jsonb(previous), to_jsonb(changed)
   FROM old_rows previous JOIN new_rows changed USING (namespace_id, id)
   CROSS JOIN (SELECT authz.caller_id() AS actor_id,
     authz.acting_installation_namespace_id() AS installation_namespace_id,
@@ -5605,7 +5685,7 @@ BEGIN
       table_name, operation, old_row, new_row)
   SELECT now(), submission.organization_namespace_id, submission.organization_id, authz.caller_id(),
     authz.acting_installation_namespace_id(), authz.acting_installation_id(), submission.namespace_id, submission.id, submission.kind,
-    TG_TABLE_NAME, 'INSERT'::authz.audit_operation, NULL, to_jsonb(NEW)
+    TG_TABLE_NAME::text, 'INSERT'::authz.audit_operation, NULL, to_jsonb(NEW)
   FROM public.resources submission
   WHERE submission.namespace_id = NEW.namespace_id AND submission.id = NEW.id;
   RETURN NULL;
@@ -5683,6 +5763,7 @@ ALTER FUNCTION authz_write.grant_fork_creator_admin() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.record_audit_event() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.record_resource_audit_event() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.record_grant_audit_event() OWNER TO authz_writer;
+ALTER FUNCTION authz_write.record_owned_audit_event() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.record_platform_audit_event() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.record_resource_update_audit_events() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.record_submission_decision_audit_event() OWNER TO authz_writer;
@@ -5719,18 +5800,19 @@ CREATE CONSTRAINT TRIGGER agent_consents_allocation_update AFTER UPDATE ON agent
   WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION authz_write.check_consent_allocation();
 
 -- Checks registration code writes for expiry within one hour and at most one live code per app.
+-- The issuing client's clock may be five minutes off, and redemption takes a code until five minutes past its expiry.
 CREATE FUNCTION authz_write.check_registration_code() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
   UPDATE public.apps SET name = name WHERE namespace_id = NEW.app_namespace_id AND id = NEW.app_id;
-  IF NEW.expires_at <= now() OR NEW.expires_at > now() + interval '1 hour' THEN
+  IF NEW.expires_at < now() - interval '5 minutes' OR NEW.expires_at > now() + interval '1 hour 5 minutes' THEN
     RAISE EXCEPTION 'registration codes expire within one hour' USING ERRCODE = 'check_violation';
   END IF;
   IF EXISTS (
     SELECT 1 FROM public.app_registration_codes code
     WHERE code.app_namespace_id = NEW.app_namespace_id AND code.app_id = NEW.app_id
       AND (code.namespace_id, code.id) <> (NEW.namespace_id, NEW.id)
-      AND code.expires_at > now()
+      AND code.expires_at >= now() - interval '5 minutes'
   ) THEN
     RAISE EXCEPTION 'an app has at most one live registration code' USING ERRCODE = 'check_violation';
   END IF;
@@ -6059,6 +6141,7 @@ CREATE TABLE login_sessions (
   refreshed_at TIMESTAMPTZ,
   provider TEXT NOT NULL CHECK (provider ~ '^[a-z][a-z0-9_]{0,62}$'),
   issuer TEXT NOT NULL CHECK (issuer LIKE 'https://%' AND length(issuer) <= 2048),
+  verified_email TEXT CHECK (verified_email <> '' AND length(verified_email) <= 320),
   CHECK (created_at <= idle_deadline AND idle_deadline <= absolute_deadline),
   CHECK (refreshed_at >= created_at),
   CHECK (revoked_at >= created_at)
@@ -6074,6 +6157,7 @@ COMMENT ON COLUMN login_sessions.created_at IS 'Session creation time, defaultin
 COMMENT ON COLUMN login_sessions.refreshed_at IS 'Time of the last successful refresh, or `NULL` before the first refresh.';
 COMMENT ON COLUMN login_sessions.provider IS 'Login provider name using lowercase letters, digits and underscores.';
 COMMENT ON COLUMN login_sessions.issuer IS 'HTTPS issuer address recorded when the session is created.';
+COMMENT ON COLUMN login_sessions.verified_email IS 'Email address the login provider verified, in the provider''s case and at most 320 characters, or `NULL` when it gave none.';
 -- Supports session visibility and bulk revocation by user, plus cascading user deletion.
 CREATE INDEX ON login_sessions(user_id);
 ALTER TABLE login_sessions ENABLE ROW LEVEL SECURITY;
@@ -6272,8 +6356,15 @@ CREATE POLICY account_events_own_select ON account_events FOR SELECT TO authenti
 -- The case a refresh met. `unknown` names no stored session, `replayed` presented a rotated-out hash and revoked the session.
 CREATE TYPE authz.login_refresh AS ENUM ('rotated', 'unknown', 'revoked', 'lapsed', 'blocked', 'replayed');
 
+-- The account operations that end a login session, recorded as the cause of its revocation.
+CREATE DOMAIN authz.session_end AS authz.account_operation
+  CHECK (VALUE IS NOT NULL AND VALUE IN ('logged_out'::authz.account_operation, 'session_revoked'::authz.account_operation,
+    'token_replayed'::authz.account_operation, 'ended_by_owner'::authz.account_operation,
+    'ended_all'::authz.account_operation, 'ended_others'::authz.account_operation,
+    'ended_by_ban'::authz.account_operation));
+
 -- Creates a login session for `account_service` after locking the user and rejecting active blocks.
-CREATE FUNCTION authz.create_login_session(target_session UUID, target_user UUID, refresh_hash BYTEA, idle_until TIMESTAMPTZ, absolute_until TIMESTAMPTZ, login_provider TEXT, login_issuer TEXT) RETURNS VOID
+CREATE FUNCTION authz.create_login_session(target_session UUID, target_user UUID, refresh_hash BYTEA, idle_until TIMESTAMPTZ, absolute_until TIMESTAMPTZ, login_provider TEXT, login_issuer TEXT, login_email TEXT) RETURNS VOID
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
   PERFORM authz.refuse_repeatable_read();
@@ -6281,8 +6372,8 @@ BEGIN
   IF NOT FOUND OR EXISTS (SELECT 1 FROM public.platform_user_blocks block WHERE block.id = target_user AND (block.expires_at IS NULL OR block.expires_at > now())) THEN
     RAISE EXCEPTION 'account is unavailable' USING ERRCODE = 'check_violation';
   END IF;
-  INSERT INTO public.login_sessions(id,user_id,current_refresh_hash,idle_deadline,absolute_deadline,provider,issuer)
-    VALUES (target_session,target_user,refresh_hash,idle_until,absolute_until,login_provider,login_issuer);
+  INSERT INTO public.login_sessions(id,user_id,current_refresh_hash,idle_deadline,absolute_deadline,provider,issuer,verified_email)
+    VALUES (target_session,target_user,refresh_hash,idle_until,absolute_until,login_provider,login_issuer,login_email);
 END
 $$;
 
@@ -6343,6 +6434,8 @@ BEGIN
   END IF;
   IF session.current_refresh_hash IS DISTINCT FROM expected_hash THEN
     UPDATE public.login_sessions SET revoked_at = now() WHERE id = target_session;
+    INSERT INTO public.account_events(operation,session_id,user_id)
+      VALUES ('token_replayed'::authz.account_operation,target_session,target_user);
     DELETE FROM public.login_provider_tokens WHERE id = target_session;
     RETURN 'replayed'::authz.login_refresh;
   END IF;
@@ -6352,8 +6445,9 @@ BEGIN
 END
 $$;
 
--- Revokes one session and deletes its provider tokens for `account_service` and device revocation.
-CREATE FUNCTION authz.revoke_login_session(target_session UUID) RETURNS BOOLEAN
+-- Revokes one session, records the cause as its account event and deletes its provider tokens for `account_service` and
+-- device revocation.
+CREATE FUNCTION authz.revoke_login_session(target_session UUID, cause authz.session_end) RETURNS BOOLEAN
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   target_user UUID;
@@ -6364,28 +6458,37 @@ BEGIN
   PERFORM person.id FROM public.users person WHERE person.id = target_user FOR UPDATE;
   UPDATE public.login_sessions SET revoked_at = now() WHERE id = target_session AND revoked_at IS NULL;
   changed := FOUND;
+  IF changed THEN
+    INSERT INTO public.account_events(operation,session_id,user_id) VALUES (cause,target_session,target_user);
+  END IF;
   DELETE FROM public.login_provider_tokens WHERE id = target_session;
   RETURN changed;
 END
 $$;
 
--- Revokes a user's sessions except an optional exemption, clears their tokens and answers the revoked sessions for
--- account service calls and platform block triggers.
-CREATE FUNCTION authz.revoke_login_sessions(target_user UUID, except_session UUID DEFAULT NULL) RETURNS SETOF UUID
+-- Revokes a user's sessions except an optional exemption, records the cause as an account event of each, clears their
+-- tokens and answers the revoked sessions for account service calls and platform block triggers.
+CREATE FUNCTION authz.revoke_login_sessions(target_user UUID, cause authz.session_end, except_session UUID DEFAULT NULL) RETURNS SETOF UUID
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
   PERFORM authz.refuse_repeatable_read();
   PERFORM person.id FROM public.users person WHERE person.id = target_user FOR UPDATE;
-  RETURN QUERY UPDATE public.login_sessions SET revoked_at = now()
-    WHERE user_id = target_user AND id IS DISTINCT FROM except_session AND revoked_at IS NULL
-    RETURNING id;
+  RETURN QUERY WITH ended AS (
+      UPDATE public.login_sessions SET revoked_at = now()
+        WHERE user_id = target_user AND id IS DISTINCT FROM except_session AND revoked_at IS NULL
+        RETURNING id
+    )
+    INSERT INTO public.account_events AS event (operation,session_id,user_id)
+      SELECT cause,ended.id,target_user FROM ended
+      RETURNING event.session_id;
   DELETE FROM public.login_provider_tokens token USING public.login_sessions session
     WHERE token.id = session.id AND session.user_id = target_user AND session.id IS DISTINCT FROM except_session;
 END
 $$;
 
--- Revokes every unrevoked session of every user, deletes every provider token and answers each revoked session with
--- its user, for `account_service` on a database whose restore revived rotated refresh hashes.
+-- Revokes every unrevoked session of every user, records a `session_revoked` account event of each, deletes every provider
+-- token and answers each revoked session with its user, for `account_service` on a database whose restore revived rotated
+-- refresh hashes.
 CREATE FUNCTION authz.revoke_every_login_session() RETURNS TABLE(user_id UUID, session_id UUID)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
@@ -6393,8 +6496,13 @@ BEGIN
   PERFORM person.id FROM public.users person
     WHERE EXISTS (SELECT 1 FROM public.login_sessions session WHERE session.user_id = person.id AND session.revoked_at IS NULL)
     ORDER BY person.id FOR UPDATE;
-  RETURN QUERY UPDATE public.login_sessions session SET revoked_at = now() WHERE session.revoked_at IS NULL
-    RETURNING session.user_id, session.id;
+  RETURN QUERY WITH ended AS (
+      UPDATE public.login_sessions session SET revoked_at = now() WHERE session.revoked_at IS NULL
+        RETURNING session.id, session.user_id
+    )
+    INSERT INTO public.account_events AS event (operation,session_id,user_id)
+      SELECT 'session_revoked'::authz.account_operation,ended.id,ended.user_id FROM ended
+      RETURNING event.user_id, event.session_id;
   DELETE FROM public.login_provider_tokens;
 END
 $$;
@@ -6448,33 +6556,35 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT event.* FROM public.account_events event WHERE event.session_id = target_session
 $$;
 
-ALTER FUNCTION authz.create_login_session(UUID,UUID,BYTEA,TIMESTAMPTZ,TIMESTAMPTZ,TEXT,TEXT) OWNER TO authz_owner;
+ALTER FUNCTION authz.create_login_session(UUID,UUID,BYTEA,TIMESTAMPTZ,TIMESTAMPTZ,TEXT,TEXT,TEXT) OWNER TO authz_owner;
 ALTER FUNCTION authz.login_session(UUID) OWNER TO authz_owner;
 ALTER FUNCTION authz.login_sessions_of(UUID) OWNER TO authz_owner;
 ALTER FUNCTION authz.lock_login_session(UUID) OWNER TO authz_owner;
 ALTER FUNCTION authz.refresh_login_session(UUID,BYTEA,BYTEA,TIMESTAMPTZ) OWNER TO authz_owner;
-ALTER FUNCTION authz.revoke_login_session(UUID) OWNER TO authz_owner;
-ALTER FUNCTION authz.revoke_login_sessions(UUID,UUID) OWNER TO authz_owner;
+ALTER FUNCTION authz.revoke_login_session(UUID,authz.session_end) OWNER TO authz_owner;
+ALTER FUNCTION authz.revoke_login_sessions(UUID,authz.session_end,UUID) OWNER TO authz_owner;
 ALTER FUNCTION authz.revoke_every_login_session() OWNER TO authz_owner;
 ALTER FUNCTION authz.store_provider_tokens(UUID,TEXT,TEXT,TEXT,TIMESTAMPTZ) OWNER TO authz_owner;
 ALTER FUNCTION authz.provider_tokens(UUID) OWNER TO authz_owner;
 ALTER FUNCTION authz.delete_provider_tokens(UUID) OWNER TO authz_owner;
 ALTER FUNCTION authz.record_account_event(authz.account_operation,UUID,UUID,UUID,UUID,UUID,UUID,UUID,TEXT,UUID,UUID,UUID,UUID,TEXT,TEXT,TEXT) OWNER TO authz_owner;
 ALTER FUNCTION authz.account_events_for_session(UUID) OWNER TO authz_owner;
-REVOKE ALL ON FUNCTION authz.create_login_session(UUID,UUID,BYTEA,TIMESTAMPTZ,TIMESTAMPTZ,TEXT,TEXT),
+REVOKE ALL ON FUNCTION authz.create_login_session(UUID,UUID,BYTEA,TIMESTAMPTZ,TIMESTAMPTZ,TEXT,TEXT,TEXT),
   authz.login_session(UUID), authz.login_sessions_of(UUID), authz.lock_login_session(UUID),
   authz.refresh_login_session(UUID,BYTEA,BYTEA,TIMESTAMPTZ),
-  authz.revoke_login_session(UUID), authz.revoke_login_sessions(UUID,UUID), authz.revoke_every_login_session(),
+  authz.revoke_login_session(UUID,authz.session_end), authz.revoke_login_sessions(UUID,authz.session_end,UUID),
+  authz.revoke_every_login_session(),
   authz.store_provider_tokens(UUID,TEXT,TEXT,TEXT,TIMESTAMPTZ),
   authz.provider_tokens(UUID), authz.delete_provider_tokens(UUID),
   authz.record_account_event(authz.account_operation,UUID,UUID,UUID,UUID,UUID,UUID,UUID,TEXT,UUID,UUID,UUID,UUID,TEXT,TEXT,TEXT),
   authz.account_events_for_session(UUID)
   FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar,
   account_service, enrolment_service, account_auditor, abuse_service;
-GRANT EXECUTE ON FUNCTION authz.create_login_session(UUID,UUID,BYTEA,TIMESTAMPTZ,TIMESTAMPTZ,TEXT,TEXT),
+GRANT EXECUTE ON FUNCTION authz.create_login_session(UUID,UUID,BYTEA,TIMESTAMPTZ,TIMESTAMPTZ,TEXT,TEXT,TEXT),
   authz.login_session(UUID), authz.login_sessions_of(UUID), authz.lock_login_session(UUID),
   authz.refresh_login_session(UUID,BYTEA,BYTEA,TIMESTAMPTZ),
-  authz.revoke_login_session(UUID), authz.revoke_login_sessions(UUID,UUID), authz.revoke_every_login_session(),
+  authz.revoke_login_session(UUID,authz.session_end), authz.revoke_login_sessions(UUID,authz.session_end,UUID),
+  authz.revoke_every_login_session(),
   authz.store_provider_tokens(UUID,TEXT,TEXT,TEXT,TIMESTAMPTZ),
   authz.provider_tokens(UUID), authz.delete_provider_tokens(UUID) TO account_service;
 GRANT EXECUTE ON FUNCTION authz.record_account_event(authz.account_operation,UUID,UUID,UUID,UUID,UUID,UUID,UUID,TEXT,UUID,UUID,UUID,UUID,TEXT,TEXT,TEXT),
@@ -6487,8 +6597,8 @@ GRANT UPDATE (id) ON users TO authz_owner;
 CREATE DOMAIN authz.clock_duration AS INTERVAL
   CHECK (VALUE >= INTERVAL '0' AND date_trunc('month', VALUE) = INTERVAL '0' AND date_trunc('day', VALUE) = INTERVAL '0');
 
--- Validates scope syntax and requires read access for each write permission during device enrolment
--- and renewal.
+-- Validates scope syntax and requires read access for each update and delete permission during device
+-- enrolment and renewal.
 CREATE FUNCTION authz_private.check_device_scope(device_scope TEXT) RETURNS VOID
 LANGUAGE plpgsql IMMUTABLE SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
@@ -6497,9 +6607,9 @@ BEGIN
     RAISE EXCEPTION 'invalid device scope' USING ERRCODE = 'check_violation';
   END IF;
   IF EXISTS (SELECT 1 FROM unnest(string_to_array(device_scope, ',')) AS entries(entry)
-    WHERE split_part(entry, ':', 2) IN ('insert', 'update', 'delete')
+    WHERE split_part(entry, ':', 2) IN ('update', 'delete')
       AND (NOT ((split_part(entry, ':', 1) || ':read') = ANY(string_to_array(device_scope, ','))))) THEN
-    RAISE EXCEPTION 'write entries require a read entry on the same table' USING ERRCODE = 'check_violation';
+    RAISE EXCEPTION 'update and delete entries require a read entry on the same table' USING ERRCODE = 'check_violation';
   END IF;
 END
 $$;
@@ -6608,7 +6718,7 @@ BEGIN
     SELECT certificate.issuer,certificate.id,coalesce(enrolment.revoked_at,now()),certificate.expires_at
     FROM public.device_certificates certificate WHERE certificate.enrolment_id=target_key
     ON CONFLICT (issuer,serial) DO NOTHING;
-  IF authz.revoke_login_session(enrolment.session_id) THEN
+  IF authz.revoke_login_session(enrolment.session_id,'session_revoked'::authz.session_end) THEN
     ended_session := enrolment.session_id;
   END IF;
 END
@@ -6718,7 +6828,7 @@ CREATE POLICY login_sessions_bot_read ON login_sessions AS RESTRICTIVE FOR SELEC
   USING ((SELECT authz.list_allows('login_sessions', 'read'::authz.list_verb)));
 
 CREATE POLICY login_sessions_bot_insert ON login_sessions AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('login_sessions', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('login_sessions', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('login_sessions', 'insert'::authz.list_verb)));
 
 CREATE POLICY login_sessions_bot_update ON login_sessions AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('login_sessions', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('login_sessions', 'read'::authz.list_verb)))
@@ -6740,7 +6850,7 @@ CREATE POLICY login_provider_tokens_bot_read ON login_provider_tokens AS RESTRIC
   USING ((SELECT authz.list_allows('login_provider_tokens', 'read'::authz.list_verb)));
 
 CREATE POLICY login_provider_tokens_bot_insert ON login_provider_tokens AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('login_provider_tokens', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('login_provider_tokens', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('login_provider_tokens', 'insert'::authz.list_verb)));
 
 CREATE POLICY login_provider_tokens_bot_update ON login_provider_tokens AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('login_provider_tokens', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('login_provider_tokens', 'read'::authz.list_verb)))
@@ -6762,7 +6872,7 @@ CREATE POLICY device_enrolments_bot_read ON device_enrolments AS RESTRICTIVE FOR
   USING ((SELECT authz.list_allows('device_enrolments', 'read'::authz.list_verb)));
 
 CREATE POLICY device_enrolments_bot_insert ON device_enrolments AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('device_enrolments', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('device_enrolments', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('device_enrolments', 'insert'::authz.list_verb)));
 
 CREATE POLICY device_enrolments_bot_update ON device_enrolments AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('device_enrolments', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('device_enrolments', 'read'::authz.list_verb)))
@@ -6784,7 +6894,7 @@ CREATE POLICY device_certificates_bot_read ON device_certificates AS RESTRICTIVE
   USING ((SELECT authz.list_allows('device_certificates', 'read'::authz.list_verb)));
 
 CREATE POLICY device_certificates_bot_insert ON device_certificates AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('device_certificates', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('device_certificates', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('device_certificates', 'insert'::authz.list_verb)));
 
 CREATE POLICY device_certificates_bot_update ON device_certificates AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('device_certificates', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('device_certificates', 'read'::authz.list_verb)))
@@ -6806,7 +6916,7 @@ CREATE POLICY device_certificate_numbers_bot_read ON device_certificate_numbers 
   USING ((SELECT authz.list_allows('device_certificate_numbers', 'read'::authz.list_verb)));
 
 CREATE POLICY device_certificate_numbers_bot_insert ON device_certificate_numbers AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('device_certificate_numbers', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('device_certificate_numbers', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('device_certificate_numbers', 'insert'::authz.list_verb)));
 
 CREATE POLICY device_certificate_numbers_bot_update ON device_certificate_numbers AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('device_certificate_numbers', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('device_certificate_numbers', 'read'::authz.list_verb)))
@@ -6828,7 +6938,7 @@ CREATE POLICY revoked_device_certificates_bot_read ON revoked_device_certificate
   USING ((SELECT authz.list_allows('revoked_device_certificates', 'read'::authz.list_verb)));
 
 CREATE POLICY revoked_device_certificates_bot_insert ON revoked_device_certificates AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('revoked_device_certificates', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('revoked_device_certificates', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('revoked_device_certificates', 'insert'::authz.list_verb)));
 
 CREATE POLICY revoked_device_certificates_bot_update ON revoked_device_certificates AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('revoked_device_certificates', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('revoked_device_certificates', 'read'::authz.list_verb)))
@@ -6850,7 +6960,7 @@ CREATE POLICY account_events_bot_read ON account_events AS RESTRICTIVE FOR SELEC
   USING ((SELECT authz.list_allows('account_events', 'read'::authz.list_verb)));
 
 CREATE POLICY account_events_bot_insert ON account_events AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('account_events', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('account_events', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('account_events', 'insert'::authz.list_verb)));
 
 CREATE POLICY account_events_bot_update ON account_events AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('account_events', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('account_events', 'read'::authz.list_verb)))
@@ -6869,7 +6979,7 @@ CREATE POLICY platform_user_blocks_bot_read ON platform_user_blocks AS RESTRICTI
   USING ((SELECT authz.list_allows('platform_user_blocks', 'read'::authz.list_verb)) OR id = (SELECT authz.caller_id()));
 
 CREATE POLICY platform_user_blocks_bot_insert ON platform_user_blocks AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('platform_user_blocks', 'insert'::authz.list_verb)) AND (SELECT authz.list_allows('platform_user_blocks', 'read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('platform_user_blocks', 'insert'::authz.list_verb)));
 
 CREATE POLICY platform_user_blocks_bot_update ON platform_user_blocks AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('platform_user_blocks', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('platform_user_blocks', 'read'::authz.list_verb)))
@@ -6903,7 +7013,7 @@ CREATE POLICY device_enrolment_scopes_platform_user_block ON device_enrolment_sc
 CREATE POLICY device_enrolment_scopes_bot_read ON device_enrolment_scopes AS RESTRICTIVE FOR SELECT TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('device_enrolment_scopes','read'::authz.list_verb)));
 CREATE POLICY device_enrolment_scopes_bot_insert ON device_enrolment_scopes AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
-  WITH CHECK ((SELECT authz.list_allows('device_enrolment_scopes','insert'::authz.list_verb)) AND (SELECT authz.list_allows('device_enrolment_scopes','read'::authz.list_verb)));
+  WITH CHECK ((SELECT authz.list_allows('device_enrolment_scopes','insert'::authz.list_verb)));
 CREATE POLICY device_enrolment_scopes_bot_update ON device_enrolment_scopes AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
   USING ((SELECT authz.list_allows('device_enrolment_scopes','update'::authz.list_verb)) AND (SELECT authz.list_allows('device_enrolment_scopes','read'::authz.list_verb)))
   WITH CHECK ((SELECT authz.list_allows('device_enrolment_scopes','update'::authz.list_verb)) AND (SELECT authz.list_allows('device_enrolment_scopes','read'::authz.list_verb)));
@@ -6947,12 +7057,12 @@ $$;
 CREATE TRIGGER platform_user_blocks_lock BEFORE INSERT OR UPDATE ON platform_user_blocks
   FOR EACH ROW EXECUTE FUNCTION authz_private.lock_platform_user_block();
 
--- Revokes all of a user's sessions when platform block triggers receive an active block.
+-- Revokes all of a user's sessions, each recorded as `ended_by_ban`, when platform block triggers receive an active block.
 CREATE FUNCTION authz_private.end_blocked_sessions() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
   IF NEW.expires_at IS NULL OR NEW.expires_at > now() THEN
-    PERFORM authz.revoke_login_sessions(NEW.id,NULL);
+    PERFORM authz.revoke_login_sessions(NEW.id,'ended_by_ban'::authz.session_end);
   END IF;
   RETURN NULL;
 END
@@ -6985,28 +7095,20 @@ CREATE TRIGGER platform_user_blocks_account_event AFTER INSERT OR DELETE ON plat
 CREATE TRIGGER platform_user_blocks_update_account_event AFTER UPDATE ON platform_user_blocks
   FOR EACH ROW WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION authz_private.record_platform_user_block_event();
 
--- Records login creation and first revocation events for the login session triggers.
+-- Records a login session's creation as a `logged_in` account event with its provider and issuer.
 CREATE FUNCTION authz_private.record_login_event() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
-  IF TG_OP = 'INSERT' THEN
-    INSERT INTO public.account_events(operation,session_id,user_id,provider,issuer)
-      VALUES ('logged_in'::authz.account_operation,NEW.id,NEW.user_id,NEW.provider,NEW.issuer);
-  ELSIF NEW.revoked_at IS NOT NULL AND OLD.revoked_at IS NULL THEN
-    INSERT INTO public.account_events(operation,session_id,user_id) VALUES ('session_revoked'::authz.account_operation,NEW.id,NEW.user_id);
-  END IF;
+  INSERT INTO public.account_events(operation,session_id,user_id,provider,issuer)
+    VALUES ('logged_in'::authz.account_operation,NEW.id,NEW.user_id,NEW.provider,NEW.issuer);
   RETURN NULL;
 END
 $$;
 -- Inserting a login session appends a login event with its provider and issuer.
 CREATE TRIGGER login_sessions_account_event AFTER INSERT ON login_sessions
   FOR EACH ROW EXECUTE FUNCTION authz_private.record_login_event();
--- Updating a session's revocation time appends a session revocation event on the first revocation.
-CREATE TRIGGER login_sessions_revocation_event AFTER UPDATE ON login_sessions
-  FOR EACH ROW WHEN (OLD.revoked_at IS DISTINCT FROM NEW.revoked_at)
-  EXECUTE FUNCTION authz_private.record_login_event();
 
--- The platform audit row images of a login session, without the refresh hash operators may not read.
+-- The platform audit row images of a login session, without the refresh hash and verified email operators may not read.
 CREATE FUNCTION authz_write.record_login_session_audit_event() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
@@ -7017,9 +7119,9 @@ BEGIN
     now(),
     authz.caller_id(),
     authz.acting_installation_namespace_id(), authz.acting_installation_id(),
-    TG_TABLE_NAME, TG_OP::authz.audit_operation,
-    CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE to_jsonb(OLD) - 'current_refresh_hash' END,
-    CASE WHEN TG_OP = 'DELETE' THEN NULL ELSE to_jsonb(NEW) - 'current_refresh_hash' END
+    TG_TABLE_NAME::text, TG_OP::authz.audit_operation,
+    CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE to_jsonb(OLD) - 'current_refresh_hash' - 'verified_email' END,
+    CASE WHEN TG_OP = 'DELETE' THEN NULL ELSE to_jsonb(NEW) - 'current_refresh_hash' - 'verified_email' END
   );
   RETURN NULL;
 END
@@ -7029,10 +7131,10 @@ REVOKE ALL ON FUNCTION authz_write.record_login_session_audit_event()
   FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar,
   account_service, enrolment_service, account_auditor, abuse_service;
 
--- Inserting or deleting a login session audits its row image without exposing the refresh hash.
+-- Inserting or deleting a login session audits its row image without its refresh hash and verified email.
 CREATE TRIGGER login_sessions_row_audit AFTER INSERT OR DELETE ON login_sessions
   FOR EACH ROW EXECUTE FUNCTION authz_write.record_login_session_audit_event();
--- Changing a login session audits both row images with their refresh hashes omitted.
+-- Changing a login session audits both row images without their refresh hashes and verified emails.
 CREATE TRIGGER login_sessions_update_audit AFTER UPDATE ON login_sessions
   FOR EACH ROW WHEN (OLD IS DISTINCT FROM NEW)
   EXECUTE FUNCTION authz_write.record_login_session_audit_event();
@@ -7065,4 +7167,4 @@ single_crate = true
 [[base.crates]]
 name = "connetto-schema"
 tables = ["account_events", "agent_consents", "app_blocks", "app_installations", "app_list_entries", "app_list_versions", "app_registration_codes", "app_wake_endpoints", "apps", "audit_events", "device_certificate_numbers", "device_certificates", "device_enrolment_scopes", "device_enrolments", "grantees", "grants", "installation_blocks", "installation_optional_tables", "installation_permissions", "invitations", "login_provider_tokens", "login_sessions", "memberships", "namespaces", "organizations", "platform_audit_events", "platform_operators", "platform_user_blocks", "proposals", "resources", "revisions", "revoked_device_certificates", "savepoints", "share_links", "submission_decisions", "team_members", "teams", "user_blocks", "user_grants", "users"]
-types = ["authz.account_operation", "authz.audit_operation", "authz.device_attestation", "authz.grantee_kind", "authz.list_verb", "authz.login_refresh", "authz.membership_state", "authz.resource_kind", "authz.role", "authz.submission_outcome", "authz.team_role"]
+types = ["authz.account_operation", "authz.audit_operation", "authz.device_attestation", "authz.grantee_kind", "authz.key_registration", "authz.list_verb", "authz.login_refresh", "authz.membership_state", "authz.resource_kind", "authz.role", "authz.submission_outcome", "authz.team_role"]

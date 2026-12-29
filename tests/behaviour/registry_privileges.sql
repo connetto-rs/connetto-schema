@@ -20,7 +20,7 @@ RESET ROLE;
 SELECT set_config('app.app_namespace_id', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001')::text, true),
   set_config('app.app_id', '80000000-0000-7000-8000-000000000001', true);
 SET ROLE app_registrar;
-SELECT lives_ok($query$SELECT authz.redeem_registration_code(pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '81000000-0000-7000-8000-000000000001', 'registry-secret', decode(repeat('01',32),'hex'), '[{"table_name":"resources","verb":"read","optional":true}]')$query$, 'registrar redeems code with key and first list');
+SELECT lives_ok($query$SELECT authz.redeem_registration_code('registry-secret', decode(repeat('01',32),'hex'), '[{"table_name":"resources","verb":"read","optional":true}]')$query$, 'registrar redeems code with key and first list');
 SELECT throws_ok($query$UPDATE apps SET name = 'renamed'$query$, '42501', NULL, 'registrar cannot rename apps');
 SELECT lives_ok($query$SELECT authz.publish_list_version(pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '80000000-0000-7000-8000-000000000001', 2, '[]')$query$, 'registrar publishes immutable versions');
 SELECT throws_ok($query$INSERT INTO app_list_entries DEFAULT VALUES$query$, '42501', NULL, 'registrar cannot insert entries directly');

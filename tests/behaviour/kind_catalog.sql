@@ -189,7 +189,7 @@ INSERT INTO expected_helpers
 SELECT kind, 'authz.visible_installations()' FROM unnest(ARRAY['authenticated', 'bot_installation', 'delegated']) AS kinds(kind);
 INSERT INTO expected_helpers VALUES
   ('anon', 'authz.visible_apps()'), ('authenticated', 'authz.visible_apps()'),
-  ('app_registrar', 'authz.redeem_registration_code(uuid,uuid,bytea,bytea,jsonb)'),
+  ('app_registrar', 'authz.redeem_registration_code(bytea,bytea,jsonb)'),
   ('app_registrar', 'authz.publish_list_version(uuid,uuid,bigint,jsonb)'),
   ('app_registrar', 'authz.refuse_repeatable_read()');
 INSERT INTO expected_helpers VALUES

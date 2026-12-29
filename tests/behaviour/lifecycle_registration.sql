@@ -17,18 +17,18 @@ SELECT has_table('public','app_wake_endpoints','wake endpoints have their own po
 SELECT col_is_pk('public','installation_optional_tables',ARRAY['installation_namespace_id','installation_id','table_name'],'optional acceptance key is the installation and table');
 INSERT INTO app_registration_codes(namespace_id,id,app_namespace_id,app_id,organization_namespace_id,organization_id,code_hash,created_by_id,expires_at) VALUES
 (:'namespace','70000000-0000-7000-8000-000000000001',:'namespace','80000000-0000-7000-8000-000000000001',:'namespace','20000000-0000-7000-8000-000000000001',sha256('secret'::bytea),'10000000-0000-7000-8000-000000000001',now()+interval '30 minutes');
-SELECT lives_ok(format($statement$INSERT INTO app_registration_codes(namespace_id,id,app_namespace_id,app_id,organization_namespace_id,organization_id,code_hash,created_by_id,expires_at) VALUES (%L,'70000000-0000-7000-8000-000000000002',%L,'80000000-0000-7000-8000-000000000002',%L,'20000000-0000-7000-8000-000000000001',sha256('secret'::bytea),'10000000-0000-7000-8000-000000000001',now()+interval '30 minutes')$statement$,:'namespace',:'namespace',:'namespace'),'code hashes are not globally unique');
+SELECT throws_ok(format($statement$INSERT INTO app_registration_codes(namespace_id,id,app_namespace_id,app_id,organization_namespace_id,organization_id,code_hash,created_by_id,expires_at) VALUES (%L,'70000000-0000-7000-8000-000000000002',%L,'80000000-0000-7000-8000-000000000002',%L,'20000000-0000-7000-8000-000000000001',sha256('secret'::bytea),'10000000-0000-7000-8000-000000000001',now()+interval '30 minutes')$statement$,:'namespace',:'namespace',:'namespace'),'23505',NULL,'one code hash names one code');
 SET CONSTRAINTS ALL IMMEDIATE;
 SELECT set_config('test.namespace', :'namespace', true);
 SET ROLE app_registrar;
-SELECT throws_ok($statement$SELECT authz.redeem_registration_code(current_setting('test.namespace')::uuid,'70000000-0000-7000-8000-000000000001','wrong',decode(repeat('01',32),'hex'),'[]')$statement$,'28000','invalid registration code','wrong verifier is refused');
-SELECT throws_ok($statement$SELECT authz.redeem_registration_code(current_setting('test.namespace')::uuid,'70000000-0000-7000-8000-000000000001','secret',decode(repeat('01',32),'hex'),'[{"table_name":"resources","verb":"insert","optional":false}]')$statement$,'23514','write entries require a read entry on the same table','registration rejects blind writes');
+SELECT throws_ok($statement$SELECT authz.redeem_registration_code('wrong',decode(repeat('01',32),'hex'),'[]')$statement$,'28000','invalid registration code','wrong verifier is refused');
+SELECT throws_ok($statement$SELECT authz.redeem_registration_code('secret',decode(repeat('01',32),'hex'),'[{"table_name":"resources","verb":"delete","optional":false}]')$statement$,'23514','entries other than read and insert require a read entry on the same table','registration rejects blind deletes');
 RESET ROLE;
 SELECT is((SELECT count(*) FROM app_registration_codes WHERE id='70000000-0000-7000-8000-000000000001'),1::bigint,'failed redemption retains code');
 SELECT ok((SELECT public_key IS NULL FROM apps WHERE id='80000000-0000-7000-8000-000000000001'),'failed redemption retains unregistered key');
 SET ROLE app_registrar;
-SELECT lives_ok($statement$SELECT authz.redeem_registration_code(current_setting('test.namespace')::uuid,'70000000-0000-7000-8000-000000000001','secret',decode(repeat('01',32),'hex'),'[{"table_name":"resources","verb":"read","optional":false},{"table_name":"resources","verb":"insert","optional":false}]')$statement$,'valid redemption publishes first list');
-SELECT throws_ok($statement$SELECT authz.redeem_registration_code(current_setting('test.namespace')::uuid,'70000000-0000-7000-8000-000000000001','secret',decode(repeat('01',32),'hex'),'[]')$statement$,'28000','invalid registration code','code is single use');
+SELECT lives_ok($statement$SELECT authz.redeem_registration_code('secret',decode(repeat('01',32),'hex'),'[{"table_name":"resources","verb":"read","optional":false},{"table_name":"resources","verb":"insert","optional":false}]')$statement$,'valid redemption publishes first list');
+SELECT throws_ok($statement$SELECT authz.redeem_registration_code('secret',decode(repeat('01',32),'hex'),'[]')$statement$,'28000','invalid registration code','code is single use');
 RESET ROLE;
 SELECT is((SELECT count(*) FROM app_registration_codes WHERE id='70000000-0000-7000-8000-000000000001'),0::bigint,'redemption consumes code');
 SELECT is((SELECT public_key FROM apps WHERE id='80000000-0000-7000-8000-000000000001'),decode(repeat('01',32),'hex'),'redemption sets key');
@@ -36,7 +36,7 @@ SELECT is((SELECT count(*) FROM app_list_entries WHERE version=1),2::bigint,'red
 SELECT set_config('app.app_namespace_id', :'namespace',true),set_config('app.app_id','80000000-0000-7000-8000-000000000001',true);
 SET ROLE app_registrar;
 SELECT throws_ok($statement$SELECT authz.publish_list_version(current_setting('test.namespace')::uuid,'80000000-0000-7000-8000-000000000002',2,'[]')$statement$,'28000','registered app identity required','publishing cannot target another app');
-SELECT throws_ok($statement$SELECT authz.publish_list_version(current_setting('test.namespace')::uuid,'80000000-0000-7000-8000-000000000001',2,'[{"table_name":"resources","verb":"update","optional":false}]')$statement$,'23514','write entries require a read entry on the same table','publishing rejects blind writes');
+SELECT throws_ok($statement$SELECT authz.publish_list_version(current_setting('test.namespace')::uuid,'80000000-0000-7000-8000-000000000001',2,'[{"table_name":"resources","verb":"update","optional":false}]')$statement$,'23514','entries other than read and insert require a read entry on the same table','publishing rejects blind updates');
 SELECT lives_ok($statement$SELECT authz.publish_list_version(current_setting('test.namespace')::uuid,'80000000-0000-7000-8000-000000000001',2,'[{"table_name":"resources","verb":"read","optional":false}]')$statement$,'registered app publishes later version');
 RESET ROLE;
 INSERT INTO app_list_versions(app_namespace_id,app_id,organization_namespace_id,organization_id,version) VALUES (:'namespace','80000000-0000-7000-8000-000000000002',:'namespace','20000000-0000-7000-8000-000000000001',1);
@@ -62,21 +62,22 @@ SELECT is((SELECT count(*) FROM app_blocks WHERE app_id='80000000-0000-7000-8000
 SELECT ok((SELECT NOT listed FROM apps WHERE id='80000000-0000-7000-8000-000000000002'),'apps default to unlisted');
 SELECT throws_ok($statement$INSERT INTO app_wake_endpoints(app_namespace_id,app_id,organization_namespace_id,organization_id,wake_url) SELECT namespace_id,id,organization_namespace_id,organization_id,'http://example.test' FROM apps WHERE id='80000000-0000-7000-8000-000000000002'$statement$,'23514',NULL,'wake endpoints require HTTPS');
 SELECT throws_ok($statement$INSERT INTO app_wake_endpoints(app_namespace_id,app_id,organization_namespace_id,organization_id,wake_url) SELECT namespace_id,id,organization_namespace_id,organization_id,'https://example.test/' || repeat('a',2048) FROM apps WHERE id='80000000-0000-7000-8000-000000000002'$statement$,'23514',NULL,'wake endpoints retain length limit');
+DELETE FROM app_blocks;
 INSERT INTO app_registration_codes(namespace_id,id,app_namespace_id,app_id,organization_namespace_id,organization_id,code_hash,created_by_id,expires_at) VALUES
 (:'namespace','70000000-0000-7000-8000-000000000003',:'namespace','80000000-0000-7000-8000-000000000002',:'namespace','20000000-0000-7000-8000-000000000001',sha256('secret'::bytea),'10000000-0000-7000-8000-000000000001',now()+interval '30 minutes');
 SET CONSTRAINTS ALL IMMEDIATE;
 SELECT throws_ok(format($statement$INSERT INTO app_registration_codes(namespace_id,id,app_namespace_id,app_id,organization_namespace_id,organization_id,code_hash,created_by_id,expires_at) VALUES (%L,'70000000-0000-7000-8000-000000000004',%L,'80000000-0000-7000-8000-000000000002',%L,'20000000-0000-7000-8000-000000000001',sha256('other'::bytea),'10000000-0000-7000-8000-000000000001',now()+interval '30 minutes')$statement$,:'namespace',:'namespace',:'namespace'),'23514','an app has at most one live registration code','one live code per app remains enforced');
 SET ROLE app_registrar;
-SELECT throws_ok($statement$SELECT authz.redeem_registration_code(current_setting('test.namespace')::uuid,'70000000-0000-7000-8000-000000000003','secret','short','[]')$statement$,'23514','public key must contain 32 bytes','redemption rejects malformed public keys');
-SELECT throws_ok($statement$SELECT authz.redeem_registration_code(current_setting('test.namespace')::uuid,'70000000-0000-7000-8000-000000000003','secret',decode(repeat('01',32),'hex'),'[{"table_name":"resources","verb":"read","optional":false},{"table_name":"resources","verb":"read","optional":false}]')$statement$,'23505',NULL,'duplicate entries roll back redemption');
+SELECT throws_ok($statement$SELECT authz.redeem_registration_code('secret','short','[]')$statement$,'23514','public key must contain 32 bytes','redemption rejects malformed public keys');
+SELECT throws_ok($statement$SELECT authz.redeem_registration_code('secret',decode(repeat('01',32),'hex'),'[{"table_name":"resources","verb":"read","optional":false},{"table_name":"resources","verb":"read","optional":false}]')$statement$,'23505',NULL,'duplicate entries roll back redemption');
 RESET ROLE;
 SELECT ok((SELECT public_key IS NULL FROM apps WHERE id='80000000-0000-7000-8000-000000000002'),'entry failure rolls back key update');
 SELECT is((SELECT count(*) FROM app_list_versions WHERE app_id='80000000-0000-7000-8000-000000000002'),0::bigint,'entry failure rolls back version insert');
 ALTER TABLE app_registration_codes DISABLE TRIGGER app_registration_codes_live_update;
-UPDATE app_registration_codes SET expires_at=now()-interval '1 second' WHERE id='70000000-0000-7000-8000-000000000003';
+UPDATE app_registration_codes SET expires_at=now()-interval '5 minutes 1 second' WHERE id='70000000-0000-7000-8000-000000000003';
 ALTER TABLE app_registration_codes ENABLE TRIGGER app_registration_codes_live_update;
 SET ROLE app_registrar;
-SELECT throws_ok($statement$SELECT authz.redeem_registration_code(current_setting('test.namespace')::uuid,'70000000-0000-7000-8000-000000000003','secret',decode(repeat('01',32),'hex'),'[]')$statement$,'28000','invalid registration code','expired code is refused');
+SELECT throws_ok($statement$SELECT authz.redeem_registration_code('secret',decode(repeat('01',32),'hex'),'[]')$statement$,'28000','invalid registration code','expired code is refused');
 SELECT throws_ok($statement$SELECT authz.publish_list_version(current_setting('test.namespace')::uuid,'80000000-0000-7000-8000-000000000001',2,'[]')$statement$,'23514','list version must increase','publishing cannot replace a version');
 RESET ROLE;
 SELECT ok(NOT has_table_privilege('app_registrar','apps','SELECT,INSERT,UPDATE,DELETE'),'registrar has no app table privileges');
@@ -85,7 +86,7 @@ SELECT ok(NOT has_table_privilege('app_registrar','app_list_versions','SELECT,IN
 SELECT ok(NOT has_table_privilege('app_registrar','app_list_entries','SELECT,INSERT,UPDATE,DELETE'),'registrar has no entry table privileges');
 SELECT ok(NOT has_column_privilege('authenticated','resources','created_by_id','UPDATE'),'human attribution stays immutable');
 SELECT ok(NOT has_column_privilege('authenticated','resources','created_by_installation_id','UPDATE'),'installation attribution stays immutable');
-SELECT ok(NOT has_function_privilege('authenticated','authz.redeem_registration_code(uuid,uuid,bytea,bytea,jsonb)','EXECUTE'),'clients cannot redeem directly');
+SELECT ok(NOT has_function_privilege('authenticated','authz.redeem_registration_code(bytea,bytea,jsonb)','EXECUTE'),'clients cannot redeem directly');
 SELECT ok(NOT has_function_privilege('authenticated','authz.publish_list_version(uuid,uuid,bigint,jsonb)','EXECUTE'),'clients cannot publish directly');
 SELECT * FROM finish();
 ROLLBACK;

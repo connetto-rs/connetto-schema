@@ -4,7 +4,7 @@ SET search_path = public, authz, test_tools;
 SELECT no_plan();
 SELECT pg_temp.provision('10000000-0000-7000-8000-000000000001','10000000-0000-7000-8000-000000000002');
 SET ROLE account_service;
-SELECT authz.create_login_session('30000000-0000-7000-8000-000000000001','10000000-0000-7000-8000-000000000001',sha256('refresh'::bytea),now()+interval '1 hour',now()+interval '1 day','oidc','https://issuer.example');
+SELECT authz.create_login_session('30000000-0000-7000-8000-000000000001','10000000-0000-7000-8000-000000000001',sha256('refresh'::bytea),now()+interval '1 hour',now()+interval '1 day','oidc','https://issuer.example',NULL);
 SELECT authz.store_provider_tokens('30000000-0000-7000-8000-000000000001','https://issuer.example','access secret','refresh secret',now()+interval '1 hour');
 RESET ROLE;
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000001');
@@ -66,8 +66,9 @@ SELECT ok((SELECT unrestricted FROM device_enrolments),'wildcard scope sets unre
 SELECT is((SELECT count(*) FROM device_enrolment_scopes),0::bigint,'wildcard scope clears child rows');
 SELECT throws_ok($query$INSERT INTO device_enrolment_scopes(enrolment_id,table_name,verb) VALUES (sha256('public key'::bytea),'resources','read')$query$,'23503',NULL,'unrestricted enrolment refuses child scope');
 SET ROLE enrolment_service;
+SELECT lives_ok($query$SELECT authz.renew_device(sha256('public key'::bytea),'10000000-0000-7000-8000-000000000001','30000000-0000-7000-8000-000000000001','resources:insert')$query$,'device scope admits an insert without a read');
 SELECT authz.renew_device(sha256('public key'::bytea),'10000000-0000-7000-8000-000000000001','30000000-0000-7000-8000-000000000001','');
-SELECT throws_ok($query$SELECT authz.renew_device(sha256('public key'::bytea),'10000000-0000-7000-8000-000000000001','30000000-0000-7000-8000-000000000001','resources:update')$query$,'23514',NULL,'device scope refuses blind writes');
+SELECT throws_ok($query$SELECT authz.renew_device(sha256('public key'::bytea),'10000000-0000-7000-8000-000000000001','30000000-0000-7000-8000-000000000001','resources:update')$query$,'23514',NULL,'device scope refuses blind updates');
 RESET ROLE;
 SELECT ok((SELECT NOT unrestricted FROM device_enrolments),'empty scope is restricted');
 SELECT is((SELECT count(*) FROM device_enrolment_scopes),0::bigint,'empty scope grants no verbs');
@@ -126,14 +127,14 @@ WHERE namespace.nspname='authz' AND procedure.proname = ANY(ARRAY[
   'store_provider_tokens'
 ]);
 SET ROLE account_service;
-SELECT authz.create_login_session('30000000-0000-7000-8000-000000000002','10000000-0000-7000-8000-000000000002',sha256('boundary refresh'::bytea),now()+interval '1 hour',now()+interval '1 day','oidc','https://issuer.example');
+SELECT authz.create_login_session('30000000-0000-7000-8000-000000000002','10000000-0000-7000-8000-000000000002',sha256('boundary refresh'::bytea),now()+interval '1 hour',now()+interval '1 day','oidc','https://issuer.example',NULL);
 RESET ROLE;
 SET ROLE enrolment_service;
 SELECT lives_ok($query$SELECT authz.enrol_device('10000000-0000-7000-8000-000000000002','30000000-0000-7000-8000-000000000002',decode(repeat('01',4096),'hex'),'unproven','')$query$,'4096-byte public keys are accepted');
 SELECT throws_ok($query$SELECT authz.enrol_device('10000000-0000-7000-8000-000000000002','30000000-0000-7000-8000-000000000002',decode(repeat('01',4097),'hex'),'unproven','')$query$,'23514',NULL,'4097-byte public keys are refused');
 RESET ROLE;
 SET ROLE account_service;
-SELECT authz.revoke_login_session('30000000-0000-7000-8000-000000000002');
+SELECT authz.revoke_login_session('30000000-0000-7000-8000-000000000002','logged_out');
 RESET ROLE;
 SET ROLE enrolment_service;
 SELECT results_eq($query$SELECT device_revoked,ended_session FROM authz.revoke_device(sha256(decode(repeat('01',4096),'hex')))$query$,

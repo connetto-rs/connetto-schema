@@ -184,13 +184,13 @@ BEGIN
     SELECT 1 FROM public.grantees grantee
     WHERE grantee.namespace_id = NEW.namespace_id AND grantee.id = NEW.id AND grantee.kind = NEW.kind
   ) AND NOT (CASE NEW.kind
-    WHEN 'organization' THEN EXISTS (SELECT 1 FROM public.organizations organization
+    WHEN 'organization'::authz.grantee_kind THEN EXISTS (SELECT 1 FROM public.organizations organization
       WHERE organization.namespace_id = NEW.namespace_id AND organization.id = NEW.id)
-    WHEN 'team' THEN EXISTS (SELECT 1 FROM public.teams team
+    WHEN 'team'::authz.grantee_kind THEN EXISTS (SELECT 1 FROM public.teams team
       WHERE team.namespace_id = NEW.namespace_id AND team.id = NEW.id)
-    WHEN 'link' THEN EXISTS (SELECT 1 FROM public.share_links link
+    WHEN 'link'::authz.grantee_kind THEN EXISTS (SELECT 1 FROM public.share_links link
       WHERE link.namespace_id = NEW.namespace_id AND link.id = NEW.id)
-    WHEN 'installation' THEN EXISTS (SELECT 1 FROM public.app_installations installation
+    WHEN 'installation'::authz.grantee_kind THEN EXISTS (SELECT 1 FROM public.app_installations installation
       WHERE installation.namespace_id = NEW.namespace_id AND installation.id = NEW.id)
   END) THEN
     RAISE EXCEPTION 'grantee % requires its % row', NEW.id, NEW.kind USING ERRCODE = 'check_violation';
@@ -675,7 +675,7 @@ BEGIN
     now(), changed.organization_namespace_id, changed.organization_id,
     authz.caller_id(),
     authz.acting_installation_namespace_id(), authz.acting_installation_id(),
-    TG_TABLE_NAME, TG_OP::authz.audit_operation,
+    TG_TABLE_NAME::text, TG_OP::authz.audit_operation,
     CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE to_jsonb(OLD) END,
     CASE WHEN TG_OP = 'DELETE' THEN NULL ELSE to_jsonb(NEW) END
   );
@@ -703,7 +703,7 @@ BEGIN
     authz.caller_id(),
     authz.acting_installation_namespace_id(), authz.acting_installation_id(),
     changed.namespace_id, changed.id, changed.kind,
-    TG_TABLE_NAME, TG_OP::authz.audit_operation,
+    TG_TABLE_NAME::text, TG_OP::authz.audit_operation,
     CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE to_jsonb(OLD) END,
     CASE WHEN TG_OP = 'DELETE' THEN NULL ELSE to_jsonb(NEW) END
   );
@@ -731,7 +731,46 @@ BEGIN
     authz.caller_id(),
     authz.acting_installation_namespace_id(), authz.acting_installation_id(),
     changed.resource_namespace_id, changed.resource_id, changed.resource_kind,
-    TG_TABLE_NAME, TG_OP::authz.audit_operation,
+    TG_TABLE_NAME::text, TG_OP::authz.audit_operation,
+    CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE to_jsonb(OLD) END,
+    CASE WHEN TG_OP = 'DELETE' THEN NULL ELSE to_jsonb(NEW) END
+  );
+  RETURN NULL;
+END
+$$;
+
+-- Records actor, installation, the key and kind of the root a row belongs to and row images for the audit triggers of versioned tables.
+-- The arguments are the two columns holding the root key and the column holding the root's kind.
+-- A row of no organization has no organization history.
+CREATE FUNCTION authz_write.record_owned_audit_event() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  changed JSONB;
+  root_namespace_id UUID;
+  root_id UUID;
+  root_kind authz.resource_kind;
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    changed := to_jsonb(OLD);
+  ELSE
+    changed := to_jsonb(NEW);
+  END IF;
+  IF (changed ->> 'organization_id') IS NULL THEN
+    RETURN NULL;
+  END IF;
+  root_namespace_id := (changed ->> TG_ARGV[0])::UUID;
+  root_id := (changed ->> TG_ARGV[1])::UUID;
+  root_kind := (changed ->> TG_ARGV[2])::authz.resource_kind;
+  INSERT INTO public.audit_events
+    (at, organization_namespace_id, organization_id, actor_id,
+      installation_namespace_id, installation_id, resource_namespace_id, resource_id, resource_kind,
+      table_name, operation, old_row, new_row)
+  VALUES (
+    now(), (changed ->> 'organization_namespace_id')::UUID, (changed ->> 'organization_id')::UUID,
+    authz.caller_id(),
+    authz.acting_installation_namespace_id(), authz.acting_installation_id(),
+    root_namespace_id, root_id, root_kind,
+    TG_TABLE_NAME::TEXT, TG_OP::authz.audit_operation,
     CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE to_jsonb(OLD) END,
     CASE WHEN TG_OP = 'DELETE' THEN NULL ELSE to_jsonb(NEW) END
   );
@@ -750,7 +789,7 @@ BEGIN
     now(),
     authz.caller_id(),
     authz.acting_installation_namespace_id(), authz.acting_installation_id(),
-    TG_TABLE_NAME, TG_OP::authz.audit_operation,
+    TG_TABLE_NAME::text, TG_OP::authz.audit_operation,
     CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE to_jsonb(OLD) END,
     CASE WHEN TG_OP = 'DELETE' THEN NULL ELSE to_jsonb(NEW) END
   );
@@ -840,7 +879,7 @@ BEGIN
       table_name, operation, old_row, new_row)
   SELECT now(), changed.organization_namespace_id, changed.organization_id, caller.actor_id,
     caller.installation_namespace_id, caller.installation_id, changed.namespace_id, changed.id, changed.kind,
-    TG_TABLE_NAME, 'UPDATE'::authz.audit_operation, to_jsonb(previous), to_jsonb(changed)
+    TG_TABLE_NAME::text, 'UPDATE'::authz.audit_operation, to_jsonb(previous), to_jsonb(changed)
   FROM old_rows previous JOIN new_rows changed USING (namespace_id, id)
   CROSS JOIN (SELECT authz.caller_id() AS actor_id,
     authz.acting_installation_namespace_id() AS installation_namespace_id,
@@ -870,7 +909,7 @@ BEGIN
       table_name, operation, old_row, new_row)
   SELECT now(), submission.organization_namespace_id, submission.organization_id, authz.caller_id(),
     authz.acting_installation_namespace_id(), authz.acting_installation_id(), submission.namespace_id, submission.id, submission.kind,
-    TG_TABLE_NAME, 'INSERT'::authz.audit_operation, NULL, to_jsonb(NEW)
+    TG_TABLE_NAME::text, 'INSERT'::authz.audit_operation, NULL, to_jsonb(NEW)
   FROM public.resources submission
   WHERE submission.namespace_id = NEW.namespace_id AND submission.id = NEW.id;
   RETURN NULL;
@@ -948,6 +987,7 @@ ALTER FUNCTION authz_write.grant_fork_creator_admin() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.record_audit_event() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.record_resource_audit_event() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.record_grant_audit_event() OWNER TO authz_writer;
+ALTER FUNCTION authz_write.record_owned_audit_event() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.record_platform_audit_event() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.record_resource_update_audit_events() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.record_submission_decision_audit_event() OWNER TO authz_writer;
@@ -984,18 +1024,19 @@ CREATE CONSTRAINT TRIGGER agent_consents_allocation_update AFTER UPDATE ON agent
   WHEN (OLD IS DISTINCT FROM NEW) EXECUTE FUNCTION authz_write.check_consent_allocation();
 
 -- Checks registration code writes for expiry within one hour and at most one live code per app.
+-- The issuing client's clock may be five minutes off, and redemption takes a code until five minutes past its expiry.
 CREATE FUNCTION authz_write.check_registration_code() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
   UPDATE public.apps SET name = name WHERE namespace_id = NEW.app_namespace_id AND id = NEW.app_id;
-  IF NEW.expires_at <= now() OR NEW.expires_at > now() + interval '1 hour' THEN
+  IF NEW.expires_at < now() - interval '5 minutes' OR NEW.expires_at > now() + interval '1 hour 5 minutes' THEN
     RAISE EXCEPTION 'registration codes expire within one hour' USING ERRCODE = 'check_violation';
   END IF;
   IF EXISTS (
     SELECT 1 FROM public.app_registration_codes code
     WHERE code.app_namespace_id = NEW.app_namespace_id AND code.app_id = NEW.app_id
       AND (code.namespace_id, code.id) <> (NEW.namespace_id, NEW.id)
-      AND code.expires_at > now()
+      AND code.expires_at >= now() - interval '5 minutes'
   ) THEN
     RAISE EXCEPTION 'an app has at most one live registration code' USING ERRCODE = 'check_violation';
   END IF;

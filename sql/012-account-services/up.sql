@@ -1,8 +1,15 @@
 -- The case a refresh met. `unknown` names no stored session, `replayed` presented a rotated-out hash and revoked the session.
 CREATE TYPE authz.login_refresh AS ENUM ('rotated', 'unknown', 'revoked', 'lapsed', 'blocked', 'replayed');
 
+-- The account operations that end a login session, recorded as the cause of its revocation.
+CREATE DOMAIN authz.session_end AS authz.account_operation
+  CHECK (VALUE IS NOT NULL AND VALUE IN ('logged_out'::authz.account_operation, 'session_revoked'::authz.account_operation,
+    'token_replayed'::authz.account_operation, 'ended_by_owner'::authz.account_operation,
+    'ended_all'::authz.account_operation, 'ended_others'::authz.account_operation,
+    'ended_by_ban'::authz.account_operation));
+
 -- Creates a login session for `account_service` after locking the user and rejecting active blocks.
-CREATE FUNCTION authz.create_login_session(target_session UUID, target_user UUID, refresh_hash BYTEA, idle_until TIMESTAMPTZ, absolute_until TIMESTAMPTZ, login_provider TEXT, login_issuer TEXT) RETURNS VOID
+CREATE FUNCTION authz.create_login_session(target_session UUID, target_user UUID, refresh_hash BYTEA, idle_until TIMESTAMPTZ, absolute_until TIMESTAMPTZ, login_provider TEXT, login_issuer TEXT, login_email TEXT) RETURNS VOID
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
   PERFORM authz.refuse_repeatable_read();
@@ -10,8 +17,8 @@ BEGIN
   IF NOT FOUND OR EXISTS (SELECT 1 FROM public.platform_user_blocks block WHERE block.id = target_user AND (block.expires_at IS NULL OR block.expires_at > now())) THEN
     RAISE EXCEPTION 'account is unavailable' USING ERRCODE = 'check_violation';
   END IF;
-  INSERT INTO public.login_sessions(id,user_id,current_refresh_hash,idle_deadline,absolute_deadline,provider,issuer)
-    VALUES (target_session,target_user,refresh_hash,idle_until,absolute_until,login_provider,login_issuer);
+  INSERT INTO public.login_sessions(id,user_id,current_refresh_hash,idle_deadline,absolute_deadline,provider,issuer,verified_email)
+    VALUES (target_session,target_user,refresh_hash,idle_until,absolute_until,login_provider,login_issuer,login_email);
 END
 $$;
 
@@ -72,6 +79,8 @@ BEGIN
   END IF;
   IF session.current_refresh_hash IS DISTINCT FROM expected_hash THEN
     UPDATE public.login_sessions SET revoked_at = now() WHERE id = target_session;
+    INSERT INTO public.account_events(operation,session_id,user_id)
+      VALUES ('token_replayed'::authz.account_operation,target_session,target_user);
     DELETE FROM public.login_provider_tokens WHERE id = target_session;
     RETURN 'replayed'::authz.login_refresh;
   END IF;
@@ -81,8 +90,9 @@ BEGIN
 END
 $$;
 
--- Revokes one session and deletes its provider tokens for `account_service` and device revocation.
-CREATE FUNCTION authz.revoke_login_session(target_session UUID) RETURNS BOOLEAN
+-- Revokes one session, records the cause as its account event and deletes its provider tokens for `account_service` and
+-- device revocation.
+CREATE FUNCTION authz.revoke_login_session(target_session UUID, cause authz.session_end) RETURNS BOOLEAN
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   target_user UUID;
@@ -93,28 +103,37 @@ BEGIN
   PERFORM person.id FROM public.users person WHERE person.id = target_user FOR UPDATE;
   UPDATE public.login_sessions SET revoked_at = now() WHERE id = target_session AND revoked_at IS NULL;
   changed := FOUND;
+  IF changed THEN
+    INSERT INTO public.account_events(operation,session_id,user_id) VALUES (cause,target_session,target_user);
+  END IF;
   DELETE FROM public.login_provider_tokens WHERE id = target_session;
   RETURN changed;
 END
 $$;
 
--- Revokes a user's sessions except an optional exemption, clears their tokens and answers the revoked sessions for
--- account service calls and platform block triggers.
-CREATE FUNCTION authz.revoke_login_sessions(target_user UUID, except_session UUID DEFAULT NULL) RETURNS SETOF UUID
+-- Revokes a user's sessions except an optional exemption, records the cause as an account event of each, clears their
+-- tokens and answers the revoked sessions for account service calls and platform block triggers.
+CREATE FUNCTION authz.revoke_login_sessions(target_user UUID, cause authz.session_end, except_session UUID DEFAULT NULL) RETURNS SETOF UUID
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
   PERFORM authz.refuse_repeatable_read();
   PERFORM person.id FROM public.users person WHERE person.id = target_user FOR UPDATE;
-  RETURN QUERY UPDATE public.login_sessions SET revoked_at = now()
-    WHERE user_id = target_user AND id IS DISTINCT FROM except_session AND revoked_at IS NULL
-    RETURNING id;
+  RETURN QUERY WITH ended AS (
+      UPDATE public.login_sessions SET revoked_at = now()
+        WHERE user_id = target_user AND id IS DISTINCT FROM except_session AND revoked_at IS NULL
+        RETURNING id
+    )
+    INSERT INTO public.account_events AS event (operation,session_id,user_id)
+      SELECT cause,ended.id,target_user FROM ended
+      RETURNING event.session_id;
   DELETE FROM public.login_provider_tokens token USING public.login_sessions session
     WHERE token.id = session.id AND session.user_id = target_user AND session.id IS DISTINCT FROM except_session;
 END
 $$;
 
--- Revokes every unrevoked session of every user, deletes every provider token and answers each revoked session with
--- its user, for `account_service` on a database whose restore revived rotated refresh hashes.
+-- Revokes every unrevoked session of every user, records a `session_revoked` account event of each, deletes every provider
+-- token and answers each revoked session with its user, for `account_service` on a database whose restore revived rotated
+-- refresh hashes.
 CREATE FUNCTION authz.revoke_every_login_session() RETURNS TABLE(user_id UUID, session_id UUID)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
@@ -122,8 +141,13 @@ BEGIN
   PERFORM person.id FROM public.users person
     WHERE EXISTS (SELECT 1 FROM public.login_sessions session WHERE session.user_id = person.id AND session.revoked_at IS NULL)
     ORDER BY person.id FOR UPDATE;
-  RETURN QUERY UPDATE public.login_sessions session SET revoked_at = now() WHERE session.revoked_at IS NULL
-    RETURNING session.user_id, session.id;
+  RETURN QUERY WITH ended AS (
+      UPDATE public.login_sessions session SET revoked_at = now() WHERE session.revoked_at IS NULL
+        RETURNING session.id, session.user_id
+    )
+    INSERT INTO public.account_events AS event (operation,session_id,user_id)
+      SELECT 'session_revoked'::authz.account_operation,ended.id,ended.user_id FROM ended
+      RETURNING event.user_id, event.session_id;
   DELETE FROM public.login_provider_tokens;
 END
 $$;
@@ -177,33 +201,35 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT event.* FROM public.account_events event WHERE event.session_id = target_session
 $$;
 
-ALTER FUNCTION authz.create_login_session(UUID,UUID,BYTEA,TIMESTAMPTZ,TIMESTAMPTZ,TEXT,TEXT) OWNER TO authz_owner;
+ALTER FUNCTION authz.create_login_session(UUID,UUID,BYTEA,TIMESTAMPTZ,TIMESTAMPTZ,TEXT,TEXT,TEXT) OWNER TO authz_owner;
 ALTER FUNCTION authz.login_session(UUID) OWNER TO authz_owner;
 ALTER FUNCTION authz.login_sessions_of(UUID) OWNER TO authz_owner;
 ALTER FUNCTION authz.lock_login_session(UUID) OWNER TO authz_owner;
 ALTER FUNCTION authz.refresh_login_session(UUID,BYTEA,BYTEA,TIMESTAMPTZ) OWNER TO authz_owner;
-ALTER FUNCTION authz.revoke_login_session(UUID) OWNER TO authz_owner;
-ALTER FUNCTION authz.revoke_login_sessions(UUID,UUID) OWNER TO authz_owner;
+ALTER FUNCTION authz.revoke_login_session(UUID,authz.session_end) OWNER TO authz_owner;
+ALTER FUNCTION authz.revoke_login_sessions(UUID,authz.session_end,UUID) OWNER TO authz_owner;
 ALTER FUNCTION authz.revoke_every_login_session() OWNER TO authz_owner;
 ALTER FUNCTION authz.store_provider_tokens(UUID,TEXT,TEXT,TEXT,TIMESTAMPTZ) OWNER TO authz_owner;
 ALTER FUNCTION authz.provider_tokens(UUID) OWNER TO authz_owner;
 ALTER FUNCTION authz.delete_provider_tokens(UUID) OWNER TO authz_owner;
 ALTER FUNCTION authz.record_account_event(authz.account_operation,UUID,UUID,UUID,UUID,UUID,UUID,UUID,TEXT,UUID,UUID,UUID,UUID,TEXT,TEXT,TEXT) OWNER TO authz_owner;
 ALTER FUNCTION authz.account_events_for_session(UUID) OWNER TO authz_owner;
-REVOKE ALL ON FUNCTION authz.create_login_session(UUID,UUID,BYTEA,TIMESTAMPTZ,TIMESTAMPTZ,TEXT,TEXT),
+REVOKE ALL ON FUNCTION authz.create_login_session(UUID,UUID,BYTEA,TIMESTAMPTZ,TIMESTAMPTZ,TEXT,TEXT,TEXT),
   authz.login_session(UUID), authz.login_sessions_of(UUID), authz.lock_login_session(UUID),
   authz.refresh_login_session(UUID,BYTEA,BYTEA,TIMESTAMPTZ),
-  authz.revoke_login_session(UUID), authz.revoke_login_sessions(UUID,UUID), authz.revoke_every_login_session(),
+  authz.revoke_login_session(UUID,authz.session_end), authz.revoke_login_sessions(UUID,authz.session_end,UUID),
+  authz.revoke_every_login_session(),
   authz.store_provider_tokens(UUID,TEXT,TEXT,TEXT,TIMESTAMPTZ),
   authz.provider_tokens(UUID), authz.delete_provider_tokens(UUID),
   authz.record_account_event(authz.account_operation,UUID,UUID,UUID,UUID,UUID,UUID,UUID,TEXT,UUID,UUID,UUID,UUID,TEXT,TEXT,TEXT),
   authz.account_events_for_session(UUID)
   FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar,
   account_service, enrolment_service, account_auditor, abuse_service;
-GRANT EXECUTE ON FUNCTION authz.create_login_session(UUID,UUID,BYTEA,TIMESTAMPTZ,TIMESTAMPTZ,TEXT,TEXT),
+GRANT EXECUTE ON FUNCTION authz.create_login_session(UUID,UUID,BYTEA,TIMESTAMPTZ,TIMESTAMPTZ,TEXT,TEXT,TEXT),
   authz.login_session(UUID), authz.login_sessions_of(UUID), authz.lock_login_session(UUID),
   authz.refresh_login_session(UUID,BYTEA,BYTEA,TIMESTAMPTZ),
-  authz.revoke_login_session(UUID), authz.revoke_login_sessions(UUID,UUID), authz.revoke_every_login_session(),
+  authz.revoke_login_session(UUID,authz.session_end), authz.revoke_login_sessions(UUID,authz.session_end,UUID),
+  authz.revoke_every_login_session(),
   authz.store_provider_tokens(UUID,TEXT,TEXT,TEXT,TIMESTAMPTZ),
   authz.provider_tokens(UUID), authz.delete_provider_tokens(UUID) TO account_service;
 GRANT EXECUTE ON FUNCTION authz.record_account_event(authz.account_operation,UUID,UUID,UUID,UUID,UUID,UUID,UUID,TEXT,UUID,UUID,UUID,UUID,TEXT,TEXT,TEXT),

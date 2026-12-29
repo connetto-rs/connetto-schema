@@ -392,6 +392,12 @@ fn sqlippy_reports_nothing() {
     for rule in ["unbounded_text_column", "empty_text_allowed"] {
         constrainer.allow_column(rule, deferred_checks(), "source");
     }
+    // No caller kind may read the email, so pg2sqlite creates its column without the checks and it stays NULL
+    if let Some(table) = held("login_sessions") {
+        for rule in ["unbounded_text_column", "empty_text_allowed"] {
+            constrainer.allow_column(rule, TargetName::new(table, false), "verified_email");
+        }
+    }
     allow_role_schema(&mut constrainer);
     let findings: Vec<String> = constrainer
         .diagnostics(&database)

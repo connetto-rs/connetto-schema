@@ -4,7 +4,7 @@ SET search_path = public, authz, test_tools;
 SELECT no_plan();
 SELECT pg_temp.provision('10000000-0000-7000-8000-000000000001','10000000-0000-7000-8000-000000000002');
 SET ROLE account_service;
-SELECT authz.create_login_session('30000000-0000-7000-8000-000000000001','10000000-0000-7000-8000-000000000001',sha256('refresh'::bytea),now()+interval '1 hour',now()+interval '1 day','oidc','https://issuer.example');
+SELECT authz.create_login_session('30000000-0000-7000-8000-000000000001','10000000-0000-7000-8000-000000000001',sha256('refresh'::bytea),now()+interval '1 hour',now()+interval '1 day','oidc','https://issuer.example',NULL);
 SELECT authz.store_provider_tokens('30000000-0000-7000-8000-000000000001','https://issuer.example','access secret','refresh secret',now()+interval '1 hour');
 RESET ROLE;
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000001');
@@ -126,7 +126,7 @@ WHERE namespace.nspname='authz' AND procedure.proname = ANY(ARRAY[
   'store_provider_tokens'
 ]);
 SET ROLE account_service;
-SELECT authz.create_login_session('30000000-0000-7000-8000-000000000002','10000000-0000-7000-8000-000000000002',sha256('boundary refresh'::bytea),now()+interval '1 hour',now()+interval '1 day','oidc','https://issuer.example');
+SELECT authz.create_login_session('30000000-0000-7000-8000-000000000002','10000000-0000-7000-8000-000000000002',sha256('boundary refresh'::bytea),now()+interval '1 hour',now()+interval '1 day','oidc','https://issuer.example',NULL);
 RESET ROLE;
 SET ROLE enrolment_service;
 SELECT lives_ok($query$SELECT authz.enrol_device('10000000-0000-7000-8000-000000000002','30000000-0000-7000-8000-000000000002',decode(repeat('01',4096),'hex'),'unproven','')$query$,'4096-byte public keys are accepted');

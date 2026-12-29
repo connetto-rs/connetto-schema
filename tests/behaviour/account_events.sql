@@ -40,7 +40,7 @@ FROM pg_roles role WHERE role.rolname IN ('anon','authenticated','bot','bot_inst
   'authz_owner','authz_writer','authz_mover','identity_writer','app_registrar',
   'account_service','enrolment_service','account_auditor','abuse_service');
 SET ROLE account_service;
-SELECT authz.create_login_session('30000000-0000-7000-8000-000000000002','10000000-0000-7000-8000-000000000002',sha256('audit refresh'::bytea),now()+interval '1 hour',now()+interval '1 day','oidc','https://issuer.example');
+SELECT authz.create_login_session('30000000-0000-7000-8000-000000000002','10000000-0000-7000-8000-000000000002',sha256('audit refresh'::bytea),now()+interval '1 hour',now()+interval '1 day','oidc','https://issuer.example',NULL);
 SELECT authz.refresh_login_session('30000000-0000-7000-8000-000000000002',sha256('audit refresh'::bytea),sha256('audit next'::bytea),now()+interval '2 hours');
 RESET ROLE;
 SET ROLE enrolment_service;
@@ -52,10 +52,10 @@ SELECT authz.revoke_login_session('30000000-0000-7000-8000-000000000002','logged
 RESET ROLE;
 SELECT is((SELECT count(*) FROM platform_audit_events WHERE table_name='login_sessions' AND operation='INSERT'),1::bigint,'session creation is audited');
 SELECT is((SELECT count(*) FROM platform_audit_events WHERE table_name='login_sessions' AND operation='UPDATE'),2::bigint,'session refresh and revocation are audited');
-SELECT ok(NOT EXISTS(SELECT FROM platform_audit_events WHERE table_name='login_sessions' AND (old_row ?| ARRAY['current_refresh_hash','previous_refresh_hash'] OR new_row ?| ARRAY['current_refresh_hash','previous_refresh_hash'])),'session audit rows contain no refresh hash keys');
+SELECT ok(NOT EXISTS(SELECT FROM platform_audit_events WHERE table_name='login_sessions' AND (old_row ?| ARRAY['current_refresh_hash','previous_refresh_hash','verified_email'] OR new_row ?| ARRAY['current_refresh_hash','previous_refresh_hash','verified_email'])),'session audit rows contain no refresh hash or verified email');
 SELECT is((SELECT count(*) FROM platform_audit_events WHERE table_name='device_enrolments'),2::bigint,'enrolment creation and scope change are audited');
 SELECT is_empty($query$SELECT format('%s.%s', trigger.tgrelid::regclass, attribute.attname) FROM pg_trigger trigger JOIN pg_attribute attribute ON attribute.attrelid = trigger.tgrelid AND attribute.attnum > 0 AND NOT attribute.attisdropped WHERE trigger.tgfoid = 'authz_write.record_platform_audit_event()'::regprocedure AND NOT has_column_privilege('authenticated', trigger.tgrelid, attribute.attnum, 'SELECT')$query$,'whole-row platform audit covers only tables operators read in full');
-SELECT set_eq($query$SELECT attribute.attname::TEXT FROM pg_attribute attribute WHERE attribute.attrelid = 'login_sessions'::regclass AND attribute.attnum > 0 AND NOT attribute.attisdropped AND NOT has_column_privilege('authenticated', 'login_sessions'::regclass, attribute.attnum, 'SELECT')$query$,ARRAY['current_refresh_hash'],'the login session audit drops every column operators may not read');
+SELECT set_eq($query$SELECT attribute.attname::TEXT FROM pg_attribute attribute WHERE attribute.attrelid = 'login_sessions'::regclass AND attribute.attnum > 0 AND NOT attribute.attisdropped AND NOT has_column_privilege('authenticated', 'login_sessions'::regclass, attribute.attnum, 'SELECT')$query$,ARRAY['current_refresh_hash','verified_email'],'the login session audit drops every column operators may not read');
 SELECT set_eq($query$SELECT tgname::TEXT FROM pg_trigger WHERE tgfoid = 'authz_write.record_login_session_audit_event()'::regprocedure$query$,ARRAY['login_sessions_row_audit','login_sessions_update_audit'],'login session audit triggers use the redacting function');
 SELECT * FROM finish();
 ROLLBACK;

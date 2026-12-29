@@ -6055,6 +6055,8 @@ pub mod login_sessions_model {
         provider: String,
         ///HTTPS issuer address recorded when the session is created.
         issuer: String,
+        ///Email address the login provider verified, in the provider's case and at most 320 characters, or `NULL` when it gave none.
+        verified_email: Option<String>,
     }
     impl ::diesel_builders::ValidateColumn<login_sessions::current_refresh_hash>
     for <login_sessions::table as ::diesel_builders::TableExt>::NewValues {
@@ -6133,6 +6135,32 @@ pub mod login_sessions_model {
                         <crate::login_sessions::table as ::diesel_builders::TableExt>::TABLE_NAME,
                         crate::login_sessions::issuer::NAME,
                         2048usize,
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::ValidateColumn<login_sessions::verified_email>
+    for <login_sessions::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(verified_email: &String) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if verified_email.is_empty() {
+                return Err(
+                    ::validation_errors::ValidationError::empty(
+                        <crate::login_sessions::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::login_sessions::verified_email::NAME,
+                    ),
+                );
+            }
+            if verified_email.chars().count() > 320usize {
+                return Err(
+                    ::validation_errors::ValidationError::exceeds_max_length(
+                        <crate::login_sessions::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::login_sessions::verified_email::NAME,
+                        320usize,
                     ),
                 );
             }

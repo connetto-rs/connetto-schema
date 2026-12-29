@@ -49,7 +49,7 @@ CREATE TABLE app_registration_codes (
   app_id UUID NOT NULL,
   organization_namespace_id UUID NOT NULL,
   organization_id UUID NOT NULL,
-  code_hash BYTEA NOT NULL CHECK (octet_length(code_hash) = 32),
+  code_hash BYTEA NOT NULL UNIQUE CHECK (octet_length(code_hash) = 32),
   created_by_id UUID NOT NULL,
   expires_at TIMESTAMPTZ NOT NULL,
   PRIMARY KEY (namespace_id, id),
@@ -63,9 +63,9 @@ COMMENT ON COLUMN app_registration_codes.app_namespace_id IS 'Namespace of the a
 COMMENT ON COLUMN app_registration_codes.app_id IS 'Identifier of the application being registered.';
 COMMENT ON COLUMN app_registration_codes.organization_namespace_id IS 'Namespace of the organization owning the registering application.';
 COMMENT ON COLUMN app_registration_codes.organization_id IS 'Identifier of the organization owning the registering application.';
-COMMENT ON COLUMN app_registration_codes.code_hash IS '32-byte hash of the registration code.';
+COMMENT ON COLUMN app_registration_codes.code_hash IS 'SHA-256 hash of the registration code, which alone names the row at redemption.';
 COMMENT ON COLUMN app_registration_codes.created_by_id IS 'Identity of the user who issued the registration code.';
-COMMENT ON COLUMN app_registration_codes.expires_at IS 'Code expiration time, required to fall within one hour of validation.';
+COMMENT ON COLUMN app_registration_codes.expires_at IS 'Code expiration time by the issuing client''s clock, required to fall within one hour of validation with five minutes of leeway for clock skew.';
 -- Supports registration-code cleanup when the owning application is deleted.
 CREATE INDEX ON app_registration_codes (organization_namespace_id, organization_id, app_namespace_id, app_id);
 -- Supports registration-code visibility for the issuing user.

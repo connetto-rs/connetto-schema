@@ -11,7 +11,7 @@ CREATE FUNCTION pg_temp.ends_of(principal UUID) RETURNS TABLE(session TEXT, oper
     WHERE event.user_id=principal AND event.operation NOT IN ('logged_in','banned','ban_lifted')
 $$;
 SET ROLE account_service;
-SELECT authz.create_login_session(session_id::uuid,user_id::uuid,sha256(session_id::bytea),now()+interval '1 hour',now()+interval '1 day','oidc','https://issuer.example')
+SELECT authz.create_login_session(session_id::uuid,user_id::uuid,sha256(session_id::bytea),now()+interval '1 hour',now()+interval '1 day','oidc','https://issuer.example',NULL)
 FROM (VALUES ('30000000-0000-7000-8000-000000000011','10000000-0000-7000-8000-000000000001'),
   ('30000000-0000-7000-8000-000000000012','10000000-0000-7000-8000-000000000001'),
   ('30000000-0000-7000-8000-000000000013','10000000-0000-7000-8000-000000000001'),
@@ -45,7 +45,7 @@ SELECT authz.lift_platform_user_block('10000000-0000-7000-8000-000000000002');
 RESET ROLE;
 
 SET ROLE account_service;
-SELECT authz.create_login_session('30000000-0000-7000-8000-000000000023','10000000-0000-7000-8000-000000000002',sha256('returning'::bytea),now()+interval '1 hour',now()+interval '1 day','oidc','https://issuer.example');
+SELECT authz.create_login_session('30000000-0000-7000-8000-000000000023','10000000-0000-7000-8000-000000000002',sha256('returning'::bytea),now()+interval '1 hour',now()+interval '1 day','oidc','https://issuer.example',NULL);
 RESET ROLE;
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000004');
 SET ROLE authenticated;
@@ -96,7 +96,7 @@ SELECT results_eq($query$SELECT * FROM pg_temp.ends_of('10000000-0000-7000-8000-
   'each ended session, lapsed included, has one event carrying its cause');
 
 SET ROLE account_service;
-SELECT authz.create_login_session(session_id::uuid,'10000000-0000-7000-8000-000000000004',sha256(session_id::bytea),now()+interval '1 hour',now()+interval '1 day','oidc','https://issuer.example')
+SELECT authz.create_login_session(session_id::uuid,'10000000-0000-7000-8000-000000000004',sha256(session_id::bytea),now()+interval '1 hour',now()+interval '1 day','oidc','https://issuer.example',NULL)
 FROM (VALUES ('30000000-0000-7000-8000-000000000041'),('30000000-0000-7000-8000-000000000042')) AS sessions(session_id);
 RESET ROLE;
 SET ROLE enrolment_service;

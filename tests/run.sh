@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs the pgTAP files under tests/behaviour with pg_prove, the isolation specs under tests/isolation
-# with pg_isolation_regress, on each PostgreSQL major given (18 by default), then the replica
-# scenarios under tests/replica on PostgreSQL 18.
+# with pg_isolation_regress, on each PostgreSQL major given (18 by default), the pgTAP files under
+# tests/roots on the slice roots/ generates for its fixture application, then the replica scenarios
+# under tests/replica on PostgreSQL 18.
 set -euo pipefail
 shopt -s nullglob
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
@@ -62,6 +63,14 @@ for major in "$@"; do
     behaviour+=("/schema/${file#"$root"/}")
   done
   in_container pg_prove -d schema_tests --failures "${behaviour[@]}"
+
+  psql -d postgres -c 'CREATE DATABASE schema_roots_tests TEMPLATE schema_template'
+  psql -d schema_roots_tests -f /schema/roots/fixture/up.sql -f /schema/roots/fixture/generated.sql
+  roots=()
+  for file in "$root"/tests/roots/*.sql; do
+    roots+=("/schema/${file#"$root"/}")
+  done
+  in_container pg_prove -d schema_roots_tests --failures "${roots[@]}"
 
   specs=()
   for spec in "$root"/tests/isolation/specs/*.spec; do

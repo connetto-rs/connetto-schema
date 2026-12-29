@@ -1,0 +1,25 @@
+[package]
+name = "connetto-schema-roots"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Generates the policies, freeze guards and audit triggers of an application's versioned roots"
+
+[dependencies]
+pg_diesel = { git = "https://github.com/connetto-rs/pg_diesel", branch = "main", default-features = false }
+sql-traits = { git = "https://github.com/connetto-rs/sql-traits", branch = "main" }
+sqlparser = { git = "https://github.com/apache/datafusion-sqlparser-rs", branch = "main" }
+thiserror = "2"
+
+[dev-dependencies]
+connetto-schema-lint = { path = "../lint" }
+connetto-schema-source = { path = "../source" }
+pg_diesel = { git = "https://github.com/connetto-rs/pg_diesel", branch = "main", default-features = false, features = ["test-support"] }
+
+[patch.crates-io]
+diesel = { git = "https://github.com/diesel-rs/diesel", branch = "main" }
+sqlparser = { git = "https://github.com/apache/datafusion-sqlparser-rs", branch = "main" }
+sql-values = { git = "https://github.com/connetto-rs/sql-values", branch = "main" }
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }

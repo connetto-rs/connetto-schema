@@ -1,0 +1,381 @@
+//! Generates the slice of the fixture application on a leased `PostgreSQL` 18
+//! cluster, compares it with the committed one and lints the result.
+
+use std::{
+    error::Error,
+    fs,
+    num::NonZeroUsize,
+    path::{Path, PathBuf},
+};
+
+use connetto_schema_lint::{
+    SCHEMAS, constrainer, deployment, reader_bootstrap, reader_revokes, sqlippy::prelude::*,
+};
+use connetto_schema_roots::{Declarations, Finding, ReadCarrying, Root, check, generate};
+use connetto_schema_source::{bootstrap, slices};
+use pg_diesel::{
+    PgDieselDatabase,
+    test_support::{ClusterSource, Lease, Pool, TestDatabase},
+};
+
+/// Tables of the fixture application whose rows belong to an organization.
+const TENANT_TABLES: [&str; 8] = [
+    "kitchens",
+    "recipes",
+    "baking_recipes",
+    "parameters",
+    "recipe_parameters",
+    "recipe_steps",
+    "recipe_step_orders",
+    "recipe_step_recipes",
+];
+
+fn declarations() -> Declarations {
+    Declarations::default()
+        .with_root(Root::new("public", "recipes"))
+        .with_read_carrying(ReadCarrying::new(
+            "public",
+            "recipe_step_recipes",
+            "recipe_step_recipes_used_recipe_fkey",
+        ))
+}
+
+/// The findings on `declarations` once `change` is applied to the fixture.
+fn findings_after(
+    lease: &Lease,
+    fixture: &TestDatabase<'_>,
+    change: &str,
+    declarations: &Declarations,
+) -> Result<Vec<Finding>, Box<dyn Error>> {
+    let database = lease.create_database_from(fixture)?;
+    database.apply(change)?;
+    Ok(check(&database.read(SCHEMAS)?, declarations)?)
+}
+
+fn directory() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("fixture")
+}
+
+fn pool() -> Pool {
+    Pool::new(
+        ClusterSource::from_env(),
+        std::env::temp_dir(),
+        NonZeroUsize::MIN,
+    )
+}
+
+/// The fixture application on the core, over a cluster holding its roles.
+fn fixture(lease: &Lease) -> Result<TestDatabase<'_>, Box<dyn Error>> {
+    let fixture = lease.create_database()?;
+    fixture.apply(&(slices()? + &reader_revokes()))?;
+    fixture.apply(&fs::read_to_string(directory().join("up.sql"))?)?;
+    Ok(fixture)
+}
+
+/// Excuses the findings the generated functions and the keys of the fixture
+/// keep on purpose.
+fn allow(constrainer: &mut DefaultConstrainer<PgDieselDatabase>) {
+    let table = |name| TargetName::new(name, false);
+    // The function limits its rows to those its caller's grants and read-carrying references reach.
+    constrainer.allow_function(
+        "exposed_definer_over_protected_table",
+        table("readable_recipes").with_schema("public", false),
+    );
+    // A live row is pinned as `ownable` in a key onto its own table.
+    constrainer.allow_column("homogeneous_column", table("recipes"), "live_kind");
+    // Only the key of a resource, a parameter's owner or a kitchen of the writer's organization is told.
+    for (name, key) in [
+        (
+            "recipes",
+            "recipes_organization_namespace_id_organization_id_live_nam_fkey",
+        ),
+        (
+            "baking_recipes",
+            "baking_recipes_organization_namespace_id_organization_id_n_fkey",
+        ),
+        (
+            "parameters",
+            "parameters_organization_namespace_id_organization_id_owner_fkey",
+        ),
+        ("recipe_steps", "recipe_steps_kitchen_fkey"),
+    ] {
+        constrainer.allow_foreign_key("foreign_key_existence_oracle", table(name), key);
+    }
+    // Archiving a resource archives its rows, and moving a recipe moves its copies.
+    for (name, key) in [
+        (
+            "recipes",
+            "recipes_organization_namespace_id_organization_id_live_nam_fkey",
+        ),
+        (
+            "baking_recipes",
+            "baking_recipes_organization_namespace_id_organization_id_n_fkey",
+        ),
+        ("recipe_steps", "recipe_steps_archived_fkey"),
+    ] {
+        constrainer.allow_foreign_key("copied_column_through_superkey", table(name), key);
+    }
+    for (name, key) in [
+        (
+            "recipes",
+            "recipes_organization_namespace_id_organization_id_namespac_fkey",
+        ),
+        (
+            "baking_recipes",
+            "baking_recipes_organization_namespace_id_organization_id_n_fkey",
+        ),
+    ] {
+        constrainer.allow_referential_action(
+            "cascade_into_row_level_security_table",
+            table(name),
+            key,
+            ReferentialEvent::Update,
+        );
+    }
+    // Deleting a row deletes the rows it owns.
+    for (name, key) in [
+        (
+            "parameters",
+            "parameters_organization_namespace_id_organization_id_owner_fkey",
+        ),
+        ("recipe_parameters", "recipe_parameters_parameter_fkey"),
+        (
+            "recipe_step_orders",
+            "recipe_step_orders_recipe_namespace_id_recipe_id_earlier_s_fkey",
+        ),
+        (
+            "recipe_step_orders",
+            "recipe_step_orders_recipe_namespace_id_recipe_id_later_ste_fkey",
+        ),
+        (
+            "recipe_step_recipes",
+            "recipe_step_recipes_recipe_namespace_id_recipe_id_step_nam_fkey",
+        ),
+    ] {
+        constrainer.allow_referential_action(
+            "cascade_into_row_level_security_table",
+            table(name),
+            key,
+            ReferentialEvent::Delete,
+        );
+    }
+}
+
+#[test]
+fn the_fixture_slice_is_generated_and_lints_clean() -> Result<(), Box<dyn Error>> {
+    let pool = pool();
+    let lease = pool.lease()?;
+    let cluster = lease.create_database()?;
+    cluster.apply(&(bootstrap()? + &reader_bootstrap()))?;
+    let fixture = fixture(&lease)?;
+
+    let generated = generate(&fixture.read(SCHEMAS)?, &declarations())?;
+    let committed = directory().join("generated.sql");
+    if std::env::var_os("ROOTS_WRITE").is_some() {
+        fs::write(&committed, &generated)?;
+    }
+    assert!(
+        fs::read_to_string(&committed)? == generated,
+        "roots/fixture/generated.sql is stale, rerun this test with ROOTS_WRITE=1"
+    );
+
+    let applied = lease.create_database_from(&fixture)?;
+    applied.apply(&generated)?;
+    let applied = applied.read(SCHEMAS)?;
+    assert!(
+        generate(&applied, &declarations())? == generated,
+        "the applied slice changes what is generated"
+    );
+    let mut deployment = deployment(&cluster.read(SCHEMAS)?);
+    for table in TENANT_TABLES {
+        deployment = deployment.with_tenant_key(
+            "public",
+            table,
+            ["organization_namespace_id", "organization_id"],
+        );
+    }
+    let deployment = deployment
+        .with_set_within("public.writable_recipes()", "public.readable_recipes()")?
+        .with_set_within(
+            "public.writable_recipes_forks()",
+            "public.writable_recipes()",
+        )?;
+    let mut constrainer = constrainer(deployment);
+    allow(&mut constrainer);
+    let reported: Vec<String> = constrainer
+        .diagnostics(&applied)
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert!(reported.is_empty(), "{}", reported.join("\n"));
+    lease.close()?;
+    Ok(())
+}
+
+/// Read carries from a root of one schema through a revision of another root to
+/// the revision that one names.
+#[test]
+fn read_carries_across_roots() -> Result<(), Box<dyn Error>> {
+    let pool = pool();
+    let lease = pool.lease()?;
+    lease
+        .create_database()?
+        .apply(&(bootstrap()? + &reader_bootstrap()))?;
+    let fixture = fixture(&lease)?;
+    fixture.apply(&fs::read_to_string(directory().join("menus.sql"))?)?;
+    let declarations = declarations()
+        .with_root(Root::new("Menus", "order"))
+        .with_read_carrying(ReadCarrying::new("Menus", "courses", "courses_recipe_fkey"));
+    let schemas = SCHEMAS.iter().copied().chain(["Menus"]);
+    fixture.apply(&generate(&fixture.read(schemas)?, &declarations)?)?;
+    let helpers = directory().join("../../tests/fixture.sql");
+    fixture.apply(
+        &(fs::read_to_string(helpers)? + &fs::read_to_string(directory().join("menus_check.sql"))?),
+    )?;
+    lease.close()?;
+    Ok(())
+}
+
+/// Delete actions on foreign keys leaving a recipe beside the finding each adds.
+fn leaving_delete_actions() -> [(&'static str, Finding); 3] {
+    let finding = |table: &str, foreign_key: &str| Finding::DeleteActionLeavingRoot {
+        table: table.to_owned(),
+        foreign_key: foreign_key.to_owned(),
+    };
+    [
+        (
+            "ALTER TABLE recipe_steps DROP CONSTRAINT recipe_steps_kitchen_fkey, ADD CONSTRAINT recipe_steps_kitchen_fkey
+               FOREIGN KEY (kitchen_namespace_id, kitchen_id, organization_namespace_id, organization_id)
+               REFERENCES kitchens (namespace_id, id, organization_namespace_id, organization_id)
+               ON DELETE SET NULL (kitchen_namespace_id, kitchen_id)",
+            finding("public.recipe_steps", "recipe_steps_kitchen_fkey"),
+        ),
+        (
+            "ALTER TABLE recipe_step_recipes DROP CONSTRAINT recipe_step_recipes_used_recipe_fkey,
+               ADD CONSTRAINT recipe_step_recipes_used_recipe_fkey
+               FOREIGN KEY (used_recipe_namespace_id, used_recipe_id, used_recipe_kind, organization_namespace_id, organization_id)
+               REFERENCES recipes (namespace_id, id, kind, organization_namespace_id, organization_id) ON DELETE CASCADE",
+            finding(
+                "public.recipe_step_recipes",
+                "recipe_step_recipes_used_recipe_fkey",
+            ),
+        ),
+        (
+            "ALTER TABLE parameters ADD COLUMN kitchen_namespace_id UUID, ADD COLUMN kitchen_id UUID,
+               ADD CONSTRAINT parameters_kitchen_fkey
+               FOREIGN KEY (kitchen_namespace_id, kitchen_id, organization_namespace_id, organization_id)
+               REFERENCES kitchens (namespace_id, id, organization_namespace_id, organization_id) ON DELETE CASCADE",
+            finding("public.parameters", "parameters_kitchen_fkey"),
+        ),
+    ]
+}
+
+/// Changes of the fixture beside the finding each adds.
+fn unusable_keys() -> [(&'static str, Finding); 10] {
+    let table = || "public.recipe_steps".to_owned();
+    let root = || "public.recipes".to_owned();
+    [
+        (
+            "ALTER TABLE recipe_steps DROP CONSTRAINT recipe_steps_root_fkey",
+            Finding::OwnershipWithoutKind {
+                table: table(),
+                root: root(),
+            },
+        ),
+        (
+            "ALTER TABLE recipe_steps ADD CONSTRAINT second_root_fkey
+               FOREIGN KEY (recipe_namespace_id, recipe_id, root_kind) REFERENCES recipes (namespace_id, id, kind)",
+            Finding::SeveralOwners {
+                table: table(),
+                foreign_keys: vec![
+                    "recipe_steps_root_fkey".to_owned(),
+                    "second_root_fkey".to_owned(),
+                ],
+            },
+        ),
+        (
+            "CREATE TABLE recipe_notes (namespace_id UUID, id UUID, recipe_namespace_id UUID NOT NULL, recipe_id UUID NOT NULL,
+               root_kind authz.resource_kind NOT NULL, PRIMARY KEY (namespace_id, id),
+               CONSTRAINT recipe_notes_root_fkey FOREIGN KEY (recipe_namespace_id, recipe_id, root_kind)
+                 REFERENCES recipes (namespace_id, id, kind))",
+            Finding::KeyWithoutRoot {
+                table: "public.recipe_notes".to_owned(),
+                foreign_key: "recipe_notes_root_fkey".to_owned(),
+            },
+        ),
+        (
+            "ALTER TABLE recipe_steps DROP COLUMN organization_id CASCADE;
+             ALTER TABLE recipe_steps ADD CONSTRAINT recipe_steps_root_fkey
+               FOREIGN KEY (recipe_namespace_id, recipe_id, root_kind) REFERENCES recipes (namespace_id, id, kind)",
+            Finding::WithoutOrganization { table: table() },
+        ),
+        (
+            "ALTER TABLE parameters DROP CONSTRAINT parameters_organization_namespace_id_organization_id_owner_fkey",
+            Finding::SharedWithoutKind {
+                table: "public.parameters".to_owned(),
+            },
+        ),
+        (
+            "ALTER TABLE recipe_step_recipes ALTER COLUMN used_recipe_kind DROP EXPRESSION",
+            Finding::ReferenceNotFrozen {
+                table: "public.recipe_step_recipes".to_owned(),
+                foreign_key: "recipe_step_recipes_used_recipe_fkey".to_owned(),
+            },
+        ),
+        (
+            "ALTER TABLE recipe_step_recipes DROP CONSTRAINT recipe_step_recipes_used_recipe_fkey",
+            Finding::MissingReference {
+                table: "public.recipe_step_recipes".to_owned(),
+                foreign_key: "recipe_step_recipes_used_recipe_fkey".to_owned(),
+            },
+        ),
+        (
+            "ALTER TABLE recipe_steps ADD CONSTRAINT cyclic_fkey FOREIGN KEY
+               (recipe_namespace_id, recipe_id, namespace_id, id, kitchen_namespace_id, kitchen_id)
+               REFERENCES recipe_step_orders",
+            Finding::Cycle {
+                tables: vec![
+                    "public.recipe_step_orders".to_owned(),
+                    "public.recipe_step_recipes".to_owned(),
+                    table(),
+                ],
+            },
+        ),
+        (
+            "ALTER TABLE recipes DROP CONSTRAINT recipes_live_fkey",
+            Finding::IncompleteRoot {
+                root: root(),
+                missing: "a foreign key onto the key, kind and organization of its live row through a constant `ownable` kind",
+            },
+        ),
+        (
+            "ALTER TABLE recipe_steps RENAME TO steps_whose_name_leaves_no_room_for_the_prefix_of_a_function",
+            Finding::LongName {
+                name: "known_steps_whose_name_leaves_no_room_for_the_prefix_of_a_function".to_owned(),
+            },
+        ),
+    ]
+}
+
+#[test]
+fn each_unusable_key_is_reported() -> Result<(), Box<dyn Error>> {
+    let pool = pool();
+    let lease = pool.lease()?;
+    lease
+        .create_database()?
+        .apply(&(bootstrap()? + &reader_bootstrap()))?;
+    let fixture = fixture(&lease)?;
+    for (change, expected) in unusable_keys().into_iter().chain(leaving_delete_actions()) {
+        let found = findings_after(&lease, &fixture, change, &declarations())?;
+        assert!(found.contains(&expected), "{expected:?} not in {found:?}");
+    }
+    let undeclared = Declarations::default().with_root(Root::new("public", "menus"));
+    assert_eq!(
+        check(&fixture.read(SCHEMAS)?, &undeclared)?,
+        [Finding::MissingRoot {
+            root: "public.menus".to_owned()
+        }]
+    );
+    lease.close()?;
+    Ok(())
+}

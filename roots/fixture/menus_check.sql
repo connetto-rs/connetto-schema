@@ -1,0 +1,56 @@
+-- A reader of a menu reads the published recipe its course names, and the published recipe that one's step names.
+DO $$
+DECLARE
+  admin CONSTANT UUID := '10000000-0000-7000-8000-000000000001';
+  reader CONSTANT UUID := '10000000-0000-7000-8000-000000000002';
+  organization CONSTANT UUID := '20000000-0000-7000-8000-000000000001';
+  project CONSTANT UUID := '40000000-0000-7000-8000-000000000001';
+  menu CONSTANT UUID := '50000000-0000-7000-8000-000000000001';
+  soup CONSTANT UUID := '50000000-0000-7000-8000-000000000002';
+  bread CONSTANT UUID := '50000000-0000-7000-8000-000000000003';
+  soup_revision CONSTANT UUID := '64000000-0000-7000-8000-000000000002';
+  bread_revision CONSTANT UUID := '64000000-0000-7000-8000-000000000003';
+  step CONSTANT UUID := 'b0000000-0000-7000-8000-000000000001';
+  namespace UUID;
+  found UUID[];
+BEGIN
+  PERFORM pg_temp.provision(admin, reader);
+  namespace := pg_temp.namespace_of(admin);
+  PERFORM pg_temp.act(admin::TEXT);
+  PERFORM pg_temp.found_organization(namespace, organization);
+  PERFORM pg_temp.add_member(namespace, organization, reader);
+  INSERT INTO resources (namespace_id, id, kind, organization_namespace_id, organization_id, parent_namespace_id, parent_id, parent_kind, created_by_id)
+  VALUES (namespace, project, 'project', namespace, organization, namespace, organization, 'organization', NULL),
+    (namespace, menu, 'ownable', namespace, organization, namespace, project, 'project', admin),
+    (namespace, soup, 'ownable', namespace, organization, namespace, project, 'project', admin),
+    (namespace, bread, 'ownable', namespace, organization, namespace, project, 'project', admin),
+    (namespace, soup_revision, 'revision', namespace, organization, namespace, soup, 'ownable', NULL),
+    (namespace, bread_revision, 'revision', namespace, organization, namespace, bread, 'ownable', NULL);
+  INSERT INTO recipes (namespace_id, id, kind, organization_namespace_id, organization_id, live_namespace_id, live_id, project_namespace_id, project_id, name)
+  VALUES (namespace, soup, 'ownable', namespace, organization, namespace, soup, namespace, project, 'soup'),
+    (namespace, bread, 'ownable', namespace, organization, namespace, bread, namespace, project, 'bread'),
+    (namespace, soup_revision, 'revision', namespace, organization, namespace, soup, namespace, project, 'soup'),
+    (namespace, bread_revision, 'revision', namespace, organization, namespace, bread, namespace, project, 'bread');
+  INSERT INTO recipe_steps (recipe_namespace_id, recipe_id, namespace_id, id, root_kind, organization_namespace_id, organization_id, instruction)
+  VALUES (namespace, soup_revision, namespace, step, 'revision', namespace, organization, 'serve');
+  INSERT INTO recipe_step_recipes (recipe_namespace_id, recipe_id, step_namespace_id, step_id, used_recipe_namespace_id, used_recipe_id, root_kind,
+    organization_namespace_id, organization_id)
+  VALUES (namespace, soup_revision, namespace, step, namespace, bread_revision, 'revision', namespace, organization);
+  SET LOCAL ROLE authenticated;
+  INSERT INTO "Menus"."order" (namespace_id, "Id", organization_namespace_id, organization_id, live_namespace_id, live_id, "Title")
+  VALUES (namespace, menu, namespace, organization, namespace, menu, 'dinner');
+  INSERT INTO "Menus".courses (menu_namespace_id, menu_id, namespace_id, id, organization_namespace_id, organization_id, recipe_namespace_id, recipe_id)
+  VALUES (namespace, menu, namespace, step, namespace, organization, namespace, soup_revision),
+    (namespace, menu, namespace, soup, namespace, organization, NULL, NULL);
+  RESET ROLE;
+  INSERT INTO user_grants (resource_namespace_id, resource_id, resource_kind, organization_namespace_id, organization_id, user_id, role)
+  VALUES (namespace, menu, 'ownable', namespace, organization, reader, 'reader');
+  PERFORM pg_temp.act(reader::TEXT);
+  SET LOCAL ROLE authenticated;
+  SELECT array_agg(recipe.id ORDER BY recipe.id) INTO found FROM recipes recipe;
+  RESET ROLE;
+  IF found IS DISTINCT FROM ARRAY[soup_revision, bread_revision] THEN
+    RAISE EXCEPTION 'a reader of the menu reads the recipes %', found;
+  END IF;
+END
+$$;

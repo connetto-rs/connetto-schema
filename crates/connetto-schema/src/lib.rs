@@ -2263,7 +2263,7 @@ pub mod app_installations_model {
         ///Returns the key of the `app_list_versions` row that foreign key `app_installations (app_namespace_id, app_id, accepted_version) REFERENCES app_list_versions (app_namespace_id, app_id, version)` references.
         #[inline]
         #[must_use]
-        pub fn app_list_version_key(&self) -> ::connetto_schema::AppListVersionKey {
+        pub fn accepted_key(&self) -> ::connetto_schema::AppListVersionKey {
             ::connetto_schema::AppListVersionKey {
                 app_namespace_id: self.app_namespace_id,
                 app_id: self.app_id,
@@ -2420,31 +2420,28 @@ pub mod app_installations_model {
         }
     }
     ///Sets the `app_namespace_id, app_id, accepted_version` columns of a `app_installations` row from one key on its builder.
-    pub trait SetAppInstallationAppListVersionKey: Sized {
+    pub trait SetAppInstallationAcceptedKey: Sized {
         ///Sets `app_namespace_id`, `app_id`, `accepted_version` from `key`.
-        fn app_list_version_key_ref(
+        fn accepted_key_ref(
             &mut self,
             key: ::connetto_schema::AppListVersionKey,
         ) -> &mut Self;
         ///Sets `app_namespace_id`, `app_id`, `accepted_version` from `key`.
         #[inline]
         #[must_use]
-        fn app_list_version_key(
-            mut self,
-            key: ::connetto_schema::AppListVersionKey,
-        ) -> Self {
-            self.app_list_version_key_ref(key);
+        fn accepted_key(mut self, key: ::connetto_schema::AppListVersionKey) -> Self {
+            self.accepted_key_ref(key);
             self
         }
     }
-    impl<T> SetAppInstallationAppListVersionKey for T
+    impl<T> SetAppInstallationAcceptedKey for T
     where
         T: ::diesel_builders::SetColumn<app_installations::app_namespace_id>
             + ::diesel_builders::SetColumn<app_installations::app_id>
             + ::diesel_builders::SetColumn<app_installations::accepted_version>,
     {
         #[inline]
-        fn app_list_version_key_ref(
+        fn accepted_key_ref(
             &mut self,
             key: ::connetto_schema::AppListVersionKey,
         ) -> &mut Self {
@@ -2461,13 +2458,13 @@ pub mod app_installations_model {
         }
     }
     ///Checks and sets the `app_namespace_id, app_id, accepted_version` columns of a `app_installations` row from one key on its builder.
-    pub trait TrySetAppInstallationAppListVersionKey: Sized {
+    pub trait TrySetAppInstallationAcceptedKey: Sized {
         ///Checks and sets `app_namespace_id`, `app_id`, `accepted_version` from `key`.
         ///
         ///# Errors
         ///
         ///Returns a validation error if a column or a propagated value is rejected.
-        fn try_app_list_version_key_ref(
+        fn try_accepted_key_ref(
             &mut self,
             key: ::connetto_schema::AppListVersionKey,
         ) -> Result<&mut Self, ::validation_errors::ValidationError>;
@@ -2477,15 +2474,15 @@ pub mod app_installations_model {
         ///
         ///Returns a validation error if a column or a propagated value is rejected.
         #[inline]
-        fn try_app_list_version_key(
+        fn try_accepted_key(
             mut self,
             key: ::connetto_schema::AppListVersionKey,
         ) -> Result<Self, ::validation_errors::ValidationError> {
-            self.try_app_list_version_key_ref(key)?;
+            self.try_accepted_key_ref(key)?;
             Ok(self)
         }
     }
-    impl<T> TrySetAppInstallationAppListVersionKey for T
+    impl<T> TrySetAppInstallationAcceptedKey for T
     where
         T: ::diesel_builders::TrySetColumn<app_installations::app_namespace_id>
             + ::diesel_builders::TrySetColumn<app_installations::app_id>
@@ -2505,7 +2502,7 @@ pub mod app_installations_model {
         >,
     {
         #[inline]
-        fn try_app_list_version_key_ref(
+        fn try_accepted_key_ref(
             &mut self,
             key: ::connetto_schema::AppListVersionKey,
         ) -> Result<&mut Self, ::validation_errors::ValidationError> {

@@ -13,9 +13,9 @@ rosetta-utc = { version = "0.3.0", features = ["diesel", "serde", "postgres"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0" }
 regex = { version = "1.12" }
-validation-errors = { version = "0.3.0" }
+validation-errors = { version = "0.4.0" }
 diesel = { version = "2.4.0", features = ["serde_json", "32-column-tables"] }
-diesel-builders = { version = "0.3.0", features = ["postgres"] }
+diesel-builders = { version = "0.4.0", features = ["postgres"] }
 rosetta-uuid = { version = "0.2.0", features = ["diesel", "serde", "postgres"] }
 connetto-schema-sync = { version = "=0.1.0", path = "./connetto-schema-sync" }
 rosetta-time = { version = "0.1.1", features = ["diesel", "serde"] }

@@ -1080,83 +1080,6 @@ pub mod connetto_durable_failures_model {
             self
         }
     }
-    ///Checks and sets the primary key of a `connetto_durable_failures` row from one key on its builder.
-    pub trait TrySetConnettoDurableFailureKey: Sized {
-        ///Checks and sets every column of the primary key from `key`.
-        ///
-        ///# Errors
-        ///
-        ///Returns a validation error if a column or a propagated value is rejected.
-        fn try_key_ref(
-            &mut self,
-            key: ConnettoDurableFailureKey,
-        ) -> Result<&mut Self, ::validation_errors::ValidationError>;
-        ///Checks and sets every column of the primary key from `key`.
-        ///
-        ///# Errors
-        ///
-        ///Returns a validation error if a column or a propagated value is rejected.
-        #[inline]
-        fn try_key(
-            mut self,
-            key: ConnettoDurableFailureKey,
-        ) -> Result<Self, ::validation_errors::ValidationError> {
-            self.try_key_ref(key)?;
-            Ok(self)
-        }
-    }
-    impl<T> TrySetConnettoDurableFailureKey for T
-    where
-        T: ::diesel::associations::HasTable<Table = connetto_durable_failures::table>
-            + ::diesel_builders::TrySetColumn<connetto_durable_failures::major>
-            + ::diesel_builders::TrySetColumn<connetto_durable_failures::instance>
-            + ::diesel_builders::TrySetColumn<
-                ::connetto_schema_sync::connetto_durable_instances::major,
-            >
-            + ::diesel_builders::TrySetColumn<
-                ::connetto_schema_sync::connetto_durable_instances::instance,
-            >,
-        ::validation_errors::ValidationError: From<
-            <T as ::diesel_builders::ValidateColumn<
-                connetto_durable_failures::major,
-            >>::Error,
-        >,
-        ::validation_errors::ValidationError: From<
-            <T as ::diesel_builders::ValidateColumn<
-                connetto_durable_failures::instance,
-            >>::Error,
-        >,
-        ::validation_errors::ValidationError: From<
-            <T as ::diesel_builders::ValidateColumn<
-                ::connetto_schema_sync::connetto_durable_instances::major,
-            >>::Error,
-        >,
-        ::validation_errors::ValidationError: From<
-            <T as ::diesel_builders::ValidateColumn<
-                ::connetto_schema_sync::connetto_durable_instances::instance,
-            >>::Error,
-        >,
-    {
-        #[inline]
-        fn try_key_ref(
-            &mut self,
-            key: ConnettoDurableFailureKey,
-        ) -> Result<&mut Self, ::validation_errors::ValidationError> {
-            ::diesel_builders::TrySetColumn::<
-                connetto_durable_failures::major,
-            >::try_set_column(self, key.major)?;
-            ::diesel_builders::TrySetColumn::<
-                connetto_durable_failures::instance,
-            >::try_set_column(self, key.instance)?;
-            ::diesel_builders::TrySetColumn::<
-                ::connetto_schema_sync::connetto_durable_instances::major,
-            >::try_set_column(self, key.major)?;
-            ::diesel_builders::TrySetColumn::<
-                ::connetto_schema_sync::connetto_durable_instances::instance,
-            >::try_set_column(self, key.instance)?;
-            Ok(self)
-        }
-    }
     impl From<ConnettoDurableFailureKey>
     for ::connetto_schema_sync::ConnettoDurableInstanceKey {
         #[inline]
@@ -1346,61 +1269,6 @@ pub mod connetto_durable_instances_model {
                 connetto_durable_instances::instance,
             >::set_column(self, key.instance);
             self
-        }
-    }
-    ///Checks and sets the primary key of a `connetto_durable_instances` row from one key on its builder.
-    pub trait TrySetConnettoDurableInstanceKey: Sized {
-        ///Checks and sets every column of the primary key from `key`.
-        ///
-        ///# Errors
-        ///
-        ///Returns a validation error if a column or a propagated value is rejected.
-        fn try_key_ref(
-            &mut self,
-            key: ConnettoDurableInstanceKey,
-        ) -> Result<&mut Self, ::validation_errors::ValidationError>;
-        ///Checks and sets every column of the primary key from `key`.
-        ///
-        ///# Errors
-        ///
-        ///Returns a validation error if a column or a propagated value is rejected.
-        #[inline]
-        fn try_key(
-            mut self,
-            key: ConnettoDurableInstanceKey,
-        ) -> Result<Self, ::validation_errors::ValidationError> {
-            self.try_key_ref(key)?;
-            Ok(self)
-        }
-    }
-    impl<T> TrySetConnettoDurableInstanceKey for T
-    where
-        T: ::diesel::associations::HasTable<Table = connetto_durable_instances::table>
-            + ::diesel_builders::TrySetColumn<connetto_durable_instances::major>
-            + ::diesel_builders::TrySetColumn<connetto_durable_instances::instance>,
-        ::validation_errors::ValidationError: From<
-            <T as ::diesel_builders::ValidateColumn<
-                connetto_durable_instances::major,
-            >>::Error,
-        >,
-        ::validation_errors::ValidationError: From<
-            <T as ::diesel_builders::ValidateColumn<
-                connetto_durable_instances::instance,
-            >>::Error,
-        >,
-    {
-        #[inline]
-        fn try_key_ref(
-            &mut self,
-            key: ConnettoDurableInstanceKey,
-        ) -> Result<&mut Self, ::validation_errors::ValidationError> {
-            ::diesel_builders::TrySetColumn::<
-                connetto_durable_instances::major,
-            >::try_set_column(self, key.major)?;
-            ::diesel_builders::TrySetColumn::<
-                connetto_durable_instances::instance,
-            >::try_set_column(self, key.instance)?;
-            Ok(self)
         }
     }
     impl ::diesel::expression_methods::EqAll<ConnettoDurableInstanceKey>
@@ -1633,83 +1501,6 @@ pub mod connetto_durable_retirements_model {
             self
         }
     }
-    ///Checks and sets the primary key of a `connetto_durable_retirements` row from one key on its builder.
-    pub trait TrySetConnettoDurableRetirementKey: Sized {
-        ///Checks and sets every column of the primary key from `key`.
-        ///
-        ///# Errors
-        ///
-        ///Returns a validation error if a column or a propagated value is rejected.
-        fn try_key_ref(
-            &mut self,
-            key: ConnettoDurableRetirementKey,
-        ) -> Result<&mut Self, ::validation_errors::ValidationError>;
-        ///Checks and sets every column of the primary key from `key`.
-        ///
-        ///# Errors
-        ///
-        ///Returns a validation error if a column or a propagated value is rejected.
-        #[inline]
-        fn try_key(
-            mut self,
-            key: ConnettoDurableRetirementKey,
-        ) -> Result<Self, ::validation_errors::ValidationError> {
-            self.try_key_ref(key)?;
-            Ok(self)
-        }
-    }
-    impl<T> TrySetConnettoDurableRetirementKey for T
-    where
-        T: ::diesel::associations::HasTable<Table = connetto_durable_retirements::table>
-            + ::diesel_builders::TrySetColumn<connetto_durable_retirements::major>
-            + ::diesel_builders::TrySetColumn<connetto_durable_retirements::instance>
-            + ::diesel_builders::TrySetColumn<
-                ::connetto_schema_sync::connetto_durable_instances::major,
-            >
-            + ::diesel_builders::TrySetColumn<
-                ::connetto_schema_sync::connetto_durable_instances::instance,
-            >,
-        ::validation_errors::ValidationError: From<
-            <T as ::diesel_builders::ValidateColumn<
-                connetto_durable_retirements::major,
-            >>::Error,
-        >,
-        ::validation_errors::ValidationError: From<
-            <T as ::diesel_builders::ValidateColumn<
-                connetto_durable_retirements::instance,
-            >>::Error,
-        >,
-        ::validation_errors::ValidationError: From<
-            <T as ::diesel_builders::ValidateColumn<
-                ::connetto_schema_sync::connetto_durable_instances::major,
-            >>::Error,
-        >,
-        ::validation_errors::ValidationError: From<
-            <T as ::diesel_builders::ValidateColumn<
-                ::connetto_schema_sync::connetto_durable_instances::instance,
-            >>::Error,
-        >,
-    {
-        #[inline]
-        fn try_key_ref(
-            &mut self,
-            key: ConnettoDurableRetirementKey,
-        ) -> Result<&mut Self, ::validation_errors::ValidationError> {
-            ::diesel_builders::TrySetColumn::<
-                connetto_durable_retirements::major,
-            >::try_set_column(self, key.major)?;
-            ::diesel_builders::TrySetColumn::<
-                connetto_durable_retirements::instance,
-            >::try_set_column(self, key.instance)?;
-            ::diesel_builders::TrySetColumn::<
-                ::connetto_schema_sync::connetto_durable_instances::major,
-            >::try_set_column(self, key.major)?;
-            ::diesel_builders::TrySetColumn::<
-                ::connetto_schema_sync::connetto_durable_instances::instance,
-            >::try_set_column(self, key.instance)?;
-            Ok(self)
-        }
-    }
     impl From<ConnettoDurableRetirementKey>
     for ::connetto_schema_sync::ConnettoDurableInstanceKey {
         #[inline]
@@ -1870,84 +1661,6 @@ pub mod connetto_durable_unread_changes_model {
                 ::connetto_schema_sync::connetto_durable_instances::instance,
             >::set_column(self, key.instance);
             self
-        }
-    }
-    ///Checks and sets the primary key of a `connetto_durable_unread_changes` row from one key on its builder.
-    pub trait TrySetConnettoDurableUnreadChangeKey: Sized {
-        ///Checks and sets every column of the primary key from `key`.
-        ///
-        ///# Errors
-        ///
-        ///Returns a validation error if a column or a propagated value is rejected.
-        fn try_key_ref(
-            &mut self,
-            key: ConnettoDurableUnreadChangeKey,
-        ) -> Result<&mut Self, ::validation_errors::ValidationError>;
-        ///Checks and sets every column of the primary key from `key`.
-        ///
-        ///# Errors
-        ///
-        ///Returns a validation error if a column or a propagated value is rejected.
-        #[inline]
-        fn try_key(
-            mut self,
-            key: ConnettoDurableUnreadChangeKey,
-        ) -> Result<Self, ::validation_errors::ValidationError> {
-            self.try_key_ref(key)?;
-            Ok(self)
-        }
-    }
-    impl<T> TrySetConnettoDurableUnreadChangeKey for T
-    where
-        T: ::diesel::associations::HasTable<
-                Table = connetto_durable_unread_changes::table,
-            > + ::diesel_builders::TrySetColumn<connetto_durable_unread_changes::major>
-            + ::diesel_builders::TrySetColumn<connetto_durable_unread_changes::instance>
-            + ::diesel_builders::TrySetColumn<
-                ::connetto_schema_sync::connetto_durable_instances::major,
-            >
-            + ::diesel_builders::TrySetColumn<
-                ::connetto_schema_sync::connetto_durable_instances::instance,
-            >,
-        ::validation_errors::ValidationError: From<
-            <T as ::diesel_builders::ValidateColumn<
-                connetto_durable_unread_changes::major,
-            >>::Error,
-        >,
-        ::validation_errors::ValidationError: From<
-            <T as ::diesel_builders::ValidateColumn<
-                connetto_durable_unread_changes::instance,
-            >>::Error,
-        >,
-        ::validation_errors::ValidationError: From<
-            <T as ::diesel_builders::ValidateColumn<
-                ::connetto_schema_sync::connetto_durable_instances::major,
-            >>::Error,
-        >,
-        ::validation_errors::ValidationError: From<
-            <T as ::diesel_builders::ValidateColumn<
-                ::connetto_schema_sync::connetto_durable_instances::instance,
-            >>::Error,
-        >,
-    {
-        #[inline]
-        fn try_key_ref(
-            &mut self,
-            key: ConnettoDurableUnreadChangeKey,
-        ) -> Result<&mut Self, ::validation_errors::ValidationError> {
-            ::diesel_builders::TrySetColumn::<
-                connetto_durable_unread_changes::major,
-            >::try_set_column(self, key.major)?;
-            ::diesel_builders::TrySetColumn::<
-                connetto_durable_unread_changes::instance,
-            >::try_set_column(self, key.instance)?;
-            ::diesel_builders::TrySetColumn::<
-                ::connetto_schema_sync::connetto_durable_instances::major,
-            >::try_set_column(self, key.major)?;
-            ::diesel_builders::TrySetColumn::<
-                ::connetto_schema_sync::connetto_durable_instances::instance,
-            >::try_set_column(self, key.instance)?;
-            Ok(self)
         }
     }
     impl From<ConnettoDurableUnreadChangeKey>
@@ -2189,71 +1902,6 @@ pub mod connetto_file_attachments_model {
             self
         }
     }
-    ///Checks and sets the primary key of a `connetto_file_attachments` row from one key on its builder.
-    pub trait TrySetConnettoFileAttachmentKey: Sized {
-        ///Checks and sets every column of the primary key from `key`.
-        ///
-        ///# Errors
-        ///
-        ///Returns a validation error if a column or a propagated value is rejected.
-        fn try_key_ref(
-            &mut self,
-            key: ConnettoFileAttachmentKey,
-        ) -> Result<&mut Self, ::validation_errors::ValidationError>;
-        ///Checks and sets every column of the primary key from `key`.
-        ///
-        ///# Errors
-        ///
-        ///Returns a validation error if a column or a propagated value is rejected.
-        #[inline]
-        fn try_key(
-            mut self,
-            key: ConnettoFileAttachmentKey,
-        ) -> Result<Self, ::validation_errors::ValidationError> {
-            self.try_key_ref(key)?;
-            Ok(self)
-        }
-    }
-    impl<T> TrySetConnettoFileAttachmentKey for T
-    where
-        T: ::diesel::associations::HasTable<Table = connetto_file_attachments::table>
-            + ::diesel_builders::TrySetColumn<
-                connetto_file_attachments::resource_namespace_id,
-            > + ::diesel_builders::TrySetColumn<connetto_file_attachments::resource_id>
-            + ::diesel_builders::TrySetColumn<connetto_file_attachments::file_id>,
-        ::validation_errors::ValidationError: From<
-            <T as ::diesel_builders::ValidateColumn<
-                connetto_file_attachments::resource_namespace_id,
-            >>::Error,
-        >,
-        ::validation_errors::ValidationError: From<
-            <T as ::diesel_builders::ValidateColumn<
-                connetto_file_attachments::resource_id,
-            >>::Error,
-        >,
-        ::validation_errors::ValidationError: From<
-            <T as ::diesel_builders::ValidateColumn<
-                connetto_file_attachments::file_id,
-            >>::Error,
-        >,
-    {
-        #[inline]
-        fn try_key_ref(
-            &mut self,
-            key: ConnettoFileAttachmentKey,
-        ) -> Result<&mut Self, ::validation_errors::ValidationError> {
-            ::diesel_builders::TrySetColumn::<
-                connetto_file_attachments::resource_namespace_id,
-            >::try_set_column(self, key.resource_namespace_id)?;
-            ::diesel_builders::TrySetColumn::<
-                connetto_file_attachments::resource_id,
-            >::try_set_column(self, key.resource_id)?;
-            ::diesel_builders::TrySetColumn::<
-                connetto_file_attachments::file_id,
-            >::try_set_column(self, key.file_id)?;
-            Ok(self)
-        }
-    }
     impl ::diesel::expression_methods::EqAll<ConnettoFileAttachmentKey>
     for (
         connetto_file_attachments::resource_namespace_id,
@@ -2462,61 +2110,6 @@ pub mod connetto_file_manifest_chunks_model {
                 connetto_file_manifest_chunks::position,
             >::set_column(self, key.position);
             self
-        }
-    }
-    ///Checks and sets the primary key of a `connetto_file_manifest_chunks` row from one key on its builder.
-    pub trait TrySetConnettoFileManifestChunkKey: Sized {
-        ///Checks and sets every column of the primary key from `key`.
-        ///
-        ///# Errors
-        ///
-        ///Returns a validation error if a column or a propagated value is rejected.
-        fn try_key_ref(
-            &mut self,
-            key: ConnettoFileManifestChunkKey,
-        ) -> Result<&mut Self, ::validation_errors::ValidationError>;
-        ///Checks and sets every column of the primary key from `key`.
-        ///
-        ///# Errors
-        ///
-        ///Returns a validation error if a column or a propagated value is rejected.
-        #[inline]
-        fn try_key(
-            mut self,
-            key: ConnettoFileManifestChunkKey,
-        ) -> Result<Self, ::validation_errors::ValidationError> {
-            self.try_key_ref(key)?;
-            Ok(self)
-        }
-    }
-    impl<T> TrySetConnettoFileManifestChunkKey for T
-    where
-        T: ::diesel::associations::HasTable<Table = connetto_file_manifest_chunks::table>
-            + ::diesel_builders::TrySetColumn<connetto_file_manifest_chunks::manifest_id>
-            + ::diesel_builders::TrySetColumn<connetto_file_manifest_chunks::position>,
-        ::validation_errors::ValidationError: From<
-            <T as ::diesel_builders::ValidateColumn<
-                connetto_file_manifest_chunks::manifest_id,
-            >>::Error,
-        >,
-        ::validation_errors::ValidationError: From<
-            <T as ::diesel_builders::ValidateColumn<
-                connetto_file_manifest_chunks::position,
-            >>::Error,
-        >,
-    {
-        #[inline]
-        fn try_key_ref(
-            &mut self,
-            key: ConnettoFileManifestChunkKey,
-        ) -> Result<&mut Self, ::validation_errors::ValidationError> {
-            ::diesel_builders::TrySetColumn::<
-                connetto_file_manifest_chunks::manifest_id,
-            >::try_set_column(self, key.manifest_id)?;
-            ::diesel_builders::TrySetColumn::<
-                connetto_file_manifest_chunks::position,
-            >::try_set_column(self, key.position)?;
-            Ok(self)
         }
     }
     impl ::diesel::expression_methods::EqAll<ConnettoFileManifestChunkKey>
@@ -3153,77 +2746,6 @@ pub mod connetto_oplog_entries_model {
             self
         }
     }
-    ///Checks and sets the primary key of a `connetto_oplog_entries` row from one key on its builder.
-    pub trait TrySetConnettoOplogEntryKey: Sized {
-        ///Checks and sets every column of the primary key from `key`.
-        ///
-        ///# Errors
-        ///
-        ///Returns a validation error if a column or a propagated value is rejected.
-        fn try_key_ref(
-            &mut self,
-            key: ConnettoOplogEntryKey,
-        ) -> Result<&mut Self, ::validation_errors::ValidationError>;
-        ///Checks and sets every column of the primary key from `key`.
-        ///
-        ///# Errors
-        ///
-        ///Returns a validation error if a column or a propagated value is rejected.
-        #[inline]
-        fn try_key(
-            mut self,
-            key: ConnettoOplogEntryKey,
-        ) -> Result<Self, ::validation_errors::ValidationError> {
-            self.try_key_ref(key)?;
-            Ok(self)
-        }
-    }
-    impl<T> TrySetConnettoOplogEntryKey for T
-    where
-        T: ::diesel::associations::HasTable<Table = connetto_oplog_entries::table>
-            + ::diesel_builders::TrySetColumn<connetto_oplog_entries::major>
-            + ::diesel_builders::TrySetColumn<connetto_oplog_entries::commit_lsn>
-            + ::diesel_builders::TrySetColumn<connetto_oplog_entries::xid>
-            + ::diesel_builders::TrySetColumn<connetto_oplog_entries::ordinal>,
-        ::validation_errors::ValidationError: From<
-            <T as ::diesel_builders::ValidateColumn<
-                connetto_oplog_entries::major,
-            >>::Error,
-        >,
-        ::validation_errors::ValidationError: From<
-            <T as ::diesel_builders::ValidateColumn<
-                connetto_oplog_entries::commit_lsn,
-            >>::Error,
-        >,
-        ::validation_errors::ValidationError: From<
-            <T as ::diesel_builders::ValidateColumn<connetto_oplog_entries::xid>>::Error,
-        >,
-        ::validation_errors::ValidationError: From<
-            <T as ::diesel_builders::ValidateColumn<
-                connetto_oplog_entries::ordinal,
-            >>::Error,
-        >,
-    {
-        #[inline]
-        fn try_key_ref(
-            &mut self,
-            key: ConnettoOplogEntryKey,
-        ) -> Result<&mut Self, ::validation_errors::ValidationError> {
-            ::diesel_builders::TrySetColumn::<
-                connetto_oplog_entries::major,
-            >::try_set_column(self, key.major)?;
-            ::diesel_builders::TrySetColumn::<
-                connetto_oplog_entries::commit_lsn,
-            >::try_set_column(self, key.commit_lsn)?;
-            ::diesel_builders::TrySetColumn::<
-                connetto_oplog_entries::xid,
-            >::try_set_column(self, key.xid)?;
-            ::diesel_builders::TrySetColumn::<
-                connetto_oplog_entries::ordinal,
-            >::try_set_column(self, key.ordinal)?;
-            Ok(self)
-        }
-    }
     impl ::diesel::expression_methods::EqAll<ConnettoOplogEntryKey>
     for (
         connetto_oplog_entries::major,
@@ -3359,61 +2881,6 @@ pub mod connetto_oplog_refusals_model {
                 connetto_oplog_refusals::table_name,
             >::set_column(self, key.table_name);
             self
-        }
-    }
-    ///Checks and sets the primary key of a `connetto_oplog_refusals` row from one key on its builder.
-    pub trait TrySetConnettoOplogRefusalKey: Sized {
-        ///Checks and sets every column of the primary key from `key`.
-        ///
-        ///# Errors
-        ///
-        ///Returns a validation error if a column or a propagated value is rejected.
-        fn try_key_ref(
-            &mut self,
-            key: ConnettoOplogRefusalKey,
-        ) -> Result<&mut Self, ::validation_errors::ValidationError>;
-        ///Checks and sets every column of the primary key from `key`.
-        ///
-        ///# Errors
-        ///
-        ///Returns a validation error if a column or a propagated value is rejected.
-        #[inline]
-        fn try_key(
-            mut self,
-            key: ConnettoOplogRefusalKey,
-        ) -> Result<Self, ::validation_errors::ValidationError> {
-            self.try_key_ref(key)?;
-            Ok(self)
-        }
-    }
-    impl<T> TrySetConnettoOplogRefusalKey for T
-    where
-        T: ::diesel::associations::HasTable<Table = connetto_oplog_refusals::table>
-            + ::diesel_builders::TrySetColumn<connetto_oplog_refusals::major>
-            + ::diesel_builders::TrySetColumn<connetto_oplog_refusals::table_name>,
-        ::validation_errors::ValidationError: From<
-            <T as ::diesel_builders::ValidateColumn<
-                connetto_oplog_refusals::major,
-            >>::Error,
-        >,
-        ::validation_errors::ValidationError: From<
-            <T as ::diesel_builders::ValidateColumn<
-                connetto_oplog_refusals::table_name,
-            >>::Error,
-        >,
-    {
-        #[inline]
-        fn try_key_ref(
-            &mut self,
-            key: ConnettoOplogRefusalKey,
-        ) -> Result<&mut Self, ::validation_errors::ValidationError> {
-            ::diesel_builders::TrySetColumn::<
-                connetto_oplog_refusals::major,
-            >::try_set_column(self, key.major)?;
-            ::diesel_builders::TrySetColumn::<
-                connetto_oplog_refusals::table_name,
-            >::try_set_column(self, key.table_name)?;
-            Ok(self)
         }
     }
     impl ::diesel::expression_methods::EqAll<ConnettoOplogRefusalKey>
@@ -3574,59 +3041,6 @@ pub mod connetto_oplog_rules_model {
             self
         }
     }
-    ///Checks and sets the primary key of a `connetto_oplog_rules` row from one key on its builder.
-    pub trait TrySetConnettoOplogRuleKey: Sized {
-        ///Checks and sets every column of the primary key from `key`.
-        ///
-        ///# Errors
-        ///
-        ///Returns a validation error if a column or a propagated value is rejected.
-        fn try_key_ref(
-            &mut self,
-            key: ConnettoOplogRuleKey,
-        ) -> Result<&mut Self, ::validation_errors::ValidationError>;
-        ///Checks and sets every column of the primary key from `key`.
-        ///
-        ///# Errors
-        ///
-        ///Returns a validation error if a column or a propagated value is rejected.
-        #[inline]
-        fn try_key(
-            mut self,
-            key: ConnettoOplogRuleKey,
-        ) -> Result<Self, ::validation_errors::ValidationError> {
-            self.try_key_ref(key)?;
-            Ok(self)
-        }
-    }
-    impl<T> TrySetConnettoOplogRuleKey for T
-    where
-        T: ::diesel::associations::HasTable<Table = connetto_oplog_rules::table>
-            + ::diesel_builders::TrySetColumn<connetto_oplog_rules::major>
-            + ::diesel_builders::TrySetColumn<connetto_oplog_rules::table_name>,
-        ::validation_errors::ValidationError: From<
-            <T as ::diesel_builders::ValidateColumn<connetto_oplog_rules::major>>::Error,
-        >,
-        ::validation_errors::ValidationError: From<
-            <T as ::diesel_builders::ValidateColumn<
-                connetto_oplog_rules::table_name,
-            >>::Error,
-        >,
-    {
-        #[inline]
-        fn try_key_ref(
-            &mut self,
-            key: ConnettoOplogRuleKey,
-        ) -> Result<&mut Self, ::validation_errors::ValidationError> {
-            ::diesel_builders::TrySetColumn::<
-                connetto_oplog_rules::major,
-            >::try_set_column(self, key.major)?;
-            ::diesel_builders::TrySetColumn::<
-                connetto_oplog_rules::table_name,
-            >::try_set_column(self, key.table_name)?;
-            Ok(self)
-        }
-    }
     impl ::diesel::expression_methods::EqAll<ConnettoOplogRuleKey>
     for (connetto_oplog_rules::major, connetto_oplog_rules::table_name) {
         type Output = <(
@@ -3733,57 +3147,6 @@ pub mod connetto_oplog_xids_model {
                 connetto_oplog_xids::xid,
             >::set_column(self, key.xid);
             self
-        }
-    }
-    ///Checks and sets the primary key of a `connetto_oplog_xids` row from one key on its builder.
-    pub trait TrySetConnettoOplogXidKey: Sized {
-        ///Checks and sets every column of the primary key from `key`.
-        ///
-        ///# Errors
-        ///
-        ///Returns a validation error if a column or a propagated value is rejected.
-        fn try_key_ref(
-            &mut self,
-            key: ConnettoOplogXidKey,
-        ) -> Result<&mut Self, ::validation_errors::ValidationError>;
-        ///Checks and sets every column of the primary key from `key`.
-        ///
-        ///# Errors
-        ///
-        ///Returns a validation error if a column or a propagated value is rejected.
-        #[inline]
-        fn try_key(
-            mut self,
-            key: ConnettoOplogXidKey,
-        ) -> Result<Self, ::validation_errors::ValidationError> {
-            self.try_key_ref(key)?;
-            Ok(self)
-        }
-    }
-    impl<T> TrySetConnettoOplogXidKey for T
-    where
-        T: ::diesel::associations::HasTable<Table = connetto_oplog_xids::table>
-            + ::diesel_builders::TrySetColumn<connetto_oplog_xids::major>
-            + ::diesel_builders::TrySetColumn<connetto_oplog_xids::xid>,
-        ::validation_errors::ValidationError: From<
-            <T as ::diesel_builders::ValidateColumn<connetto_oplog_xids::major>>::Error,
-        >,
-        ::validation_errors::ValidationError: From<
-            <T as ::diesel_builders::ValidateColumn<connetto_oplog_xids::xid>>::Error,
-        >,
-    {
-        #[inline]
-        fn try_key_ref(
-            &mut self,
-            key: ConnettoOplogXidKey,
-        ) -> Result<&mut Self, ::validation_errors::ValidationError> {
-            ::diesel_builders::TrySetColumn::<
-                connetto_oplog_xids::major,
-            >::try_set_column(self, key.major)?;
-            ::diesel_builders::TrySetColumn::<
-                connetto_oplog_xids::xid,
-            >::try_set_column(self, key.xid)?;
-            Ok(self)
         }
     }
     impl ::diesel::expression_methods::EqAll<ConnettoOplogXidKey>
@@ -3944,61 +3307,6 @@ pub mod connetto_session_writers_model {
                 connetto_session_writers::writer_id,
             >::set_column(self, key.writer_id);
             self
-        }
-    }
-    ///Checks and sets the primary key of a `connetto_session_writers` row from one key on its builder.
-    pub trait TrySetConnettoSessionWriterKey: Sized {
-        ///Checks and sets every column of the primary key from `key`.
-        ///
-        ///# Errors
-        ///
-        ///Returns a validation error if a column or a propagated value is rejected.
-        fn try_key_ref(
-            &mut self,
-            key: ConnettoSessionWriterKey,
-        ) -> Result<&mut Self, ::validation_errors::ValidationError>;
-        ///Checks and sets every column of the primary key from `key`.
-        ///
-        ///# Errors
-        ///
-        ///Returns a validation error if a column or a propagated value is rejected.
-        #[inline]
-        fn try_key(
-            mut self,
-            key: ConnettoSessionWriterKey,
-        ) -> Result<Self, ::validation_errors::ValidationError> {
-            self.try_key_ref(key)?;
-            Ok(self)
-        }
-    }
-    impl<T> TrySetConnettoSessionWriterKey for T
-    where
-        T: ::diesel::associations::HasTable<Table = connetto_session_writers::table>
-            + ::diesel_builders::TrySetColumn<connetto_session_writers::session_id>
-            + ::diesel_builders::TrySetColumn<connetto_session_writers::writer_id>,
-        ::validation_errors::ValidationError: From<
-            <T as ::diesel_builders::ValidateColumn<
-                connetto_session_writers::session_id,
-            >>::Error,
-        >,
-        ::validation_errors::ValidationError: From<
-            <T as ::diesel_builders::ValidateColumn<
-                connetto_session_writers::writer_id,
-            >>::Error,
-        >,
-    {
-        #[inline]
-        fn try_key_ref(
-            &mut self,
-            key: ConnettoSessionWriterKey,
-        ) -> Result<&mut Self, ::validation_errors::ValidationError> {
-            ::diesel_builders::TrySetColumn::<
-                connetto_session_writers::session_id,
-            >::try_set_column(self, key.session_id)?;
-            ::diesel_builders::TrySetColumn::<
-                connetto_session_writers::writer_id,
-            >::try_set_column(self, key.writer_id)?;
-            Ok(self)
         }
     }
     impl ::diesel::expression_methods::EqAll<ConnettoSessionWriterKey>
@@ -4230,59 +3538,6 @@ pub mod connetto_settlements_model {
                 connetto_settlements::seq,
             >::set_column(self, key.seq);
             self
-        }
-    }
-    ///Checks and sets the primary key of a `connetto_settlements` row from one key on its builder.
-    pub trait TrySetConnettoSettlementKey: Sized {
-        ///Checks and sets every column of the primary key from `key`.
-        ///
-        ///# Errors
-        ///
-        ///Returns a validation error if a column or a propagated value is rejected.
-        fn try_key_ref(
-            &mut self,
-            key: ConnettoSettlementKey,
-        ) -> Result<&mut Self, ::validation_errors::ValidationError>;
-        ///Checks and sets every column of the primary key from `key`.
-        ///
-        ///# Errors
-        ///
-        ///Returns a validation error if a column or a propagated value is rejected.
-        #[inline]
-        fn try_key(
-            mut self,
-            key: ConnettoSettlementKey,
-        ) -> Result<Self, ::validation_errors::ValidationError> {
-            self.try_key_ref(key)?;
-            Ok(self)
-        }
-    }
-    impl<T> TrySetConnettoSettlementKey for T
-    where
-        T: ::diesel::associations::HasTable<Table = connetto_settlements::table>
-            + ::diesel_builders::TrySetColumn<connetto_settlements::writer_id>
-            + ::diesel_builders::TrySetColumn<connetto_settlements::seq>,
-        ::validation_errors::ValidationError: From<
-            <T as ::diesel_builders::ValidateColumn<
-                connetto_settlements::writer_id,
-            >>::Error,
-        >,
-        ::validation_errors::ValidationError: From<
-            <T as ::diesel_builders::ValidateColumn<connetto_settlements::seq>>::Error,
-        >,
-    {
-        #[inline]
-        fn try_key_ref(
-            &mut self,
-            key: ConnettoSettlementKey,
-        ) -> Result<&mut Self, ::validation_errors::ValidationError> {
-            ::diesel_builders::TrySetColumn::<
-                connetto_settlements::writer_id,
-            >::try_set_column(self, key.writer_id)?;
-            ::diesel_builders::TrySetColumn::<
-                connetto_settlements::seq,
-            >::try_set_column(self, key.seq)?;
-            Ok(self)
         }
     }
     impl ::diesel::expression_methods::EqAll<ConnettoSettlementKey>

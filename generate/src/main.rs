@@ -19,7 +19,7 @@
 //! The crates are committed as this binary writes them. CI reruns this
 //! binary and fails when `crates/` differs from the commit.
 
-use std::{num::NonZeroUsize, str::FromStr};
+use std::num::NonZeroUsize;
 
 use connetto_schema_source::{layer_bootstrap, layer_install, layer_slices, root, schema};
 use pg_diesel::{
@@ -65,7 +65,7 @@ fn main() -> Result<(), TestDbError> {
 
     let description = std::fs::read_to_string(crates.join("connetto-schema/synql.toml"))
         .expect("core description");
-    let base = BaseWorkspace::from_str(&description)
+    let base = BaseWorkspace::from_description(&description, &[&core])
         .expect("core description parses")
         .path(".");
     let synql: SynQL<PgDieselDatabase> = SynQL::new(&server_database, &crates)

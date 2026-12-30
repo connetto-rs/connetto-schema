@@ -1225,7 +1225,7 @@ dependencies = [
 [[package]]
 name = "sql_relations"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/synql?branch=main#a1f073ad9dafa6938fba44111fa3611b48cffd3d"
+source = "git+https://github.com/connetto-rs/synql?branch=main#1f4dfe50ef3d659eec6e333dba8c92dc9a7f1054"
 dependencies = [
  "sql-traits",
  "sqlparser",
@@ -1234,7 +1234,7 @@ dependencies = [
 [[package]]
 name = "sqlparser"
 version = "0.64.0"
-source = "git+https://github.com/apache/datafusion-sqlparser-rs?branch=main#2a7cdba023a440f6b27c49167e842fae1037044a"
+source = "git+https://github.com/apache/datafusion-sqlparser-rs?branch=main#67dd7e6916636eb5686702f83655e23bb438f671"
 dependencies = [
  "log",
  "recursive",
@@ -1305,7 +1305,7 @@ dependencies = [
 [[package]]
 name = "sqlparser_derive"
 version = "0.7.0"
-source = "git+https://github.com/apache/datafusion-sqlparser-rs?branch=main#2a7cdba023a440f6b27c49167e842fae1037044a"
+source = "git+https://github.com/apache/datafusion-sqlparser-rs?branch=main#67dd7e6916636eb5686702f83655e23bb438f671"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1400,7 +1400,7 @@ dependencies = [
 [[package]]
 name = "synql"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/synql?branch=main#a1f073ad9dafa6938fba44111fa3611b48cffd3d"
+source = "git+https://github.com/connetto-rs/synql?branch=main#1f4dfe50ef3d659eec6e333dba8c92dc9a7f1054"
 dependencies = [
  "enumflags2",
  "geometric-traits",

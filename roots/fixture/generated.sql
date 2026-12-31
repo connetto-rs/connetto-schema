@@ -456,7 +456,7 @@ CREATE TRIGGER baking_recipes_update_audit AFTER UPDATE ON public.baking_recipes
 
 -- The rows of baking_recipes outside every copy.
 CREATE VIEW public.live_baking_recipes WITH (security_invoker = true) AS
-SELECT namespace_id, id, organization_namespace_id, organization_id, oven_temperature, archived
+SELECT namespace_id, id, organization_namespace_id, organization_id, oven_temperature, oven_humidity, archived
 FROM public.baking_recipes
 WHERE (namespace_id, id) IN (SELECT root.namespace_id, root.id FROM public.recipes root WHERE root.kind = 'ownable'::authz.resource_kind);
 GRANT SELECT ON public.live_baking_recipes TO authenticated, bot_installation, delegated;
@@ -472,13 +472,16 @@ CREATE TABLE public.baking_recipes_conflicts (
   live_present BOOLEAN NOT NULL,
   fork_present BOOLEAN NOT NULL,
   base_oven_temperature INTEGER CHECK (((base_oven_temperature >= 0) AND (base_oven_temperature <= 500))),
+  base_oven_humidity DOUBLE PRECISION CHECK (((base_oven_humidity >= (0)::DOUBLE PRECISION) AND (base_oven_humidity <= (1)::DOUBLE PRECISION))),
   live_oven_temperature INTEGER CHECK (((live_oven_temperature >= 0) AND (live_oven_temperature <= 500))),
+  live_oven_humidity DOUBLE PRECISION CHECK (((live_oven_humidity >= (0)::DOUBLE PRECISION) AND (live_oven_humidity <= (1)::DOUBLE PRECISION))),
   fork_oven_temperature INTEGER CHECK (((fork_oven_temperature >= 0) AND (fork_oven_temperature <= 500))),
+  fork_oven_humidity DOUBLE PRECISION CHECK (((fork_oven_humidity >= (0)::DOUBLE PRECISION) AND (fork_oven_humidity <= (1)::DOUBLE PRECISION))),
   PRIMARY KEY (namespace_id, id),
   CHECK (live_present OR (base_present AND fork_present)),
-  CHECK (base_present OR (base_oven_temperature IS NULL)),
-  CHECK (live_present OR (live_oven_temperature IS NULL)),
-  CHECK (fork_present OR (fork_oven_temperature IS NULL)),
+  CHECK (base_present OR (base_oven_temperature IS NULL AND base_oven_humidity IS NULL)),
+  CHECK (live_present OR (live_oven_temperature IS NULL AND live_oven_humidity IS NULL)),
+  CHECK (fork_present OR (fork_oven_temperature IS NULL AND fork_oven_humidity IS NULL)),
   FOREIGN KEY (namespace_id, id, root_kind, organization_namespace_id, organization_id) REFERENCES public.recipes (namespace_id, id, kind, organization_namespace_id, organization_id) ON DELETE CASCADE
 );
 ALTER TABLE public.baking_recipes_conflicts ENABLE ROW LEVEL SECURITY;
@@ -927,8 +930,8 @@ BEGIN
   FROM public.recipes source WHERE source.namespace_id = source_namespace_id AND source.id = source_id
   ),
   copied_3 AS (
-  INSERT INTO public.baking_recipes (namespace_id, id, organization_namespace_id, organization_id, oven_temperature, archived)
-  SELECT target_namespace_id, target_id, source.organization_namespace_id, source.organization_id, source.oven_temperature, target_archived
+  INSERT INTO public.baking_recipes (namespace_id, id, organization_namespace_id, organization_id, oven_temperature, oven_humidity, archived)
+  SELECT target_namespace_id, target_id, source.organization_namespace_id, source.organization_id, source.oven_temperature, source.oven_humidity, target_archived
   FROM public.baking_recipes source WHERE source.namespace_id = source_namespace_id AND source.id = source_id
   ),
   copied_4 AS (
@@ -1225,8 +1228,8 @@ BEGIN
     AND NOT EXISTS (SELECT 1 FROM public.baking_recipes ours WHERE ours.namespace_id = ours_namespace_id AND ours.id = ours_id AND ours.organization_namespace_id = theirs.organization_namespace_id AND ours.organization_id = theirs.organization_id)
     AND NOT EXISTS (SELECT 1 FROM public.baking_recipes base WHERE base.namespace_id = base_namespace_id AND base.id = base_id AND base.organization_namespace_id = theirs.organization_namespace_id AND base.organization_id = theirs.organization_id);
   IF expected > 0 THEN
-    INSERT INTO public.baking_recipes (namespace_id, id, organization_namespace_id, organization_id, oven_temperature)
-    SELECT ours_namespace_id, ours_id, theirs.organization_namespace_id, theirs.organization_id, theirs.oven_temperature
+    INSERT INTO public.baking_recipes (namespace_id, id, organization_namespace_id, organization_id, oven_temperature, oven_humidity)
+    SELECT ours_namespace_id, ours_id, theirs.organization_namespace_id, theirs.organization_id, theirs.oven_temperature, theirs.oven_humidity
     FROM public.baking_recipes theirs WHERE theirs.namespace_id = theirs_namespace_id AND theirs.id = theirs_id
     AND NOT EXISTS (SELECT 1 FROM public.baking_recipes ours WHERE ours.namespace_id = ours_namespace_id AND ours.id = ours_id AND ours.organization_namespace_id = theirs.organization_namespace_id AND ours.organization_id = theirs.organization_id)
     AND NOT EXISTS (SELECT 1 FROM public.baking_recipes base WHERE base.namespace_id = base_namespace_id AND base.id = base_id AND base.organization_namespace_id = theirs.organization_namespace_id AND base.organization_id = theirs.organization_id);
@@ -1237,11 +1240,14 @@ BEGIN
     changed := TRUE;
   END IF;
   SELECT count(*) INTO expected FROM public.baking_recipes ours, public.baking_recipes theirs, public.baking_recipes base WHERE ours.namespace_id = ours_namespace_id AND ours.id = ours_id AND theirs.namespace_id = theirs_namespace_id AND theirs.id = theirs_id AND base.namespace_id = base_namespace_id AND base.id = base_id AND theirs.organization_namespace_id = ours.organization_namespace_id AND theirs.organization_id = ours.organization_id AND base.organization_namespace_id = ours.organization_namespace_id AND base.organization_id = ours.organization_id
-    AND ((theirs.oven_temperature IS DISTINCT FROM base.oven_temperature AND ours.oven_temperature IS NOT DISTINCT FROM base.oven_temperature));
+    AND ((theirs.oven_temperature IS DISTINCT FROM base.oven_temperature AND ours.oven_temperature IS NOT DISTINCT FROM base.oven_temperature)
+      OR (theirs.oven_humidity IS DISTINCT FROM base.oven_humidity AND ours.oven_humidity IS NOT DISTINCT FROM base.oven_humidity));
   IF expected > 0 THEN
-    UPDATE public.baking_recipes ours SET oven_temperature = CASE WHEN (theirs.oven_temperature IS DISTINCT FROM base.oven_temperature AND ours.oven_temperature IS NOT DISTINCT FROM base.oven_temperature) THEN theirs.oven_temperature ELSE ours.oven_temperature END
+    UPDATE public.baking_recipes ours SET oven_temperature = CASE WHEN (theirs.oven_temperature IS DISTINCT FROM base.oven_temperature AND ours.oven_temperature IS NOT DISTINCT FROM base.oven_temperature) THEN theirs.oven_temperature ELSE ours.oven_temperature END,
+      oven_humidity = CASE WHEN (theirs.oven_humidity IS DISTINCT FROM base.oven_humidity AND ours.oven_humidity IS NOT DISTINCT FROM base.oven_humidity) THEN theirs.oven_humidity ELSE ours.oven_humidity END
     FROM public.baking_recipes theirs, public.baking_recipes base WHERE ours.namespace_id = ours_namespace_id AND ours.id = ours_id AND theirs.namespace_id = theirs_namespace_id AND theirs.id = theirs_id AND base.namespace_id = base_namespace_id AND base.id = base_id AND theirs.organization_namespace_id = ours.organization_namespace_id AND theirs.organization_id = ours.organization_id AND base.organization_namespace_id = ours.organization_namespace_id AND base.organization_id = ours.organization_id
-    AND ((theirs.oven_temperature IS DISTINCT FROM base.oven_temperature AND ours.oven_temperature IS NOT DISTINCT FROM base.oven_temperature));
+    AND ((theirs.oven_temperature IS DISTINCT FROM base.oven_temperature AND ours.oven_temperature IS NOT DISTINCT FROM base.oven_temperature)
+      OR (theirs.oven_humidity IS DISTINCT FROM base.oven_humidity AND ours.oven_humidity IS NOT DISTINCT FROM base.oven_humidity));
     GET DIAGNOSTICS written = ROW_COUNT;
     IF written <> expected THEN
       RAISE EXCEPTION 'the caller may not write every merged row of %', 'baking_recipes' USING ERRCODE = 'insufficient_privilege';
@@ -1481,11 +1487,11 @@ BEGIN
   END IF;
   SELECT count(*) INTO expected FROM public.baking_recipes ours, public.baking_recipes base WHERE ours.namespace_id = ours_namespace_id AND ours.id = ours_id AND base.namespace_id = base_namespace_id AND base.id = base_id AND base.organization_namespace_id = ours.organization_namespace_id AND base.organization_id = ours.organization_id
     AND NOT EXISTS (SELECT 1 FROM public.baking_recipes theirs WHERE theirs.namespace_id = theirs_namespace_id AND theirs.id = theirs_id AND theirs.organization_namespace_id = ours.organization_namespace_id AND theirs.organization_id = ours.organization_id)
-    AND (ours.oven_temperature) IS NOT DISTINCT FROM (base.oven_temperature);
+    AND (ours.oven_temperature, ours.oven_humidity) IS NOT DISTINCT FROM (base.oven_temperature, base.oven_humidity);
   IF expected > 0 THEN
     DELETE FROM public.baking_recipes ours USING public.baking_recipes base WHERE ours.namespace_id = ours_namespace_id AND ours.id = ours_id AND base.namespace_id = base_namespace_id AND base.id = base_id AND base.organization_namespace_id = ours.organization_namespace_id AND base.organization_id = ours.organization_id
     AND NOT EXISTS (SELECT 1 FROM public.baking_recipes theirs WHERE theirs.namespace_id = theirs_namespace_id AND theirs.id = theirs_id AND theirs.organization_namespace_id = ours.organization_namespace_id AND theirs.organization_id = ours.organization_id)
-    AND (ours.oven_temperature) IS NOT DISTINCT FROM (base.oven_temperature);
+    AND (ours.oven_temperature, ours.oven_humidity) IS NOT DISTINCT FROM (base.oven_temperature, base.oven_humidity);
     GET DIAGNOSTICS written = ROW_COUNT;
     IF written <> expected THEN
       RAISE EXCEPTION 'the caller may not write every merged row of %', 'baking_recipes' USING ERRCODE = 'insufficient_privilege';
@@ -1607,13 +1613,13 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
     FROM compared_4 compared
   ),
   compared_3 AS (
-    SELECT * FROM (SELECT base.oven_temperature AS b_oven_temperature, TRUE AS base_present FROM public.baking_recipes base WHERE base.namespace_id = $5 AND base.id = $6) base
-    FULL JOIN (SELECT theirs.oven_temperature AS t_oven_temperature, TRUE AS theirs_present FROM public.baking_recipes theirs WHERE theirs.namespace_id = $3 AND theirs.id = $4) theirs ON TRUE
-    FULL JOIN (SELECT ours.oven_temperature AS o_oven_temperature, TRUE AS ours_present FROM public.baking_recipes ours WHERE ours.namespace_id = $1 AND ours.id = $2) ours ON TRUE
+    SELECT * FROM (SELECT base.oven_temperature AS b_oven_temperature, base.oven_humidity AS b_oven_humidity, TRUE AS base_present FROM public.baking_recipes base WHERE base.namespace_id = $5 AND base.id = $6) base
+    FULL JOIN (SELECT theirs.oven_temperature AS t_oven_temperature, theirs.oven_humidity AS t_oven_humidity, TRUE AS theirs_present FROM public.baking_recipes theirs WHERE theirs.namespace_id = $3 AND theirs.id = $4) theirs ON TRUE
+    FULL JOIN (SELECT ours.oven_temperature AS o_oven_temperature, ours.oven_humidity AS o_oven_humidity, TRUE AS ours_present FROM public.baking_recipes ours WHERE ours.namespace_id = $1 AND ours.id = $2) ours ON TRUE
   ),
   decided_3 AS (
-    SELECT compared.*, ours_present IS TRUE AND (base_present IS NULL OR theirs_present IS TRUE OR (o_oven_temperature) IS DISTINCT FROM (b_oven_temperature)) AS stays,
-      (t_oven_temperature) IS DISTINCT FROM (b_oven_temperature) AS wanted
+    SELECT compared.*, ours_present IS TRUE AND (base_present IS NULL OR theirs_present IS TRUE OR (o_oven_temperature, o_oven_humidity) IS DISTINCT FROM (b_oven_temperature, b_oven_humidity)) AS stays,
+      (t_oven_temperature, t_oven_humidity) IS DISTINCT FROM (b_oven_temperature, b_oven_humidity) AS wanted
     FROM compared_3 compared
   ),
   compared_2 AS (
@@ -1699,7 +1705,8 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   WHERE base_present AND ((theirs_present IS NULL AND stays) OR (ours_present IS NULL AND theirs_present AND wanted))
   UNION ALL
   SELECT 'baking_recipes', '{}'::TEXT[], cell.column_name FROM decided_3
-  CROSS JOIN LATERAL (VALUES ('oven_temperature', t_oven_temperature IS DISTINCT FROM o_oven_temperature AND (base_present IS NULL OR (t_oven_temperature IS DISTINCT FROM b_oven_temperature AND o_oven_temperature IS DISTINCT FROM b_oven_temperature)))) cell (column_name, diverges)
+  CROSS JOIN LATERAL (VALUES ('oven_temperature', t_oven_temperature IS DISTINCT FROM o_oven_temperature AND (base_present IS NULL OR (t_oven_temperature IS DISTINCT FROM b_oven_temperature AND o_oven_temperature IS DISTINCT FROM b_oven_temperature))),
+    ('oven_humidity', t_oven_humidity IS DISTINCT FROM o_oven_humidity AND (base_present IS NULL OR (t_oven_humidity IS DISTINCT FROM b_oven_humidity AND o_oven_humidity IS DISTINCT FROM b_oven_humidity)))) cell (column_name, diverges)
   WHERE theirs_present AND ours_present AND cell.diverges
   UNION ALL
   SELECT 'recipe_parameters', ARRAY[coalesce(o_namespace_id, t_namespace_id, b_namespace_id)::TEXT, coalesce(o_id, t_id, b_id)::TEXT], NULL::TEXT FROM decided_4
@@ -1929,14 +1936,15 @@ BEGIN
     OR (theirs.organization_namespace_id IS NOT NULL AND ours.organization_namespace_id IS NOT NULL AND ((theirs.name IS DISTINCT FROM ours.name AND (base.organization_namespace_id IS NULL OR (theirs.name IS DISTINCT FROM base.name AND ours.name IS DISTINCT FROM base.name)))
       OR (theirs.description IS DISTINCT FROM ours.description AND (base.organization_namespace_id IS NULL OR (theirs.description IS DISTINCT FROM base.description AND ours.description IS DISTINCT FROM base.description)))
       OR (theirs.weight IS DISTINCT FROM ours.weight AND (base.organization_namespace_id IS NULL OR (theirs.weight IS DISTINCT FROM base.weight AND ours.weight IS DISTINCT FROM base.weight)))));
-  INSERT INTO public.baking_recipes_conflicts (namespace_id, id, organization_namespace_id, organization_id, base_present, live_present, fork_present, base_oven_temperature, live_oven_temperature, fork_oven_temperature)
-  SELECT fork.namespace_id, fork.id, coalesce(ours.organization_namespace_id, theirs.organization_namespace_id, base.organization_namespace_id), coalesce(ours.organization_id, theirs.organization_id, base.organization_id), base.organization_namespace_id IS NOT NULL, theirs.organization_namespace_id IS NOT NULL, ours.organization_namespace_id IS NOT NULL, base.oven_temperature, theirs.oven_temperature, ours.oven_temperature
+  INSERT INTO public.baking_recipes_conflicts (namespace_id, id, organization_namespace_id, organization_id, base_present, live_present, fork_present, base_oven_temperature, base_oven_humidity, live_oven_temperature, live_oven_humidity, fork_oven_temperature, fork_oven_humidity)
+  SELECT fork.namespace_id, fork.id, coalesce(ours.organization_namespace_id, theirs.organization_namespace_id, base.organization_namespace_id), coalesce(ours.organization_id, theirs.organization_id, base.organization_id), base.organization_namespace_id IS NOT NULL, theirs.organization_namespace_id IS NOT NULL, ours.organization_namespace_id IS NOT NULL, base.oven_temperature, base.oven_humidity, theirs.oven_temperature, theirs.oven_humidity, ours.oven_temperature, ours.oven_humidity
   FROM (SELECT * FROM public.baking_recipes held WHERE held.namespace_id = earlier.namespace_id AND held.id = earlier.id) base
   FULL JOIN (SELECT * FROM public.baking_recipes held WHERE held.namespace_id = base_now.namespace_id AND held.id = base_now.id) theirs ON base.organization_namespace_id = theirs.organization_namespace_id AND base.organization_id = theirs.organization_id
   FULL JOIN (SELECT * FROM public.baking_recipes held WHERE held.namespace_id = fork.namespace_id AND held.id = fork.id) ours ON TRUE
   WHERE (base.organization_namespace_id IS NOT NULL AND theirs.organization_namespace_id IS NULL AND ours.organization_namespace_id IS NOT NULL)
-    OR (base.organization_namespace_id IS NOT NULL AND theirs.organization_namespace_id IS NOT NULL AND ours.organization_namespace_id IS NULL AND ((theirs.oven_temperature) IS DISTINCT FROM (base.oven_temperature)))
-    OR (theirs.organization_namespace_id IS NOT NULL AND ours.organization_namespace_id IS NOT NULL AND ((theirs.oven_temperature IS DISTINCT FROM ours.oven_temperature AND (base.organization_namespace_id IS NULL OR (theirs.oven_temperature IS DISTINCT FROM base.oven_temperature AND ours.oven_temperature IS DISTINCT FROM base.oven_temperature)))));
+    OR (base.organization_namespace_id IS NOT NULL AND theirs.organization_namespace_id IS NOT NULL AND ours.organization_namespace_id IS NULL AND ((theirs.oven_temperature, theirs.oven_humidity) IS DISTINCT FROM (base.oven_temperature, base.oven_humidity)))
+    OR (theirs.organization_namespace_id IS NOT NULL AND ours.organization_namespace_id IS NOT NULL AND ((theirs.oven_temperature IS DISTINCT FROM ours.oven_temperature AND (base.organization_namespace_id IS NULL OR (theirs.oven_temperature IS DISTINCT FROM base.oven_temperature AND ours.oven_temperature IS DISTINCT FROM base.oven_temperature)))
+      OR (theirs.oven_humidity IS DISTINCT FROM ours.oven_humidity AND (base.organization_namespace_id IS NULL OR (theirs.oven_humidity IS DISTINCT FROM base.oven_humidity AND ours.oven_humidity IS DISTINCT FROM base.oven_humidity)))));
   INSERT INTO public.recipe_parameters_conflicts (recipe_namespace_id, recipe_id, namespace_id, id, organization_namespace_id, organization_id, base_present, live_present, fork_present, base_label, live_label, fork_label)
   SELECT fork.namespace_id, fork.id, coalesce(ours.namespace_id, theirs.namespace_id, base.namespace_id), coalesce(ours.id, theirs.id, base.id), coalesce(ours.organization_namespace_id, theirs.organization_namespace_id, base.organization_namespace_id), coalesce(ours.organization_id, theirs.organization_id, base.organization_id), base.organization_namespace_id IS NOT NULL, theirs.organization_namespace_id IS NOT NULL, ours.organization_namespace_id IS NOT NULL, base.label, theirs.label, ours.label
   FROM (SELECT * FROM public.recipe_parameters held WHERE held.recipe_namespace_id = earlier.namespace_id AND held.recipe_id = earlier.id) base
@@ -2029,8 +2037,8 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
     OR EXISTS (SELECT namespace_id, id, parameter_namespace_id, parameter_id, choice, rank FROM public.parameter_choices held WHERE held.owner_namespace_id = $3 AND held.owner_id = $4 EXCEPT SELECT namespace_id, id, parameter_namespace_id, parameter_id, choice, rank FROM public.parameter_choices held WHERE held.owner_namespace_id = $1 AND held.owner_id = $2)
     OR EXISTS (SELECT name, description, weight FROM public.recipes held WHERE held.namespace_id = $1 AND held.id = $2 EXCEPT SELECT name, description, weight FROM public.recipes held WHERE held.namespace_id = $3 AND held.id = $4)
     OR EXISTS (SELECT name, description, weight FROM public.recipes held WHERE held.namespace_id = $3 AND held.id = $4 EXCEPT SELECT name, description, weight FROM public.recipes held WHERE held.namespace_id = $1 AND held.id = $2)
-    OR EXISTS (SELECT oven_temperature FROM public.baking_recipes held WHERE held.namespace_id = $1 AND held.id = $2 EXCEPT SELECT oven_temperature FROM public.baking_recipes held WHERE held.namespace_id = $3 AND held.id = $4)
-    OR EXISTS (SELECT oven_temperature FROM public.baking_recipes held WHERE held.namespace_id = $3 AND held.id = $4 EXCEPT SELECT oven_temperature FROM public.baking_recipes held WHERE held.namespace_id = $1 AND held.id = $2)
+    OR EXISTS (SELECT oven_temperature, oven_humidity FROM public.baking_recipes held WHERE held.namespace_id = $1 AND held.id = $2 EXCEPT SELECT oven_temperature, oven_humidity FROM public.baking_recipes held WHERE held.namespace_id = $3 AND held.id = $4)
+    OR EXISTS (SELECT oven_temperature, oven_humidity FROM public.baking_recipes held WHERE held.namespace_id = $3 AND held.id = $4 EXCEPT SELECT oven_temperature, oven_humidity FROM public.baking_recipes held WHERE held.namespace_id = $1 AND held.id = $2)
     OR EXISTS (SELECT namespace_id, id, label FROM public.recipe_parameters held WHERE held.recipe_namespace_id = $1 AND held.recipe_id = $2 EXCEPT SELECT namespace_id, id, label FROM public.recipe_parameters held WHERE held.recipe_namespace_id = $3 AND held.recipe_id = $4)
     OR EXISTS (SELECT namespace_id, id, label FROM public.recipe_parameters held WHERE held.recipe_namespace_id = $3 AND held.recipe_id = $4 EXCEPT SELECT namespace_id, id, label FROM public.recipe_parameters held WHERE held.recipe_namespace_id = $1 AND held.recipe_id = $2)
     OR EXISTS (SELECT namespace_id, id, instruction, duration, position, kitchen_namespace_id, kitchen_id, previous_step_namespace_id, previous_step_id, measured_namespace_id, measured_id, measured_unit FROM public.recipe_steps held WHERE held.recipe_namespace_id = $1 AND held.recipe_id = $2 EXCEPT SELECT namespace_id, id, instruction, duration, position, kitchen_namespace_id, kitchen_id, previous_step_namespace_id, previous_step_id, measured_namespace_id, measured_id, measured_unit FROM public.recipe_steps held WHERE held.recipe_namespace_id = $3 AND held.recipe_id = $4)

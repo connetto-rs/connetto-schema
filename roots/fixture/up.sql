@@ -68,6 +68,8 @@ CREATE TABLE baking_recipes (
   organization_namespace_id UUID NOT NULL,
   organization_id UUID NOT NULL,
   oven_temperature INTEGER NOT NULL CHECK (oven_temperature BETWEEN 0 AND 500),
+  -- As a probe measured it.
+  oven_humidity DOUBLE PRECISION CHECK (oven_humidity >= 0 AND oven_humidity <= 1),
   archived BOOLEAN NOT NULL DEFAULT FALSE,
   PRIMARY KEY (namespace_id, id),
   FOREIGN KEY (namespace_id, id) REFERENCES recipes (namespace_id, id) ON DELETE CASCADE,
@@ -76,7 +78,7 @@ CREATE TABLE baking_recipes (
 );
 ALTER TABLE baking_recipes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE baking_recipes FORCE ROW LEVEL SECURITY;
-GRANT SELECT, INSERT, UPDATE (oven_temperature) ON baking_recipes TO authenticated, bot_installation, delegated;
+GRANT SELECT, INSERT, UPDATE (oven_temperature, oven_humidity) ON baking_recipes TO authenticated, bot_installation, delegated;
 
 -- Parameters of any ownable, a recipe's among them.
 CREATE TABLE parameters (

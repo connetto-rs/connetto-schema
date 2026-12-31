@@ -8,6 +8,7 @@ use std::{
 use pg_diesel::PgDieselDatabase;
 use sql_traits::{
     errors::LookupError, prelude::*, structs::ConstraintDeferral, traits::TableIndexLike,
+    utils::scalar_family::ScalarFamily,
 };
 use sqlparser::ast::{Expr, Ident, ReferentialAction, visit_expressions_mut};
 
@@ -27,6 +28,16 @@ pub(crate) const ORGANIZATION: [&str; 2] = ["organization_namespace_id", "organi
 /// A schema and a table name.
 pub(crate) type Name = (String, String);
 
+/// How the `=` of a type compares its values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Equality {
+    /// By an operator outside `pg_catalog`.
+    Own,
+    /// To the last bit of a `real` or `double precision`.
+    Float,
+    Exact,
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct Column {
     pub(crate) name: String,
@@ -34,8 +45,7 @@ pub(crate) struct Column {
     pub(crate) collation: Option<String>,
     pub(crate) nullable: bool,
     pub(crate) generated: bool,
-    /// Whether the `=` of its type is outside `pg_catalog`.
-    own_equality: bool,
+    equality: Equality,
     /// The literal a constant generated column holds.
     constant: Option<String>,
     /// The check constraints reading this column alone.
@@ -43,6 +53,11 @@ pub(crate) struct Column {
 }
 
 impl Column {
+    /// Whether the column holds `real` or `double precision` values.
+    pub(crate) fn is_float(&self) -> bool {
+        self.equality == Equality::Float
+    }
+
     /// The column's own checks on a copy of its value named `name`.
     pub(crate) fn checks_on(&self, name: &str) -> impl Iterator<Item = Expr> {
         self.checks
@@ -291,7 +306,7 @@ impl Member {
     pub(crate) fn own_equality(&self, column: &str) -> bool {
         self.columns
             .iter()
-            .any(|held| held.name == column && held.own_equality)
+            .any(|held| held.name == column && held.equality == Equality::Own)
     }
 
     /// `value` of `column` as the generated comparisons take it, in an array
@@ -399,6 +414,18 @@ fn shown((schema, table): &Name) -> String {
 fn own_equality<Type: DataTypeLike>(data_type: &Type, database: &Type::DB) -> bool {
     let compared = data_type.base_type(database).unwrap_or(data_type);
     compared.array_element(database).is_none() && compared.hashes_equality(database).is_none()
+}
+
+/// How a type compares, a domain as the type it is over.
+fn equality<Type: DataTypeLike>(data_type: &Type, database: &Type::DB) -> Equality {
+    let stored = data_type.base_type(database).unwrap_or(data_type);
+    if own_equality(data_type, database) {
+        Equality::Own
+    } else if stored.scalar_family(database) == Some(ScalarFamily::Float) {
+        Equality::Float
+    } else {
+        Equality::Exact
+    }
 }
 
 /// The foreign keys `table` holds.
@@ -512,7 +539,7 @@ fn tables(database: &PgDieselDatabase) -> Result<BTreeMap<Name, Table>, LookupEr
                     }
                     _ => None,
                 },
-                own_equality: own_equality(column.data_type(database), database),
+                equality: equality(column.data_type(database), database),
                 nullable: column.is_nullable(database)?,
                 generated: column.generation_expression().is_some(),
                 constant: column.generated_constant().map(ToString::to_string),

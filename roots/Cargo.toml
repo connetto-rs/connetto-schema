@@ -8,6 +8,7 @@ description = "Generates the policies, freeze guards, live views, conflict table
 [dependencies]
 pg_diesel = { git = "https://github.com/connetto-rs/pg_diesel", branch = "main", default-features = false }
 sql-traits = { git = "https://github.com/connetto-rs/sql-traits", branch = "main" }
+sqlippy = { git = "https://github.com/connetto-rs/SQLippy", branch = "main" }
 sqlparser = { git = "https://github.com/apache/datafusion-sqlparser-rs", branch = "main", features = ["visitor"] }
 thiserror = "2"
 

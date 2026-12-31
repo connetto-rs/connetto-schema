@@ -11,7 +11,9 @@ use std::{
 use connetto_schema_lint::{
     SCHEMAS, constrainer, deployment, reader_bootstrap, reader_revokes, sqlippy::prelude::*,
 };
-use connetto_schema_roots::{Declarations, Finding, ReadCarrying, Root, check, generate};
+use connetto_schema_roots::{
+    Declarations, Finding, LintFacts, ReadCarrying, Root, check, generate,
+};
 use connetto_schema_source::{bootstrap, slices};
 use pg_diesel::{
     PgDieselDatabase,
@@ -83,42 +85,9 @@ fn fixture(lease: &Lease) -> Result<TestDatabase<'_>, Box<dyn Error>> {
     Ok(fixture)
 }
 
-/// The owner-rights functions a request runs.
-const REQUESTS: [&str; 11] = [
-    "fork_recipes",
-    "propose_recipes",
-    "dismiss_recipes",
-    "withdraw_recipes",
-    "open_acceptance_recipes",
-    "close_acceptance_recipes",
-    "open_refresh_recipes",
-    "close_refresh_recipes",
-    "freeze_recipes",
-    "open_publication",
-    "connetto_publication",
-];
-
-/// Excuses the findings the generated functions and the keys of the fixture
-/// keep on purpose.
+/// Excuses the findings the tables and keys of the fixture keep on purpose.
 fn allow(constrainer: &mut DefaultConstrainer<PgDieselDatabase>) {
     let table = |name| TargetName::new(name, false);
-    // The function limits its rows to those its caller's grants and read-carrying references reach.
-    constrainer.allow_function(
-        "exposed_definer_over_protected_table",
-        table("readable_recipes").with_schema("public", false),
-    );
-    // Each request refuses a caller without its role on the resource it names.
-    for request in REQUESTS {
-        constrainer.allow_function(
-            "exposed_definer_over_protected_table",
-            table(request).with_schema("public", false),
-        );
-    }
-    // Each item writes one table, so that one statement copies them all from one snapshot.
-    constrainer.allow_function(
-        "unused_cte",
-        table("copy_recipes").with_schema("public", false),
-    );
     // Choices without a rank stand beside one another.
     constrainer.allow_table("nullable_unique_column", table("parameter_choices"));
     // A live row is pinned as `ownable` in a key onto its own table.
@@ -241,13 +210,14 @@ fn the_fixture_slice_is_generated_and_lints_clean() -> Result<(), Box<dyn Error>
             ["organization_namespace_id", "organization_id"],
         );
     }
-    let deployment = deployment
-        .with_set_within("public.writable_recipes()", "public.readable_recipes()")?
-        .with_set_within(
-            "public.writable_recipes_forks()",
-            "public.writable_recipes()",
-        )?;
-    let mut constrainer = constrainer(deployment);
+    let facts = LintFacts::read(&applied, &declarations())?;
+    assert_eq!(
+        facts,
+        LintFacts::read(&fixture.read(SCHEMAS)?, &declarations())?,
+        "the applied slice changes its own facts"
+    );
+    let mut constrainer = constrainer(facts.declare(deployment));
+    facts.allow(&mut constrainer);
     allow(&mut constrainer);
     let reported: Vec<String> = constrainer
         .diagnostics(&applied)
@@ -280,6 +250,83 @@ fn references_reach_across_roots() -> Result<(), Box<dyn Error>> {
     fixture.apply(
         &(fs::read_to_string(helpers)? + &fs::read_to_string(directory().join("menus_check.sql"))?),
     )?;
+    lease.close()?;
+    Ok(())
+}
+
+/// A root `table` of the schema `Menus` that holds only text.
+fn text_root(table: &str) -> String {
+    format!(
+        r#"CREATE TABLE "Menus"."{table}" (
+          namespace_id UUID NOT NULL, id UUID NOT NULL, kind authz.resource_kind NOT NULL DEFAULT 'ownable',
+          organization_namespace_id UUID NOT NULL, organization_id UUID NOT NULL,
+          live_namespace_id UUID NOT NULL, live_id UUID NOT NULL,
+          live_kind authz.resource_kind NOT NULL GENERATED ALWAYS AS ('ownable'::authz.resource_kind) STORED,
+          title TEXT NOT NULL,
+          PRIMARY KEY (namespace_id, id), UNIQUE (namespace_id, id, kind, organization_namespace_id, organization_id),
+          FOREIGN KEY (organization_namespace_id, organization_id, namespace_id, id, kind)
+            REFERENCES resources (organization_namespace_id, organization_id, namespace_id, id, kind) ON DELETE CASCADE,
+          FOREIGN KEY (live_namespace_id, live_id, live_kind, organization_namespace_id, organization_id)
+            REFERENCES "Menus"."{table}" (namespace_id, id, kind, organization_namespace_id, organization_id) DEFERRABLE INITIALLY DEFERRED);
+        ALTER TABLE "Menus"."{table}" ENABLE ROW LEVEL SECURITY;
+        ALTER TABLE "Menus"."{table}" FORCE ROW LEVEL SECURITY;
+        GRANT SELECT, INSERT, UPDATE (title) ON "Menus"."{table}" TO authenticated;"#
+    )
+}
+
+/// A root whose table stands alone and one that owns a table, neither read
+/// through a reference nor holding a float, beside the root that has it all.
+#[test]
+fn the_facts_of_a_root_name_only_what_it_raises() -> Result<(), Box<dyn Error>> {
+    let pool = pool();
+    let lease = pool.lease()?;
+    let cluster = lease.create_database()?;
+    cluster.apply(&(bootstrap()? + &reader_bootstrap()))?;
+    let fixture = fixture(&lease)?;
+    fixture.apply(&format!(
+        r#"CREATE SCHEMA "Menus"; GRANT USAGE ON SCHEMA "Menus" TO authenticated; {} {}
+        CREATE TABLE "Menus"."Card lines" (
+          card_namespace_id UUID NOT NULL, card_id UUID NOT NULL, namespace_id UUID NOT NULL, id UUID NOT NULL,
+          root_kind authz.resource_kind NOT NULL DEFAULT 'ownable',
+          organization_namespace_id UUID NOT NULL, organization_id UUID NOT NULL, line TEXT NOT NULL,
+          PRIMARY KEY (card_namespace_id, card_id, namespace_id, id),
+          FOREIGN KEY (card_namespace_id, card_id, root_kind, organization_namespace_id, organization_id)
+            REFERENCES "Menus"."Card" (namespace_id, id, kind, organization_namespace_id, organization_id) ON DELETE CASCADE);
+        ALTER TABLE "Menus"."Card lines" ENABLE ROW LEVEL SECURITY;
+        ALTER TABLE "Menus"."Card lines" FORCE ROW LEVEL SECURITY;
+        GRANT SELECT, INSERT, UPDATE (line), DELETE ON "Menus"."Card lines" TO authenticated;"#,
+        text_root("Dish"),
+        text_root("Card"),
+    ))?;
+    let declarations = declarations()
+        .with_root(Root::new("Menus", "Dish"))
+        .with_root(Root::new("Menus", "Card"));
+    let schemas = || SCHEMAS.iter().copied().chain(["Menus"]);
+    fixture.apply(&generate(&fixture.read(schemas())?, &declarations)?)?;
+    let applied = fixture.read(schemas())?;
+    let facts = LintFacts::read(&applied, &declarations)?;
+    let mut constrainer = constrainer(facts.declare(deployment(&cluster.read(SCHEMAS)?)));
+    facts.allow(&mut constrainer);
+    // The tables here state nothing else about themselves, so only what the facts answer for counts.
+    let reported: Vec<String> = constrainer
+        .diagnostics(&applied)
+        .iter()
+        .map(ToString::to_string)
+        .filter(|finding| {
+            let first = finding.lines().next().unwrap_or_default();
+            [
+                "Unused allowance",
+                "lookup failed",
+                "exposed_definer_over_protected_table",
+                "unused_cte",
+                "float_equality",
+                "existence_oracle] Card lines",
+            ]
+            .iter()
+            .any(|answered| first.contains(answered))
+        })
+        .collect();
+    assert!(reported.is_empty(), "{}", reported.join("\n"));
     lease.close()?;
     Ok(())
 }

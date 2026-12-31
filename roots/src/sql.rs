@@ -140,7 +140,7 @@ fn literal(value: &str) -> String {
 }
 
 /// `schema.name`, the name wrapped in `prefix` and `suffix`.
-fn object((schema, name): &Name, prefix: &str, suffix: &str) -> String {
+pub(crate) fn object((schema, name): &Name, prefix: &str, suffix: &str) -> String {
     format!(
         "{}.{}",
         ident(schema),
@@ -199,7 +199,7 @@ fn has_conflicts(member: &Member) -> bool {
     !member.data.is_empty()
 }
 
-fn has_extensions(root: &RootModel) -> bool {
+pub(crate) fn has_extensions(root: &RootModel) -> bool {
     root.members
         .iter()
         .any(|member| member.role == Role::Extension)
@@ -476,7 +476,7 @@ fn reaching(roots: &[RootModel]) -> String {
 }
 
 /// Every caller that reaches a table of `root`.
-fn reached_by(root: &RootModel) -> String {
+pub(crate) fn reached_by(root: &RootModel) -> String {
     reaching(std::slice::from_ref(root))
 }
 
@@ -529,6 +529,11 @@ fn references<'roots>(
         })
         .filter(|(_, _, carried)| carriers.iter().any(|kept| kept.name == carried.root))
         .collect()
+}
+
+/// Whether a reference carries read to the rows of `root`.
+pub(crate) fn admits_readers(root: &RootModel, roots: &[RootModel]) -> bool {
+    !references(&carriers(root, roots)).is_empty()
 }
 
 fn readable(

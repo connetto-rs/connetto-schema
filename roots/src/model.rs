@@ -191,6 +191,9 @@ pub(crate) struct Member {
     pub(crate) archive: BTreeSet<String>,
     /// The columns a review compares.
     pub(crate) data: Vec<Column>,
+    /// The data columns of each reference holding several, those of references
+    /// sharing a column together.
+    references: Vec<Vec<String>>,
     pub(crate) carried: Vec<Carried>,
     pub(crate) pinned: Vec<Pinned>,
     pub(crate) callers: Callers,
@@ -204,6 +207,18 @@ pub(crate) struct Member {
 }
 
 impl Member {
+    /// The data columns a merge takes from the same side as `column`, itself
+    /// among them.
+    pub(crate) fn taken_with<'member>(&'member self, column: &'member str) -> Vec<&'member str> {
+        self.references
+            .iter()
+            .find(|reference| reference.iter().any(|held| held == column))
+            .map_or_else(
+                || vec![column],
+                |reference| reference.iter().map(String::as_str).collect(),
+            )
+    }
+
     /// Whether callers move the references by updating them, rather than by
     /// writing the row again under another key.
     pub(crate) fn moves_by_update(&self) -> bool {
@@ -985,6 +1000,32 @@ fn copy_order(
     ordered
 }
 
+/// The columns of `data` each foreign key of `table` holds, for those holding
+/// several, with the keys sharing a column joined.
+fn references(table: &Table, data: &[Column]) -> Vec<Vec<String>> {
+    let mut references: Vec<Vec<String>> = Vec::new();
+    for key in &table.foreign_keys {
+        let mut held: Vec<String> = data
+            .iter()
+            .filter(|column| key.has_host(&column.name))
+            .map(|column| column.name.clone())
+            .collect();
+        if held.len() < 2 {
+            continue;
+        }
+        references.retain_mut(|other| {
+            let shares = other.iter().any(|column| held.contains(column));
+            if shares {
+                other.retain(|column| !held.contains(column));
+                held.append(other);
+            }
+            !shares
+        });
+        references.push(held);
+    }
+    references
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "one call site assembling a member from the facts read for it"
@@ -1046,12 +1087,13 @@ fn member(
             }
         }
     }
-    let data = table
+    let data: Vec<Column> = table
         .columns
         .iter()
         .filter(|column| !column.generated && !placing.contains(column.name.as_str()))
         .cloned()
         .collect();
+    let references = references(table, &data);
     let follows = table
         .foreign_keys
         .iter()
@@ -1079,6 +1121,7 @@ fn member(
         own_archive,
         archive,
         data,
+        references,
         carried: carried.get(&table.name).map_or_else(Vec::new, |found| {
             found.iter().map(|(_, carried)| carried.clone()).collect()
         }),

@@ -32,6 +32,7 @@ CREATE TABLE "Menus".courses (
   recipe_id UUID,
   recipe_kind authz.resource_kind GENERATED ALWAYS AS ('revision'::authz.resource_kind) STORED,
   PRIMARY KEY (menu_namespace_id, menu_id, namespace_id, id),
+  UNIQUE (menu_namespace_id, menu_id, namespace_id, id, recipe_namespace_id, recipe_id),
   CHECK ((recipe_namespace_id IS NULL) = (recipe_id IS NULL)),
   FOREIGN KEY (menu_namespace_id, menu_id, root_kind, organization_namespace_id, organization_id)
     REFERENCES "Menus"."order" (namespace_id, "Id", kind, organization_namespace_id, organization_id) ON DELETE CASCADE,
@@ -39,7 +40,6 @@ CREATE TABLE "Menus".courses (
     REFERENCES recipes (namespace_id, id, kind, organization_namespace_id, organization_id)
 );
 ALTER TABLE "Menus".courses ENABLE ROW LEVEL SECURITY;
-GRANT SELECT, INSERT, DELETE ON "Menus".courses TO authenticated;
 -- The parameters of other recipes a recipe reads, each a row of another root under the key it was minted with.
 CREATE TABLE recipe_used_parameters (
   recipe_namespace_id UUID NOT NULL,
@@ -59,3 +59,28 @@ CREATE TABLE recipe_used_parameters (
 );
 ALTER TABLE recipe_used_parameters ENABLE ROW LEVEL SECURITY;
 GRANT SELECT, INSERT, DELETE ON recipe_used_parameters TO authenticated;
+GRANT SELECT, INSERT, UPDATE (recipe_namespace_id, recipe_id), DELETE ON "Menus".courses TO authenticated;
+-- The step of its recipe a course stops at, which follows the recipe the course names.
+CREATE TABLE "Menus".course_stops (
+  menu_namespace_id UUID NOT NULL,
+  menu_id UUID NOT NULL,
+  course_namespace_id UUID NOT NULL,
+  course_id UUID NOT NULL,
+  root_kind authz.resource_kind NOT NULL DEFAULT 'ownable',
+  organization_namespace_id UUID NOT NULL,
+  organization_id UUID NOT NULL,
+  recipe_namespace_id UUID NOT NULL,
+  recipe_id UUID NOT NULL,
+  step_namespace_id UUID NOT NULL,
+  step_id UUID NOT NULL,
+  PRIMARY KEY (menu_namespace_id, menu_id, course_namespace_id, course_id),
+  FOREIGN KEY (menu_namespace_id, menu_id, root_kind, organization_namespace_id, organization_id)
+    REFERENCES "Menus"."order" (namespace_id, "Id", kind, organization_namespace_id, organization_id) ON DELETE CASCADE,
+  FOREIGN KEY (menu_namespace_id, menu_id, course_namespace_id, course_id, recipe_namespace_id, recipe_id)
+    REFERENCES "Menus".courses (menu_namespace_id, menu_id, namespace_id, id, recipe_namespace_id, recipe_id)
+    ON UPDATE CASCADE ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+  FOREIGN KEY (recipe_namespace_id, recipe_id, step_namespace_id, step_id)
+    REFERENCES recipe_steps (recipe_namespace_id, recipe_id, namespace_id, id) DEFERRABLE INITIALLY DEFERRED
+);
+ALTER TABLE "Menus".course_stops ENABLE ROW LEVEL SECURITY;
+GRANT SELECT, INSERT, DELETE ON "Menus".course_stops TO authenticated;

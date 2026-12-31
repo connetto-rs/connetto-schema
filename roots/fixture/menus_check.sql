@@ -13,6 +13,7 @@ DECLARE
   step CONSTANT UUID := 'b0000000-0000-7000-8000-000000000001';
   namespace UUID;
   found UUID[];
+  refusal TEXT;
 BEGIN
   PERFORM pg_temp.provision(admin, reader);
   namespace := pg_temp.namespace_of(admin);
@@ -26,6 +27,8 @@ BEGIN
     (namespace, bread, 'ownable', namespace, organization, namespace, project, 'project', admin),
     (namespace, soup_revision, 'revision', namespace, organization, namespace, soup, 'ownable', NULL),
     (namespace, bread_revision, 'revision', namespace, organization, namespace, bread, 'ownable', NULL);
+  INSERT INTO revisions (namespace_id, id, root_namespace_id, root_id, number)
+  VALUES (namespace, soup_revision, namespace, soup, 1), (namespace, bread_revision, namespace, bread, 1);
   INSERT INTO recipes (namespace_id, id, kind, organization_namespace_id, organization_id, live_namespace_id, live_id, project_namespace_id, project_id, name)
   VALUES (namespace, soup, 'ownable', namespace, organization, namespace, soup, namespace, project, 'soup'),
     (namespace, bread, 'ownable', namespace, organization, namespace, bread, namespace, project, 'bread'),
@@ -51,6 +54,21 @@ BEGIN
   PERFORM connetto_fork('order', namespace, menu, 9);
   IF (SELECT count(*) FROM "Menus"."order" WHERE kind = 'fork') <> 1 THEN
     RAISE EXCEPTION 'connetto_fork forks no menu';
+  END IF;
+  -- The course stops at a step its recipe dropped since.
+  INSERT INTO "Menus".course_stops (menu_namespace_id, menu_id, course_namespace_id, course_id, organization_namespace_id, organization_id,
+    recipe_namespace_id, recipe_id, step_namespace_id, step_id)
+  VALUES (namespace, menu, namespace, step, namespace, organization, namespace, soup_revision, namespace, step);
+  INSERT INTO recipe_steps (recipe_namespace_id, recipe_id, namespace_id, id, organization_namespace_id, organization_id, instruction)
+  VALUES (namespace, soup, namespace, soup, namespace, organization, 'serve');
+  BEGIN
+    PERFORM connetto_publish('order', namespace, menu);
+    SET CONSTRAINTS ALL IMMEDIATE;
+  EXCEPTION WHEN OTHERS THEN
+    refusal := SQLERRM;
+  END;
+  IF refusal IS NULL OR refusal NOT LIKE 'row %' || step || '% of course_stops names row %' || step || '% of recipe_steps%' THEN
+    RAISE EXCEPTION 'publishing a menu that stops at a dropped step says %', refusal;
   END IF;
   RESET ROLE;
   INSERT INTO user_grants (resource_namespace_id, resource_id, resource_kind, organization_namespace_id, organization_id, user_id, role)

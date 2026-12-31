@@ -2,7 +2,7 @@
 SET search_path = public, test_tools;
 BEGIN;
 \ir setup/recipes.sql
-SELECT plan(29);
+SELECT plan(31);
 -- The soup uses the first revision of the bread, which matches the live bread, and has no revision itself.
 CREATE FUNCTION pg_temp.revisions_of(root UUID) RETURNS BIGINT LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$
   SELECT count(*) FROM revisions WHERE root_id = root
@@ -51,6 +51,18 @@ SELECT lives_ok(format('SELECT connetto_publish(%L, %L, %L)', 'recipes', :'names
 SELECT is(pg_temp.planned(:'soup'), ARRAY[:'soup']::uuid[], 'a recipe naming an older revision is changed');
 SELECT lives_ok(format('SELECT connetto_publish(%L, %L, %L)', 'recipes', :'namespace', :'soup'), 'and is published');
 SELECT is(pg_temp.used(:'soup'), ARRAY[pg_temp.newest(:'bread')], 'its reference moves to the newest revision');
+
+-- A reference to a step the used recipe dropped.
+SAVEPOINT dropped;
+UPDATE recipe_step_recipes SET used_step_namespace_id = :'namespace', used_step_id = :'boil' WHERE recipe_id = :'soup';
+INSERT INTO recipe_steps (recipe_namespace_id, recipe_id, namespace_id, id, organization_namespace_id, organization_id, instruction)
+VALUES (:'namespace', :'bread', :'namespace', :'season', :'namespace', :'organization', 'knead');
+DELETE FROM recipe_steps WHERE recipe_id = :'bread' AND id = :'boil';
+SELECT pg_temp.revisions_of(:'bread') AS breads \gset
+SELECT throws_like(format('SELECT connetto_publish(%L, %L, %L)', 'recipes', :'namespace', :'soup'), 'row %' || :'season' || '% of recipe_step_recipes names row %' || :'boil' || '% of recipe_steps%',
+  'a reference to a row the newest revision lost refuses the publication and names both rows');
+SELECT is(pg_temp.revisions_of(:'bread'), :breads::bigint, 'and the used recipe stays unpublished');
+ROLLBACK TO SAVEPOINT dropped;
 
 -- Two rows of one step naming two revisions.
 INSERT INTO recipe_step_recipes (recipe_namespace_id, recipe_id, step_namespace_id, step_id, used_recipe_namespace_id, used_recipe_id, organization_namespace_id, organization_id)

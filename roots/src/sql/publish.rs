@@ -8,7 +8,7 @@ use super::{
     requests::{Request, granted_to},
     scope,
 };
-use crate::model::{Member, Pinned, Role, RootModel};
+use crate::model::{Inside, Member, Pinned, Role, RootModel};
 
 const PLAN: &str = "public.connetto_publication";
 
@@ -213,6 +213,57 @@ fn rewrite_references(member: &Member, rows: &str) -> String {
     )
 }
 
+/// Refuses a reference whose row the newest revision does not hold. A caller
+/// who may not read the referenced table is left to its foreign key.
+fn refuse_missing(out: &mut String, member: &Member, inside: &Inside) {
+    let [namespace, id] = inside.revision.each_ref().map(|column| ident(column));
+    let value = |column: &str| match inside.revision.iter().position(|name| name == column) {
+        Some(0) => "newest.namespace_id".to_owned(),
+        Some(_) => "newest.id".to_owned(),
+        None => format!("ours.{}", ident(column)),
+    };
+    let values: Vec<String> = inside.pairs.iter().map(|(host, _)| value(host)).collect();
+    let values = values.join(", ");
+    let matched: Vec<String> = inside
+        .pairs
+        .iter()
+        .map(|(host, referenced)| format!("target.{} = {}", ident(referenced), value(host)))
+        .collect();
+    let key = if member.rest.is_empty() {
+        member.root_key.as_slice()
+    } else {
+        member.rest.as_slice()
+    };
+    let key: Vec<String> = key
+        .iter()
+        .map(|column| format!("ours.{}", ident(column)))
+        .collect();
+    push!(
+        out,
+        "  SELECT ARRAY[{key}]::TEXT[], ARRAY[{values}]::TEXT[] INTO referencing, missing
+  FROM {table} ours JOIN unnest(named_namespaces, named_ids, newest_namespaces, newest_ids)
+      newest (named_namespace_id, named_id, namespace_id, id)
+    ON (newest.named_namespace_id, newest.named_id) = (ours.{namespace}, ours.{id})
+  WHERE ours.{root_namespace} = moved_namespace_id AND ours.{root_id} = moved_id
+    AND ({values}) IS NOT NULL AND {readable}
+    AND NOT EXISTS (SELECT 1 FROM {target} target WHERE {matched})
+  ORDER BY 1 LIMIT 1;
+  IF FOUND THEN
+    RAISE EXCEPTION 'row % of % names row % of %, which the newest revision does not hold', referencing, {name}, missing, {target_name}
+      USING ERRCODE = 'object_not_in_prerequisite_state';
+  END IF;",
+        key = key.join(", "),
+        table = relation(&member.name),
+        root_namespace = ident(&member.root_key[0]),
+        root_id = ident(&member.root_key[1]),
+        readable = scope(&inside.target.1, "read"),
+        target = relation(&inside.target),
+        matched = matched.join(" AND "),
+        name = literal(&member.name.1),
+        target_name = literal(&inside.target.1),
+    );
+}
+
 /// Moves the references of one table to the newest revisions, as the caller.
 fn move_member(out: &mut String, member: &Member) {
     let table = relation(&member.name);
@@ -277,6 +328,16 @@ fn move_references(out: &mut String, request: &Request<'_>) {
         return;
     }
     let function = request.function("move_");
+    let missing = if request
+        .root
+        .members
+        .iter()
+        .all(|member| member.inside.is_empty())
+    {
+        ""
+    } else {
+        "\n  referencing TEXT[];\n  missing TEXT[];"
+    };
     let doubled = if holders.iter().all(|member| member.moves_by_update()) {
         ""
     } else {
@@ -294,7 +355,7 @@ DECLARE
   newest_namespaces UUID[];
   newest_ids UUID[];
   expected BIGINT;
-  written BIGINT;{doubled}
+  written BIGINT;{doubled}{missing}
 BEGIN
   SELECT array_agg(newest.named_namespace_id), array_agg(newest.named_id), array_agg(newest.namespace_id), array_agg(newest.id)
   INTO named_namespaces, named_ids, newest_namespaces, newest_ids
@@ -310,6 +371,11 @@ BEGIN
         request.root.name.1,
         references(&holders),
     );
+    for member in &request.root.members {
+        for inside in &member.inside {
+            refuse_missing(out, member, inside);
+        }
+    }
     for member in holders {
         move_member(out, member);
     }

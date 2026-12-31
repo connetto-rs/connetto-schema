@@ -2,7 +2,7 @@
 SET search_path = public, test_tools;
 BEGIN;
 \ir setup/recipes.sql
-SELECT plan(33);
+SELECT plan(37);
 \set stir 'b0000000-0000-7000-8000-000000000011'
 \set serve 'b0000000-0000-7000-8000-000000000012'
 
@@ -153,6 +153,49 @@ RESET ROLE;
 SELECT set_eq(format('SELECT pg_temp.held(%L)', :'soup'), $$VALUES ('recipe gumbo 4'), ('baking 200'), ('step simmer 30'), ('step serve'), ('order 0')$$,
   'accepting a resolved fork restores a step the live row lost and drops the one the fork deleted');
 SELECT results_eq(format('SELECT id FROM savepoints WHERE fork_id = %L', :'c_fork_id'), format('VALUES (%L::uuid)', :'c_base'), 'closing keeps only the fork''s base');
+
+-- A reference to a kitchen both changed, one its namespace and the other its id.
+\set cellar '70000000-0000-7000-8000-000000000002'
+INSERT INTO resources (namespace_id, id, kind, organization_namespace_id, organization_id, parent_namespace_id, parent_id, parent_kind, created_by_id)
+VALUES (:'author_namespace', :'kitchen', 'ownable', :'namespace', :'organization', :'namespace', :'project', 'project', :'author'),
+  (:'namespace', :'cellar', 'ownable', :'namespace', :'organization', :'namespace', :'project', 'project', :'admin');
+INSERT INTO kitchens (namespace_id, id, organization_namespace_id, organization_id, name)
+VALUES (:'author_namespace', :'kitchen', :'namespace', :'organization', 'annex'), (:'namespace', :'cellar', :'namespace', :'organization', 'cellar');
+SELECT pg_temp.act(:'author');
+SET ROLE authenticated;
+SELECT fork_namespace, fork AS fork_id FROM pg_temp.fork_soup(9) \gset e_
+UPDATE recipe_steps SET kitchen_namespace_id = :'author_namespace' WHERE recipe_id = :'e_fork_id' AND id = :'boil';
+SELECT id AS proposal FROM submit_recipes(:'e_fork_namespace', :'e_fork_id', ARRAY[:'reader']::uuid[], '{}', '{}') \gset e_
+RESET ROLE;
+SELECT pg_temp.act(:'admin');
+SET ROLE authenticated;
+UPDATE recipe_steps SET kitchen_id = :'cellar' WHERE recipe_id = :'soup' AND id = :'boil';
+RESET ROLE;
+SELECT pg_temp.act(:'reader');
+SET ROLE authenticated;
+SELECT set_eq(format('SELECT * FROM accept_recipes(%L, %L)', :'e_fork_namespace', :'e_proposal'),
+  format($$VALUES ('recipe_steps', ARRAY[%1$L, %2$L], 'kitchen_namespace_id'), ('recipe_steps', ARRAY[%1$L, %2$L], 'kitchen_id')$$, :'namespace', :'boil'),
+  'acceptance answers both columns of a reference each side changed in another column');
+RESET ROLE;
+SELECT pg_temp.act(:'author');
+SET ROLE authenticated;
+SELECT id AS base FROM refresh_recipes(:'e_fork_namespace', :'e_fork_id') \gset e_
+RESET ROLE;
+SELECT results_eq(format('SELECT kitchen_namespace_id, kitchen_id FROM recipe_steps WHERE recipe_id = %L AND id = %L', :'e_fork_id', :'boil'),
+  format('VALUES (%L::uuid, %L::uuid)', :'author_namespace', :'kitchen'), 'a refresh keeps the reference of the fork whole');
+SELECT results_eq(format('SELECT live_kitchen_namespace_id, live_kitchen_id, fork_kitchen_namespace_id, fork_kitchen_id FROM recipe_steps_conflicts WHERE recipe_id = %L', :'e_fork_id'),
+  format('VALUES (%L::uuid, %L::uuid, %L::uuid, %L::uuid)', :'namespace', :'cellar', :'author_namespace', :'kitchen'), 'and records both references as a conflict');
+SELECT pg_temp.act(:'author');
+SET ROLE authenticated;
+DELETE FROM recipe_steps_conflicts WHERE recipe_id = :'e_fork_id';
+SELECT id AS resubmitted FROM submit_recipes(:'e_fork_namespace', :'e_fork_id', '{}', '{}', '{}') \gset e_
+RESET ROLE;
+SELECT pg_temp.act(:'reader');
+SET ROLE authenticated;
+SELECT accept_recipes(:'e_fork_namespace', :'e_resubmitted');
+RESET ROLE;
+SELECT results_eq(format('SELECT kitchen_namespace_id, kitchen_id FROM recipe_steps WHERE recipe_id = %L AND id = %L', :'soup', :'boil'),
+  format('VALUES (%L::uuid, %L::uuid)', :'author_namespace', :'kitchen'), 'accepting the resolved fork takes its reference whole');
 
 -- A refresh whose fork lost a row the live row kept, both under a key only the savepoint holds.
 SELECT pg_temp.act(:'author');

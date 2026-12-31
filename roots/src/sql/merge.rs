@@ -3,7 +3,7 @@
 //! `ours` receives what `theirs` changed from `base`. Acceptance merges a
 //! proposal into the live row and refresh merges the live row into a fork.
 
-use std::fmt::Write as _;
+use std::{collections::BTreeSet, fmt::Write as _};
 
 use super::{has_conflicts, ident, list, literal, object, relation, requests::Request};
 use crate::model::{Member, ORGANIZATION, Role, RootModel};
@@ -41,6 +41,32 @@ fn compare(member: &Member, left: &str, operator: &str, right: &str) -> Option<S
             .join(", ")
     };
     has_conflicts(member).then(|| format!("({}) {operator} ({})", side(left), side(right)))
+}
+
+/// The columns a merge takes together with `column`, as `left` and `right`
+/// name them, compared by `operator`.
+fn compare_taken(
+    member: &Member,
+    column: &str,
+    left: &dyn Fn(&str) -> String,
+    operator: &str,
+    right: &dyn Fn(&str) -> String,
+) -> String {
+    let columns = member.taken_with(column);
+    let side = |name: &dyn Fn(&str) -> String| {
+        let named: Vec<String> = columns.iter().map(|column| name(column)).collect();
+        if named.len() == 1 {
+            named.concat()
+        } else {
+            format!("({})", named.join(", "))
+        }
+    };
+    format!("{} {operator} {}", side(left), side(right))
+}
+
+/// The name of a column of the side `alias`.
+fn of(alias: &str) -> impl Fn(&str) -> String {
+    move |column| format!("{alias}.{}", ident(column))
 }
 
 const DIFFERS: &str = "IS DISTINCT FROM";
@@ -101,9 +127,10 @@ fn update(out: &mut String, member: &Member) {
     }
     let table = relation(&member.name);
     let taken = |column: &str| {
-        let column = ident(column);
         format!(
-            "(theirs.{column} IS DISTINCT FROM base.{column} AND ours.{column} IS NOT DISTINCT FROM base.{column})"
+            "({} AND {})",
+            compare_taken(member, column, &of("theirs"), DIFFERS, &of("base")),
+            compare_taken(member, column, &of("ours"), EQUALS, &of("base"))
         )
     };
     let (writable, fixed): (Vec<_>, Vec<_>) = member
@@ -119,13 +146,7 @@ fn update(out: &mut String, member: &Member) {
     joined.extend(matching(member, "theirs", "ours"));
     joined.extend(matching(member, "base", "ours"));
     let joined = joined.join(" AND ");
-    let any = |columns: &[&str]| {
-        columns
-            .iter()
-            .map(|column| taken(column))
-            .collect::<Vec<_>>()
-            .join("\n      OR ")
-    };
+    let any = |conditions: Vec<String>| conditions.join("\n      OR ");
     if !fixed.is_empty() {
         push!(
             out,
@@ -133,7 +154,21 @@ fn update(out: &mut String, member: &Member) {
     AND ({})) THEN
     RAISE EXCEPTION 'no caller changes a merged column of %', {} USING ERRCODE = 'insufficient_privilege';
   END IF;",
-            any(&fixed),
+            any(fixed
+                .iter()
+                .map(|column| {
+                    // A column taken with a changed one may itself be unchanged.
+                    if member.taken_with(column).len() == 1 {
+                        taken(column)
+                    } else {
+                        let column_name = ident(column);
+                        format!(
+                            "({} AND theirs.{column_name} {DIFFERS} ours.{column_name})",
+                            taken(column)
+                        )
+                    }
+                })
+                .collect()),
             literal(&member.name.1)
         );
     }
@@ -150,7 +185,11 @@ fn update(out: &mut String, member: &Member) {
             )
         })
         .collect();
-    let changed = any(&writable);
+    let mut conditions: Vec<String> = writable.iter().map(|column| taken(column)).collect();
+    // The columns of one reference share one condition.
+    let mut seen = BTreeSet::new();
+    conditions.retain(|condition| seen.insert(condition.clone()));
+    let changed = any(conditions);
     counted(
         out,
         member,
@@ -293,7 +332,8 @@ fn merge(out: &mut String, request: &Request<'_>) {
     push!(
         out,
         "\n-- Writes into ours what theirs changed from the base and ours kept, as the caller. A row or cell both changed
--- stays as ours holds it, and so does a row theirs deleted while a new or changed row of ours stays under it.
+-- stays as ours holds it, and so does a row theirs deleted while a new or changed row of ours stays under it. The
+-- columns of one reference count as one cell.
 CREATE FUNCTION {function}({SIDES}, ours_kind authz.resource_kind) RETURNS VOID
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
@@ -431,16 +471,19 @@ fn or(first: &str, conditions: impl IntoIterator<Item = String>) -> String {
 
 /// The value ours holds in a column once merged.
 fn merged(member: &Member, column: &str) -> String {
-    let name = |prefix: &str| ident(&format!("{prefix}_{column}"));
+    let held = |prefix: &'static str| {
+        move |column: &str| format!("held.{}", ident(&format!("{prefix}_{column}")))
+    };
     if member.data.iter().any(|data| data.name == column) {
         format!(
-            "CASE WHEN held.base_present AND held.theirs_present AND held.{1} IS DISTINCT FROM held.{0} AND held.{2} IS NOT DISTINCT FROM held.{0} THEN held.{1} ELSE held.{2} END",
-            name("b"),
-            name("t"),
-            name("o")
+            "CASE WHEN held.base_present AND held.theirs_present AND {} AND {} THEN {} ELSE {} END",
+            compare_taken(member, column, &held("t"), DIFFERS, &held("b")),
+            compare_taken(member, column, &held("o"), EQUALS, &held("b")),
+            held("t")(column),
+            held("o")(column)
         )
     } else {
-        format!("held.{}", name("o"))
+        held("o")(column)
     }
 }
 
@@ -580,13 +623,15 @@ fn answer(root: &RootModel, position: usize, member: &Member) -> String {
             .data
             .iter()
             .map(|column| {
-                let name = |prefix: &str| ident(&format!("{prefix}_{}", column.name));
+                let side =
+                    |prefix: &'static str| move |column: &str| ident(&format!("{prefix}_{column}"));
                 format!(
-                    "({}, {theirs} IS DISTINCT FROM {ours} AND (base_present IS NULL OR ({theirs} IS DISTINCT FROM {base} AND {ours} IS DISTINCT FROM {base})))",
+                    "({}, {} {DIFFERS} {} AND (base_present IS NULL OR ({} AND {})))",
                     literal(&column.name),
-                    base = name("b"),
-                    theirs = name("t"),
-                    ours = name("o"),
+                    side("t")(&column.name),
+                    side("o")(&column.name),
+                    compare_taken(member, &column.name, &side("t"), DIFFERS, &side("b")),
+                    compare_taken(member, &column.name, &side("o"), DIFFERS, &side("b")),
                 )
             })
             .collect();
@@ -807,10 +852,12 @@ fn record(root: &RootModel, member: &Member) -> String {
         .data
         .iter()
         .map(|column| {
-            let column = ident(&column.name);
+            let name = ident(&column.name);
             format!(
-                "(theirs.{column} IS DISTINCT FROM ours.{column} AND ({} OR (theirs.{column} IS DISTINCT FROM base.{column} AND ours.{column} IS DISTINCT FROM base.{column})))",
-                absent("base")
+                "(theirs.{name} {DIFFERS} ours.{name} AND ({} OR ({} AND {})))",
+                absent("base"),
+                compare_taken(member, &column.name, &of("theirs"), DIFFERS, &of("base")),
+                compare_taken(member, &column.name, &of("ours"), DIFFERS, &of("base"))
             )
         })
         .collect();

@@ -1177,21 +1177,31 @@ fn conflicts(out: &mut String, root: &RootModel, member: &Member) {
     let kind = conflict_kind(member);
     let key = list(&member.root_key);
     let root_key = &root.root().root_key;
-    let type_of = |name: &str| {
-        &member
-            .columns
-            .iter()
-            .find(|column| column.name == name)
-            .expect("a key column is a column")
-            .data_type
+    // A copy of `column` named `name`, with its type, collation and checks.
+    let declared = |column: &Column, name: &str, null: &str| {
+        let collation = column
+            .collation
+            .as_ref()
+            .map_or_else(String::new, |collation| format!(" COLLATE {collation}"));
+        let checks: String = column
+            .checks_on(name)
+            .map(|check| format!(" CHECK ({check})"))
+            .collect::<Vec<_>>()
+            .concat();
+        format!("{name} {}{collation}{null}{checks}", column.data_type)
     };
     push!(
         out,
         "\n-- The rows of {source} a refresh left in conflict, with what the base, the live row and the fork hold.
 CREATE TABLE {table} ("
     );
-    for column in member.root_key.iter().chain(&member.rest) {
-        push!(out, "  {} {} NOT NULL,", ident(column), type_of(column));
+    for name in member.root_key.iter().chain(&member.rest) {
+        let column = member
+            .columns
+            .iter()
+            .find(|column| column.name == *name)
+            .expect("a key column is a column");
+        push!(out, "  {},", declared(column, &ident(name), " NOT NULL"));
     }
     push!(
         out,
@@ -1205,17 +1215,8 @@ CREATE TABLE {table} ("
         push!(out, "  {side}_present BOOLEAN NOT NULL,");
     }
     for (side, column) in conflict_columns(member) {
-        let collation = column
-            .collation
-            .as_ref()
-            .map_or_else(String::new, |collation| format!(" COLLATE {collation}"));
         let name = ident(&format!("{side}_{}", column.name));
-        let checks: String = column
-            .checks_on(&name)
-            .map(|check| format!(" CHECK ({check})"))
-            .collect::<Vec<_>>()
-            .concat();
-        push!(out, "  {name} {}{collation}{checks},", column.data_type);
+        push!(out, "  {},", declared(column, &name, ""));
     }
     push!(
         out,

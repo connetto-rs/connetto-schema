@@ -154,6 +154,8 @@ struct Table {
     primary_key: Vec<String>,
     foreign_keys: Vec<ForeignKey>,
     unique_keys: Vec<UniqueKey>,
+    /// The columns of each check constraint reading several.
+    shared_checks: Vec<Vec<String>>,
     callers: Callers,
     /// Tables a caller agent can name through a column it inserts or updates.
     insert_targets: BTreeSet<String>,
@@ -252,11 +254,11 @@ pub(crate) struct Member {
     pub(crate) archive: BTreeSet<String>,
     /// The columns a review compares.
     pub(crate) data: Vec<Column>,
-    /// The data columns of each reference holding several, those of references
+    /// The data columns of each reference or check holding several, those
     /// sharing a column together.
-    references: Vec<Vec<String>>,
-    /// The columns of `references` that repeat a value of the row a reference
-    /// beside them names, which change with that row.
+    together: Vec<Vec<String>>,
+    /// The data columns that repeat a value of the row a reference beside them
+    /// names, which change with that row.
     following: BTreeSet<String>,
     /// The columns following the archive state of another row, each beside a
     /// data column of the reference to that row.
@@ -299,12 +301,12 @@ impl Member {
     /// The data columns a merge takes from the same side as `column`, itself
     /// among them.
     pub(crate) fn taken_with<'member>(&'member self, column: &'member str) -> Vec<&'member str> {
-        self.references
+        self.together
             .iter()
-            .find(|reference| reference.iter().any(|held| held == column))
+            .find(|columns| columns.iter().any(|held| held == column))
             .map_or_else(
                 || vec![column],
-                |reference| reference.iter().map(String::as_str).collect(),
+                |columns| columns.iter().map(String::as_str).collect(),
             )
     }
 
@@ -458,6 +460,24 @@ fn foreign_keys(
     Ok(foreign_keys)
 }
 
+/// The columns of each check constraint of `table` reading several.
+fn shared_checks(
+    table: &<PgDieselDatabase as DatabaseLike>::Table,
+    database: &PgDieselDatabase,
+) -> Result<Vec<Vec<String>>, LookupError> {
+    let mut shared = Vec::new();
+    for check in table.check_constraints(database)? {
+        let read: Vec<String> = check
+            .columns(database)?
+            .map(|column| column.stored_column_name().into_owned())
+            .collect();
+        if read.len() > 1 {
+            shared.push(read);
+        }
+    }
+    Ok(shared)
+}
+
 /// Reads every table of `database`.
 fn tables(database: &PgDieselDatabase) -> Result<BTreeMap<Name, Table>, LookupError> {
     let mut tables = BTreeMap::new();
@@ -541,6 +561,7 @@ fn tables(database: &PgDieselDatabase) -> Result<BTreeMap<Name, Table>, LookupEr
             .map(|column| column.stored_column_name().into_owned())
             .collect();
         let unique_keys = unique_keys(table, &primary_key, database)?;
+        let shared_checks = shared_checks(table, database)?;
         tables.insert(
             name.clone(),
             Table {
@@ -549,6 +570,7 @@ fn tables(database: &PgDieselDatabase) -> Result<BTreeMap<Name, Table>, LookupEr
                 primary_key,
                 foreign_keys,
                 unique_keys,
+                shared_checks,
                 callers,
                 insert_targets,
                 update_targets,
@@ -959,17 +981,7 @@ pub(crate) fn read(
             freeze_check: root.freeze_check.clone(),
             members,
         };
-        for position in 0..model.members.len() {
-            let member = &model.members[position];
-            let following = member
-                .references
-                .iter()
-                .flatten()
-                .filter(|column| model.repeats(member, column))
-                .cloned()
-                .collect();
-            model.members[position].following = following;
-        }
+        take_checked_together(&mut model, &tables);
         models.push(model);
     }
     name_rows_inside(&mut models, &tables);
@@ -1257,25 +1269,58 @@ fn copy_order(
 fn references(table: &Table, data: &[Column]) -> Vec<Vec<String>> {
     let mut references: Vec<Vec<String>> = Vec::new();
     for key in &table.foreign_keys {
-        let mut held: Vec<String> = data
+        let held = data
             .iter()
             .filter(|column| key.has_host(&column.name))
             .map(|column| column.name.clone())
             .collect();
-        if held.len() < 2 {
-            continue;
-        }
-        references.retain_mut(|other| {
-            let shares = other.iter().any(|column| held.contains(column));
-            if shares {
-                other.retain(|column| !held.contains(column));
-                held.append(other);
-            }
-            !shares
-        });
-        references.push(held);
+        join(&mut references, held);
     }
     references
+}
+
+/// Adds `held` to `groups` when it holds several columns, with the groups
+/// sharing one of them.
+fn join(groups: &mut Vec<Vec<String>>, mut held: Vec<String>) {
+    if held.len() < 2 {
+        return;
+    }
+    groups.retain_mut(|other| {
+        let shares = other.iter().any(|column| held.contains(column));
+        if shares {
+            other.retain(|column| !held.contains(column));
+            held.append(other);
+        }
+        !shares
+    });
+    groups.push(held);
+}
+
+/// Has a merge take the data columns one check reads from the same side, since
+/// values of both sides can break it together.
+///
+/// A column repeating a value of another row stays out, as that row decides it.
+fn take_checked_together(model: &mut RootModel, tables: &BTreeMap<Name, Table>) {
+    for position in 0..model.members.len() {
+        let member = &model.members[position];
+        let (following, own): (Vec<&Column>, Vec<&Column>) = member
+            .data
+            .iter()
+            .partition(|column| model.repeats(member, &column.name));
+        let following = following.iter().map(|column| column.name.clone()).collect();
+        let mut together = member.together.clone();
+        for check in &tables[&member.name].shared_checks {
+            let held = own
+                .iter()
+                .filter(|column| check.contains(&column.name))
+                .map(|column| column.name.clone())
+                .collect();
+            join(&mut together, held);
+        }
+        let member = &mut model.members[position];
+        member.following = following;
+        member.together = together;
+    }
 }
 
 /// Each of `flags` beside a column of `data` one of its foreign keys holds,
@@ -1393,7 +1438,7 @@ fn member(
         .filter(|column| !column.generated && !placing.contains(column.name.as_str()))
         .cloned()
         .collect();
-    let references = references(table, &data);
+    let together = references(table, &data);
     let referenced_archive = referenced_archive(table, archive.difference(&own_archive), &data);
     let (within, follows) = references_in_root(table, kept, &root_key, &rest);
     let unique_keys = if rest.is_empty() {
@@ -1412,7 +1457,7 @@ fn member(
         own_archive,
         archive,
         data,
-        references,
+        together,
         following: BTreeSet::new(),
         referenced_archive,
         carried: carried.get(&table.name).map_or_else(Vec::new, |found| {

@@ -167,6 +167,8 @@ WHERE class.relkind = 'v'
   AND EXISTS (SELECT 1 FROM unnest(ARRAY['anon', 'authenticated', 'bot_installation', 'bot', 'delegated']) caller(role)
     WHERE has_table_privilege(caller.role, class.oid, 'SELECT'))
   AND NOT coalesce('security_invoker=true' = ANY (class.reloptions), false)
+  AND NOT EXISTS (SELECT FROM pg_depend member
+    WHERE member.classid = 'pg_class'::regclass AND member.objid = class.oid AND member.deptype = 'e')
 ORDER BY 1, 2";
 
 impl Catalog {
@@ -246,20 +248,19 @@ impl Catalog {
         }
     }
 
-    /// Whether an expression of `unit` calls `function` itself, as opposed to
-    /// through another helper.
+    /// Whether an expression of `unit` calls the schema-qualified `function`
+    /// itself, as opposed to through another helper.
     #[must_use]
     pub fn calls(&self, unit: &Unit, function: &str) -> bool {
-        let call = format!("{function}(");
         match unit {
             Unit::Policy { table, policy } => {
                 let policy = &self.tables[*table].policies[*policy];
                 [&policy.using, &policy.check]
                     .into_iter()
                     .flatten()
-                    .any(|expression| expression.contains(&call))
+                    .any(|expression| names_call(expression, function))
             }
-            Unit::View(view) => self.views[*view].definition.contains(&call),
+            Unit::View(view) => names_call(&self.views[*view].definition, function),
         }
     }
 
@@ -418,6 +419,20 @@ impl Catalog {
         }
         statement
     }
+}
+
+/// Whether `expression` calls the schema-qualified `function`, whose schema
+/// the server leaves out when it is on the search path.
+fn names_call(expression: &str, function: &str) -> bool {
+    let bare = function.rsplit_once('.').map_or(function, |(_, name)| name);
+    expression.contains(&format!("{function}("))
+        || expression
+            .match_indices(&format!("{bare}("))
+            .any(|(at, _)| {
+                !expression[..at].ends_with(|before: char| {
+                    before.is_alphanumeric() || matches!(before, '_' | '$' | '.' | '"')
+                })
+            })
 }
 
 fn table(
@@ -617,7 +632,7 @@ fn swap_view(view: &View) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Catalog, Command, Policy, Table, Unit, mentions};
+    use super::{Catalog, Command, Policy, Table, Unit, mentions, names_call};
 
     fn policy(name: &str, permissive: bool, commands: &[Command], using: Option<&str>) -> Policy {
         Policy {
@@ -653,7 +668,15 @@ mod tests {
             policy: 0,
         };
         assert!(catalog.calls(&unit, "authz.organization_kinds_with"));
+        assert!(!catalog.calls(&unit, "public.organization_kinds_with"));
         assert!(!catalog.calls(&unit, "authz.resources_select"));
+    }
+
+    #[test]
+    fn a_helper_on_the_search_path_is_found_without_its_schema() {
+        let expression = "((id IN ( SELECT readable_runs.id FROM readable_runs() readable_runs)))";
+        assert!(names_call(expression, "public.readable_runs"));
+        assert!(!names_call(expression, "public.runs"));
     }
 
     #[test]

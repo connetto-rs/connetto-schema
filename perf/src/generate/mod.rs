@@ -7,6 +7,8 @@ pub mod organization;
 
 use std::collections::BTreeSet;
 
+use postgres::Client;
+
 use crate::error::Error;
 use copy::{Batch, Table, Value};
 use id::{Id, Kind};
@@ -303,6 +305,25 @@ pub trait Extension {
         generator: &Generator,
         batch: &mut Batch,
     ) -> (Vec<Persona>, Vec<Anchor>);
+
+    /// Writes rows a `COPY` cannot carry, such as those the extension's own
+    /// triggers derive, and returns further personas and anchors.
+    ///
+    /// Runs as the loading superuser once every row of `pass` is loaded and
+    /// analyzed, with the audit triggers of the core off. A comparison also
+    /// calls it on the base revision, whose schema may lack newer tables.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first error of the server.
+    fn populate(
+        &self,
+        _pass: Pass,
+        _generator: &Generator,
+        _client: &mut Client,
+    ) -> Result<(Vec<Persona>, Vec<Anchor>), Error> {
+        Ok((Vec::new(), Vec::new()))
+    }
 }
 
 /// The core alone.

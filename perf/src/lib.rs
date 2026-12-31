@@ -3,6 +3,7 @@
 //! and from SQLsmith.
 
 pub mod assess;
+pub mod cli;
 pub mod compare;
 pub mod database;
 pub mod error;
@@ -13,6 +14,7 @@ pub mod progress;
 pub mod queries;
 pub mod reach;
 pub mod report;
+pub mod revision;
 pub mod run;
 pub mod smith;
 pub mod sql;

@@ -2,6 +2,23 @@
 
 use std::{io, path::PathBuf};
 
+/// What a query file gets wrong.
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum QueryFileError {
+    #[error("unknown class {0}")]
+    UnknownClass(String),
+    #[error("a limit is a whole number of milliseconds such as `250 ms`, not `{0}`")]
+    Limit(String),
+    #[error("no statement")]
+    NoStatement,
+    #[error("no `-- persona:` line")]
+    NoPersona,
+    #[error("no `-- class:` line")]
+    NoClass,
+    #[error("unclosed placeholder")]
+    UnclosedPlaceholder,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error(transparent)]
@@ -30,8 +47,14 @@ pub enum Error {
     TooFewOrganizations { needed: u32, organizations: u32 },
     #[error("the sizes need {field} of at least {minimum}")]
     TooSmall { field: &'static str, minimum: u64 },
-    #[error("{path}: {message}")]
-    QueryFile { path: PathBuf, message: String },
+    #[error("reading the known query {path}")]
+    QueryFile {
+        path: PathBuf,
+        #[source]
+        source: QueryFileError,
+    },
+    #[error("no helper schema named {0}")]
+    MissingSchema(String),
     #[error("persona {persona} has no anchor {anchor}")]
     MissingAnchor { persona: String, anchor: String },
     #[error("no persona named {0}")]

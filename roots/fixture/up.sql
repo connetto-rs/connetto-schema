@@ -218,7 +218,10 @@ CREATE TABLE recipe_step_recipes (
   organization_namespace_id UUID NOT NULL,
   organization_id UUID NOT NULL,
   factor INTEGER NOT NULL DEFAULT 1 CHECK (factor > 0),
+  used_step_namespace_id UUID,
+  used_step_id UUID,
   PRIMARY KEY (recipe_namespace_id, recipe_id, step_namespace_id, step_id, used_recipe_namespace_id, used_recipe_id),
+  CHECK ((used_step_namespace_id IS NULL) = (used_step_id IS NULL)),
   CONSTRAINT recipe_step_recipes_root_fkey
     FOREIGN KEY (recipe_namespace_id, recipe_id, root_kind, organization_namespace_id, organization_id)
     REFERENCES recipes (namespace_id, id, kind, organization_namespace_id, organization_id) ON DELETE CASCADE,
@@ -226,16 +229,20 @@ CREATE TABLE recipe_step_recipes (
     REFERENCES recipe_steps (recipe_namespace_id, recipe_id, namespace_id, id) ON DELETE CASCADE,
   CONSTRAINT recipe_step_recipes_used_recipe_fkey
     FOREIGN KEY (used_recipe_namespace_id, used_recipe_id, used_recipe_kind, organization_namespace_id, organization_id)
-    REFERENCES recipes (namespace_id, id, kind, organization_namespace_id, organization_id) ON DELETE RESTRICT
+    REFERENCES recipes (namespace_id, id, kind, organization_namespace_id, organization_id) ON DELETE RESTRICT,
+  -- A step of the used recipe, a row of another root.
+  CONSTRAINT recipe_step_recipes_used_step_fkey
+    FOREIGN KEY (used_recipe_namespace_id, used_recipe_id, used_step_namespace_id, used_step_id)
+    REFERENCES recipe_steps (recipe_namespace_id, recipe_id, namespace_id, id) ON DELETE RESTRICT
 );
--- Supports the used recipe's foreign key.
+-- Supports the foreign keys onto the used recipe and its step.
 CREATE INDEX recipe_step_recipes_used_idx
-  ON recipe_step_recipes (used_recipe_namespace_id, used_recipe_id);
+  ON recipe_step_recipes (used_recipe_namespace_id, used_recipe_id, used_step_namespace_id, used_step_id);
 ALTER TABLE recipe_step_recipes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE recipe_step_recipes FORCE ROW LEVEL SECURITY;
 GRANT SELECT, INSERT (recipe_namespace_id, recipe_id, step_namespace_id, step_id, used_recipe_namespace_id, used_recipe_id, root_kind,
-    organization_namespace_id, organization_id, factor),
-  UPDATE (factor), DELETE ON recipe_step_recipes TO authenticated, bot_installation, delegated;
+    organization_namespace_id, organization_id, factor, used_step_namespace_id, used_step_id),
+  UPDATE (factor, used_step_namespace_id, used_step_id), DELETE ON recipe_step_recipes TO authenticated, bot_installation, delegated;
 
 -- Refuses to freeze a recipe without a step.
 CREATE FUNCTION require_publishable_recipe(namespace_id UUID, id UUID) RETURNS VOID

@@ -79,6 +79,15 @@ impl ForeignKey {
             .collect()
     }
 
+    /// Whether the referenced row belongs to the root of the referencing one,
+    /// whose root key is `root_key`, given the root key of the target.
+    fn stays_in_root(&self, root_key: &[String; 2], target_root_key: &[String; 2]) -> bool {
+        target_root_key
+            .iter()
+            .zip(root_key)
+            .all(|(referenced, host)| self.host_of(referenced) == Some(host))
+    }
+
     fn has_host(&self, column: &str) -> bool {
         self.pairs.iter().any(|(host, _)| host == column)
     }
@@ -189,7 +198,8 @@ pub(crate) struct Member {
     pub(crate) update_targets: BTreeSet<String>,
     /// The columns a caller updates.
     pub(crate) updatable: BTreeSet<String>,
-    /// The foreign keys onto other copied tables, the root aside.
+    /// The foreign keys onto rows of the same root in other copied tables, the
+    /// root aside.
     pub(crate) follows: Vec<Follows>,
 }
 
@@ -807,12 +817,7 @@ fn delete_actions(
             } else {
                 kept.get(&key.target).map(|(_, root_key, _)| root_key)
             };
-            let stays = target_root_key.is_some_and(|target| {
-                target
-                    .iter()
-                    .zip(root_key)
-                    .all(|(referenced, host)| key.host_of(referenced) == Some(host))
-            });
+            let stays = target_root_key.is_some_and(|target| key.stays_in_root(root_key, target));
             if key.changes_on_delete && !stays {
                 findings.push(Finding::DeleteActionLeavingRoot {
                     table: shown(name),
@@ -944,7 +949,7 @@ fn carried_references(
 }
 
 /// `kept` ordered so that every table follows the tables its immediate foreign
-/// keys reference, the lowest name first among those ready.
+/// keys within the root reference, the lowest name first among those ready.
 fn copy_order(
     kept: &BTreeMap<Name, (Role, [String; 2], Option<String>)>,
     tables: &BTreeMap<Name, Table>,
@@ -953,14 +958,17 @@ fn copy_order(
     let mut waiting: Vec<&Name> = kept.keys().collect();
     let mut ordered: Vec<Name> = Vec::with_capacity(waiting.len());
     while !waiting.is_empty() {
-        let follows_copied = |name: &Name, immediate_only: bool| {
+        let follows_copied = |name: &Name, required_only: bool| {
             tables[name].foreign_keys.iter().all(|key| {
-                (immediate_only && !key.immediate)
-                    || key.target == *name
+                key.target == *name
                     || !waiting.contains(&&key.target)
+                    || (required_only
+                        && !(key.immediate
+                            && key.stays_in_root(&kept[name].1, &kept[&key.target].1)))
             })
         };
-        // A merge deletes in reverse, so a deferred key is followed too unless a cycle forbids it.
+        // A merge deletes in reverse, so a deferred key and one onto another root's row are followed too
+        // unless a cycle forbids it.
         let ready = waiting
             .iter()
             .position(|name| follows_copied(name, false))
@@ -1044,6 +1052,22 @@ fn member(
         .filter(|column| !column.generated && !placing.contains(column.name.as_str()))
         .cloned()
         .collect();
+    let follows = table
+        .foreign_keys
+        .iter()
+        .filter(|key| {
+            key.target != table.name
+                && kept
+                    .get(&key.target)
+                    .is_some_and(|(role, target_root_key, _)| {
+                        *role != Role::Root && key.stays_in_root(&root_key, target_root_key)
+                    })
+        })
+        .map(|key| Follows {
+            target: key.target.clone(),
+            pairs: key.pairs.clone(),
+        })
+        .collect();
     Member {
         name: table.name.clone(),
         role,
@@ -1063,19 +1087,6 @@ fn member(
         insert_targets: table.insert_targets.clone(),
         update_targets: table.update_targets.clone(),
         updatable: table.updatable.clone(),
-        follows: table
-            .foreign_keys
-            .iter()
-            .filter(|key| {
-                key.target != table.name
-                    && kept
-                        .get(&key.target)
-                        .is_some_and(|(role, ..)| *role != Role::Root)
-            })
-            .map(|key| Follows {
-                target: key.target.clone(),
-                pairs: key.pairs.clone(),
-            })
-            .collect(),
+        follows,
     }
 }

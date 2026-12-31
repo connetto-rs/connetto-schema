@@ -74,8 +74,8 @@ SET ROLE authz_freezer;
 SELECT copy_recipes(:'namespace', :'bread', :'namespace', :'bread_revision', 'revision', FALSE);
 SET ROLE authenticated;
 INSERT INTO recipe_step_recipes (recipe_namespace_id, recipe_id, step_namespace_id, step_id, used_recipe_namespace_id, used_recipe_id,
-  organization_namespace_id, organization_id, factor)
-VALUES (:'namespace', :'soup', :'namespace', :'season', :'namespace', :'bread_revision', :'namespace', :'organization', 3);
+  used_step_namespace_id, used_step_id, organization_namespace_id, organization_id, factor)
+VALUES (:'namespace', :'soup', :'namespace', :'season', :'namespace', :'bread_revision', :'namespace', :'boil', :'namespace', :'organization', 3);
 SET ROLE authz_freezer;
 SELECT copy_recipes(:'namespace', :'soup', :'namespace', :'fork', 'fork', FALSE);
 SELECT copy_recipes(:'namespace', :'fork', :'namespace', :'savepoint', 'savepoint', FALSE);

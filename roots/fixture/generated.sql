@@ -776,7 +776,8 @@ CREATE POLICY recipe_step_recipes_scope_update ON public.recipe_step_recipes AS 
   USING (CASE WHEN root_kind = 'fork'::authz.resource_kind THEN (SELECT authz.scope_allows('recipe_step_recipes', 'propose'::authz.list_verb)) ELSE (SELECT authz.scope_allows('recipe_step_recipes', 'update'::authz.list_verb)) END
     AND (SELECT authz.scope_allows('recipe_step_recipes', 'read'::authz.list_verb)))
   WITH CHECK (CASE WHEN root_kind = 'fork'::authz.resource_kind THEN (SELECT authz.scope_allows('recipe_step_recipes', 'propose'::authz.list_verb)) ELSE (SELECT authz.scope_allows('recipe_step_recipes', 'update'::authz.list_verb)) END
-    AND (SELECT authz.scope_allows('recipe_step_recipes', 'read'::authz.list_verb)));
+    AND (SELECT authz.scope_allows('recipe_step_recipes', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_steps', 'read'::authz.list_verb)));
 CREATE POLICY recipe_step_recipes_scope_delete ON public.recipe_step_recipes AS RESTRICTIVE FOR DELETE TO bot_installation, delegated
   USING (CASE WHEN root_kind = 'fork'::authz.resource_kind THEN (SELECT authz.scope_allows('recipe_step_recipes', 'propose'::authz.list_verb)) ELSE (SELECT authz.scope_allows('recipe_step_recipes', 'delete'::authz.list_verb)) END
     AND (SELECT authz.scope_allows('recipe_step_recipes', 'read'::authz.list_verb)));
@@ -791,7 +792,7 @@ CREATE TRIGGER recipe_step_recipes_update_audit AFTER UPDATE ON public.recipe_st
 
 -- The rows of recipe_step_recipes outside every copy.
 CREATE VIEW public.live_recipe_step_recipes WITH (security_invoker = true) AS
-SELECT recipe_namespace_id, recipe_id, step_namespace_id, step_id, used_recipe_namespace_id, used_recipe_id, used_recipe_kind, root_kind, organization_namespace_id, organization_id, factor
+SELECT recipe_namespace_id, recipe_id, step_namespace_id, step_id, used_recipe_namespace_id, used_recipe_id, used_recipe_kind, root_kind, organization_namespace_id, organization_id, factor, used_step_namespace_id, used_step_id
 FROM public.recipe_step_recipes
 WHERE root_kind = 'ownable'::authz.resource_kind;
 GRANT SELECT ON public.live_recipe_step_recipes TO authenticated, bot_installation, delegated;
@@ -811,13 +812,19 @@ CREATE TABLE public.recipe_step_recipes_conflicts (
   live_present BOOLEAN NOT NULL,
   fork_present BOOLEAN NOT NULL,
   base_factor INTEGER CHECK ((base_factor > 0)),
+  base_used_step_namespace_id UUID,
+  base_used_step_id UUID,
   live_factor INTEGER CHECK ((live_factor > 0)),
+  live_used_step_namespace_id UUID,
+  live_used_step_id UUID,
   fork_factor INTEGER CHECK ((fork_factor > 0)),
+  fork_used_step_namespace_id UUID,
+  fork_used_step_id UUID,
   PRIMARY KEY (recipe_namespace_id, recipe_id, step_namespace_id, step_id, used_recipe_namespace_id, used_recipe_id),
   CHECK ((base_present AND live_present) OR (base_present AND fork_present) OR (live_present AND fork_present)),
-  CHECK (base_present OR (base_factor IS NULL)),
-  CHECK (live_present OR (live_factor IS NULL)),
-  CHECK (fork_present OR (fork_factor IS NULL)),
+  CHECK (base_present OR (base_factor IS NULL AND base_used_step_namespace_id IS NULL AND base_used_step_id IS NULL)),
+  CHECK (live_present OR (live_factor IS NULL AND live_used_step_namespace_id IS NULL AND live_used_step_id IS NULL)),
+  CHECK (fork_present OR (fork_factor IS NULL AND fork_used_step_namespace_id IS NULL AND fork_used_step_id IS NULL)),
   FOREIGN KEY (recipe_namespace_id, recipe_id, root_kind, organization_namespace_id, organization_id) REFERENCES public.recipes (namespace_id, id, kind, organization_namespace_id, organization_id) ON DELETE CASCADE
 );
 ALTER TABLE public.recipe_step_recipes_conflicts ENABLE ROW LEVEL SECURITY;
@@ -904,8 +911,8 @@ BEGIN
   SELECT target_namespace_id, target_id, source.earlier_step_namespace_id, source.earlier_step_id, source.later_step_namespace_id, source.later_step_id, target_kind, source.organization_namespace_id, source.organization_id
   FROM public.recipe_step_orders source WHERE source.recipe_namespace_id = source_namespace_id AND source.recipe_id = source_id
   )
-  INSERT INTO public.recipe_step_recipes (recipe_namespace_id, recipe_id, step_namespace_id, step_id, used_recipe_namespace_id, used_recipe_id, root_kind, organization_namespace_id, organization_id, factor)
-  SELECT target_namespace_id, target_id, source.step_namespace_id, source.step_id, source.used_recipe_namespace_id, source.used_recipe_id, target_kind, source.organization_namespace_id, source.organization_id, source.factor
+  INSERT INTO public.recipe_step_recipes (recipe_namespace_id, recipe_id, step_namespace_id, step_id, used_recipe_namespace_id, used_recipe_id, root_kind, organization_namespace_id, organization_id, factor, used_step_namespace_id, used_step_id)
+  SELECT target_namespace_id, target_id, source.step_namespace_id, source.step_id, source.used_recipe_namespace_id, source.used_recipe_id, target_kind, source.organization_namespace_id, source.organization_id, source.factor, source.used_step_namespace_id, source.used_step_id
   FROM public.recipe_step_recipes source WHERE source.recipe_namespace_id = source_namespace_id AND source.recipe_id = source_id;
   IF target_kind IN ('proposal'::authz.resource_kind, 'revision'::authz.resource_kind) THEN
     PERFORM public.require_publishable_recipe(target_namespace_id, target_id);
@@ -1269,8 +1276,8 @@ BEGIN
     AND NOT EXISTS (SELECT 1 FROM public.recipe_step_recipes ours WHERE ours.recipe_namespace_id = ours_namespace_id AND ours.recipe_id = ours_id AND ours.step_namespace_id = theirs.step_namespace_id AND ours.step_id = theirs.step_id AND ours.used_recipe_namespace_id = theirs.used_recipe_namespace_id AND ours.used_recipe_id = theirs.used_recipe_id AND ours.organization_namespace_id = theirs.organization_namespace_id AND ours.organization_id = theirs.organization_id)
     AND (EXISTS (SELECT 1 FROM public.recipe_steps followed WHERE followed.recipe_namespace_id = ours_namespace_id AND followed.recipe_id = ours_id AND followed.namespace_id = theirs.step_namespace_id AND followed.id = theirs.step_id));
   IF expected > 0 THEN
-    INSERT INTO public.recipe_step_recipes (recipe_namespace_id, recipe_id, step_namespace_id, step_id, used_recipe_namespace_id, used_recipe_id, root_kind, organization_namespace_id, organization_id, factor)
-    SELECT ours_namespace_id, ours_id, theirs.step_namespace_id, theirs.step_id, theirs.used_recipe_namespace_id, theirs.used_recipe_id, ours_kind, theirs.organization_namespace_id, theirs.organization_id, theirs.factor
+    INSERT INTO public.recipe_step_recipes (recipe_namespace_id, recipe_id, step_namespace_id, step_id, used_recipe_namespace_id, used_recipe_id, root_kind, organization_namespace_id, organization_id, factor, used_step_namespace_id, used_step_id)
+    SELECT ours_namespace_id, ours_id, theirs.step_namespace_id, theirs.step_id, theirs.used_recipe_namespace_id, theirs.used_recipe_id, ours_kind, theirs.organization_namespace_id, theirs.organization_id, theirs.factor, theirs.used_step_namespace_id, theirs.used_step_id
     FROM public.recipe_step_recipes theirs WHERE theirs.recipe_namespace_id = theirs_namespace_id AND theirs.recipe_id = theirs_id
     AND NOT EXISTS (SELECT 1 FROM public.recipe_step_recipes base WHERE base.recipe_namespace_id = base_namespace_id AND base.recipe_id = base_id AND base.step_namespace_id = theirs.step_namespace_id AND base.step_id = theirs.step_id AND base.used_recipe_namespace_id = theirs.used_recipe_namespace_id AND base.used_recipe_id = theirs.used_recipe_id AND base.organization_namespace_id = theirs.organization_namespace_id AND base.organization_id = theirs.organization_id)
     AND NOT EXISTS (SELECT 1 FROM public.recipe_step_recipes ours WHERE ours.recipe_namespace_id = ours_namespace_id AND ours.recipe_id = ours_id AND ours.step_namespace_id = theirs.step_namespace_id AND ours.step_id = theirs.step_id AND ours.used_recipe_namespace_id = theirs.used_recipe_namespace_id AND ours.used_recipe_id = theirs.used_recipe_id AND ours.organization_namespace_id = theirs.organization_namespace_id AND ours.organization_id = theirs.organization_id)
@@ -1281,11 +1288,17 @@ BEGIN
     END IF;
   END IF;
   SELECT count(*) INTO expected FROM public.recipe_step_recipes ours, public.recipe_step_recipes theirs, public.recipe_step_recipes base WHERE ours.recipe_namespace_id = ours_namespace_id AND ours.recipe_id = ours_id AND theirs.recipe_namespace_id = theirs_namespace_id AND theirs.recipe_id = theirs_id AND base.recipe_namespace_id = base_namespace_id AND base.recipe_id = base_id AND theirs.step_namespace_id = ours.step_namespace_id AND theirs.step_id = ours.step_id AND theirs.used_recipe_namespace_id = ours.used_recipe_namespace_id AND theirs.used_recipe_id = ours.used_recipe_id AND theirs.organization_namespace_id = ours.organization_namespace_id AND theirs.organization_id = ours.organization_id AND base.step_namespace_id = ours.step_namespace_id AND base.step_id = ours.step_id AND base.used_recipe_namespace_id = ours.used_recipe_namespace_id AND base.used_recipe_id = ours.used_recipe_id AND base.organization_namespace_id = ours.organization_namespace_id AND base.organization_id = ours.organization_id
-    AND ((theirs.factor IS DISTINCT FROM base.factor AND ours.factor IS NOT DISTINCT FROM base.factor));
+    AND ((theirs.factor IS DISTINCT FROM base.factor AND ours.factor IS NOT DISTINCT FROM base.factor)
+      OR (theirs.used_step_namespace_id IS DISTINCT FROM base.used_step_namespace_id AND ours.used_step_namespace_id IS NOT DISTINCT FROM base.used_step_namespace_id)
+      OR (theirs.used_step_id IS DISTINCT FROM base.used_step_id AND ours.used_step_id IS NOT DISTINCT FROM base.used_step_id));
   IF expected > 0 THEN
-    UPDATE public.recipe_step_recipes ours SET factor = CASE WHEN (theirs.factor IS DISTINCT FROM base.factor AND ours.factor IS NOT DISTINCT FROM base.factor) THEN theirs.factor ELSE ours.factor END
+    UPDATE public.recipe_step_recipes ours SET factor = CASE WHEN (theirs.factor IS DISTINCT FROM base.factor AND ours.factor IS NOT DISTINCT FROM base.factor) THEN theirs.factor ELSE ours.factor END,
+      used_step_namespace_id = CASE WHEN (theirs.used_step_namespace_id IS DISTINCT FROM base.used_step_namespace_id AND ours.used_step_namespace_id IS NOT DISTINCT FROM base.used_step_namespace_id) THEN theirs.used_step_namespace_id ELSE ours.used_step_namespace_id END,
+      used_step_id = CASE WHEN (theirs.used_step_id IS DISTINCT FROM base.used_step_id AND ours.used_step_id IS NOT DISTINCT FROM base.used_step_id) THEN theirs.used_step_id ELSE ours.used_step_id END
     FROM public.recipe_step_recipes theirs, public.recipe_step_recipes base WHERE ours.recipe_namespace_id = ours_namespace_id AND ours.recipe_id = ours_id AND theirs.recipe_namespace_id = theirs_namespace_id AND theirs.recipe_id = theirs_id AND base.recipe_namespace_id = base_namespace_id AND base.recipe_id = base_id AND theirs.step_namespace_id = ours.step_namespace_id AND theirs.step_id = ours.step_id AND theirs.used_recipe_namespace_id = ours.used_recipe_namespace_id AND theirs.used_recipe_id = ours.used_recipe_id AND theirs.organization_namespace_id = ours.organization_namespace_id AND theirs.organization_id = ours.organization_id AND base.step_namespace_id = ours.step_namespace_id AND base.step_id = ours.step_id AND base.used_recipe_namespace_id = ours.used_recipe_namespace_id AND base.used_recipe_id = ours.used_recipe_id AND base.organization_namespace_id = ours.organization_namespace_id AND base.organization_id = ours.organization_id
-    AND ((theirs.factor IS DISTINCT FROM base.factor AND ours.factor IS NOT DISTINCT FROM base.factor));
+    AND ((theirs.factor IS DISTINCT FROM base.factor AND ours.factor IS NOT DISTINCT FROM base.factor)
+      OR (theirs.used_step_namespace_id IS DISTINCT FROM base.used_step_namespace_id AND ours.used_step_namespace_id IS NOT DISTINCT FROM base.used_step_namespace_id)
+      OR (theirs.used_step_id IS DISTINCT FROM base.used_step_id AND ours.used_step_id IS NOT DISTINCT FROM base.used_step_id));
     GET DIAGNOSTICS written = ROW_COUNT;
     IF written <> expected THEN
       RAISE EXCEPTION 'the caller may not write every merged row of %', 'recipe_step_recipes' USING ERRCODE = 'insufficient_privilege';
@@ -1293,11 +1306,11 @@ BEGIN
   END IF;
   SELECT count(*) INTO expected FROM public.recipe_step_recipes ours, public.recipe_step_recipes base WHERE ours.recipe_namespace_id = ours_namespace_id AND ours.recipe_id = ours_id AND base.recipe_namespace_id = base_namespace_id AND base.recipe_id = base_id AND base.step_namespace_id = ours.step_namespace_id AND base.step_id = ours.step_id AND base.used_recipe_namespace_id = ours.used_recipe_namespace_id AND base.used_recipe_id = ours.used_recipe_id AND base.organization_namespace_id = ours.organization_namespace_id AND base.organization_id = ours.organization_id
     AND NOT EXISTS (SELECT 1 FROM public.recipe_step_recipes theirs WHERE theirs.recipe_namespace_id = theirs_namespace_id AND theirs.recipe_id = theirs_id AND theirs.step_namespace_id = ours.step_namespace_id AND theirs.step_id = ours.step_id AND theirs.used_recipe_namespace_id = ours.used_recipe_namespace_id AND theirs.used_recipe_id = ours.used_recipe_id AND theirs.organization_namespace_id = ours.organization_namespace_id AND theirs.organization_id = ours.organization_id)
-    AND (ours.factor) IS NOT DISTINCT FROM (base.factor);
+    AND (ours.factor, ours.used_step_namespace_id, ours.used_step_id) IS NOT DISTINCT FROM (base.factor, base.used_step_namespace_id, base.used_step_id);
   IF expected > 0 THEN
     DELETE FROM public.recipe_step_recipes ours USING public.recipe_step_recipes base WHERE ours.recipe_namespace_id = ours_namespace_id AND ours.recipe_id = ours_id AND base.recipe_namespace_id = base_namespace_id AND base.recipe_id = base_id AND base.step_namespace_id = ours.step_namespace_id AND base.step_id = ours.step_id AND base.used_recipe_namespace_id = ours.used_recipe_namespace_id AND base.used_recipe_id = ours.used_recipe_id AND base.organization_namespace_id = ours.organization_namespace_id AND base.organization_id = ours.organization_id
     AND NOT EXISTS (SELECT 1 FROM public.recipe_step_recipes theirs WHERE theirs.recipe_namespace_id = theirs_namespace_id AND theirs.recipe_id = theirs_id AND theirs.step_namespace_id = ours.step_namespace_id AND theirs.step_id = ours.step_id AND theirs.used_recipe_namespace_id = ours.used_recipe_namespace_id AND theirs.used_recipe_id = ours.used_recipe_id AND theirs.organization_namespace_id = ours.organization_namespace_id AND theirs.organization_id = ours.organization_id)
-    AND (ours.factor) IS NOT DISTINCT FROM (base.factor);
+    AND (ours.factor, ours.used_step_namespace_id, ours.used_step_id) IS NOT DISTINCT FROM (base.factor, base.used_step_namespace_id, base.used_step_id);
     GET DIAGNOSTICS written = ROW_COUNT;
     IF written <> expected THEN
       RAISE EXCEPTION 'the caller may not write every merged row of %', 'recipe_step_recipes' USING ERRCODE = 'insufficient_privilege';
@@ -1393,13 +1406,13 @@ GRANT EXECUTE ON FUNCTION public.merge_recipes(UUID, UUID, UUID, UUID, UUID, UUI
 CREATE FUNCTION public.divergences_recipes(ours_namespace_id UUID, ours_id UUID, theirs_namespace_id UUID, theirs_id UUID, base_namespace_id UUID, base_id UUID) RETURNS TABLE (table_name TEXT, row_key TEXT[], column_name TEXT)
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   WITH compared_7 AS (
-    SELECT * FROM (SELECT base.step_namespace_id AS b_step_namespace_id, base.step_id AS b_step_id, base.used_recipe_namespace_id AS b_used_recipe_namespace_id, base.used_recipe_id AS b_used_recipe_id, base.factor AS b_factor, TRUE AS base_present FROM public.recipe_step_recipes base WHERE base.recipe_namespace_id = base_namespace_id AND base.recipe_id = base_id) base
-    FULL JOIN (SELECT theirs.step_namespace_id AS t_step_namespace_id, theirs.step_id AS t_step_id, theirs.used_recipe_namespace_id AS t_used_recipe_namespace_id, theirs.used_recipe_id AS t_used_recipe_id, theirs.factor AS t_factor, TRUE AS theirs_present FROM public.recipe_step_recipes theirs WHERE theirs.recipe_namespace_id = theirs_namespace_id AND theirs.recipe_id = theirs_id) theirs ON b_step_namespace_id = t_step_namespace_id AND b_step_id = t_step_id AND b_used_recipe_namespace_id = t_used_recipe_namespace_id AND b_used_recipe_id = t_used_recipe_id
-    FULL JOIN (SELECT ours.step_namespace_id AS o_step_namespace_id, ours.step_id AS o_step_id, ours.used_recipe_namespace_id AS o_used_recipe_namespace_id, ours.used_recipe_id AS o_used_recipe_id, ours.factor AS o_factor, TRUE AS ours_present FROM public.recipe_step_recipes ours WHERE ours.recipe_namespace_id = ours_namespace_id AND ours.recipe_id = ours_id) ours ON coalesce(b_step_namespace_id, t_step_namespace_id) = o_step_namespace_id AND coalesce(b_step_id, t_step_id) = o_step_id AND coalesce(b_used_recipe_namespace_id, t_used_recipe_namespace_id) = o_used_recipe_namespace_id AND coalesce(b_used_recipe_id, t_used_recipe_id) = o_used_recipe_id
+    SELECT * FROM (SELECT base.step_namespace_id AS b_step_namespace_id, base.step_id AS b_step_id, base.used_recipe_namespace_id AS b_used_recipe_namespace_id, base.used_recipe_id AS b_used_recipe_id, base.factor AS b_factor, base.used_step_namespace_id AS b_used_step_namespace_id, base.used_step_id AS b_used_step_id, TRUE AS base_present FROM public.recipe_step_recipes base WHERE base.recipe_namespace_id = base_namespace_id AND base.recipe_id = base_id) base
+    FULL JOIN (SELECT theirs.step_namespace_id AS t_step_namespace_id, theirs.step_id AS t_step_id, theirs.used_recipe_namespace_id AS t_used_recipe_namespace_id, theirs.used_recipe_id AS t_used_recipe_id, theirs.factor AS t_factor, theirs.used_step_namespace_id AS t_used_step_namespace_id, theirs.used_step_id AS t_used_step_id, TRUE AS theirs_present FROM public.recipe_step_recipes theirs WHERE theirs.recipe_namespace_id = theirs_namespace_id AND theirs.recipe_id = theirs_id) theirs ON b_step_namespace_id = t_step_namespace_id AND b_step_id = t_step_id AND b_used_recipe_namespace_id = t_used_recipe_namespace_id AND b_used_recipe_id = t_used_recipe_id
+    FULL JOIN (SELECT ours.step_namespace_id AS o_step_namespace_id, ours.step_id AS o_step_id, ours.used_recipe_namespace_id AS o_used_recipe_namespace_id, ours.used_recipe_id AS o_used_recipe_id, ours.factor AS o_factor, ours.used_step_namespace_id AS o_used_step_namespace_id, ours.used_step_id AS o_used_step_id, TRUE AS ours_present FROM public.recipe_step_recipes ours WHERE ours.recipe_namespace_id = ours_namespace_id AND ours.recipe_id = ours_id) ours ON coalesce(b_step_namespace_id, t_step_namespace_id) = o_step_namespace_id AND coalesce(b_step_id, t_step_id) = o_step_id AND coalesce(b_used_recipe_namespace_id, t_used_recipe_namespace_id) = o_used_recipe_namespace_id AND coalesce(b_used_recipe_id, t_used_recipe_id) = o_used_recipe_id
   ),
   decided_7 AS (
-    SELECT compared.*, ours_present IS TRUE AND (base_present IS NULL OR theirs_present IS TRUE OR (o_factor) IS DISTINCT FROM (b_factor)) AS stays,
-      (t_factor) IS DISTINCT FROM (b_factor) AS wanted
+    SELECT compared.*, ours_present IS TRUE AND (base_present IS NULL OR theirs_present IS TRUE OR (o_factor, o_used_step_namespace_id, o_used_step_id) IS DISTINCT FROM (b_factor, b_used_step_namespace_id, b_used_step_id)) AS stays,
+      (t_factor, t_used_step_namespace_id, t_used_step_id) IS DISTINCT FROM (b_factor, b_used_step_namespace_id, b_used_step_id) AS wanted
     FROM compared_7 compared
   ),
   compared_6 AS (
@@ -1418,7 +1431,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   ),
   decided_5 AS (
     SELECT compared.*, ours_present IS TRUE AND (base_present IS NULL OR theirs_present IS TRUE OR (o_instruction, o_duration, o_kitchen_namespace_id, o_kitchen_id) IS DISTINCT FROM (b_instruction, b_duration, b_kitchen_namespace_id, b_kitchen_id) OR EXISTS (SELECT 1 FROM decided_6 held WHERE held.stays AND held.o_earlier_step_namespace_id = compared.o_namespace_id AND held.o_earlier_step_id = compared.o_id) OR EXISTS (SELECT 1 FROM decided_6 held WHERE held.stays AND held.o_later_step_namespace_id = compared.o_namespace_id AND held.o_later_step_id = compared.o_id) OR EXISTS (SELECT 1 FROM decided_7 held WHERE held.stays AND held.o_step_namespace_id = compared.o_namespace_id AND held.o_step_id = compared.o_id)) AS stays,
-      (t_instruction, t_duration, t_kitchen_namespace_id, t_kitchen_id) IS DISTINCT FROM (b_instruction, b_duration, b_kitchen_namespace_id, b_kitchen_id) OR EXISTS (SELECT 1 FROM compared_6 held WHERE held.theirs_present AND (held.base_present IS NULL) AND held.t_earlier_step_namespace_id = compared.t_namespace_id AND held.t_earlier_step_id = compared.t_id) OR EXISTS (SELECT 1 FROM compared_6 held WHERE held.theirs_present AND (held.base_present IS NULL) AND held.t_later_step_namespace_id = compared.t_namespace_id AND held.t_later_step_id = compared.t_id) OR EXISTS (SELECT 1 FROM compared_7 held WHERE held.theirs_present AND (held.base_present IS NULL OR (t_factor) IS DISTINCT FROM (b_factor)) AND held.t_step_namespace_id = compared.t_namespace_id AND held.t_step_id = compared.t_id) AS wanted
+      (t_instruction, t_duration, t_kitchen_namespace_id, t_kitchen_id) IS DISTINCT FROM (b_instruction, b_duration, b_kitchen_namespace_id, b_kitchen_id) OR EXISTS (SELECT 1 FROM compared_6 held WHERE held.theirs_present AND (held.base_present IS NULL) AND held.t_earlier_step_namespace_id = compared.t_namespace_id AND held.t_earlier_step_id = compared.t_id) OR EXISTS (SELECT 1 FROM compared_6 held WHERE held.theirs_present AND (held.base_present IS NULL) AND held.t_later_step_namespace_id = compared.t_namespace_id AND held.t_later_step_id = compared.t_id) OR EXISTS (SELECT 1 FROM compared_7 held WHERE held.theirs_present AND (held.base_present IS NULL OR (t_factor, t_used_step_namespace_id, t_used_step_id) IS DISTINCT FROM (b_factor, b_used_step_namespace_id, b_used_step_id)) AND held.t_step_namespace_id = compared.t_namespace_id AND held.t_step_id = compared.t_id) AS wanted
     FROM compared_5 compared
   ),
   compared_4 AS (
@@ -1524,7 +1537,9 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   WHERE base_present AND ((theirs_present IS NULL AND stays) OR (ours_present IS NULL AND theirs_present AND wanted))
   UNION ALL
   SELECT 'recipe_step_recipes', ARRAY[coalesce(o_step_namespace_id, t_step_namespace_id, b_step_namespace_id)::TEXT, coalesce(o_step_id, t_step_id, b_step_id)::TEXT, coalesce(o_used_recipe_namespace_id, t_used_recipe_namespace_id, b_used_recipe_namespace_id)::TEXT, coalesce(o_used_recipe_id, t_used_recipe_id, b_used_recipe_id)::TEXT], cell.column_name FROM decided_7
-  CROSS JOIN LATERAL (VALUES ('factor', t_factor IS DISTINCT FROM o_factor AND (base_present IS NULL OR (t_factor IS DISTINCT FROM b_factor AND o_factor IS DISTINCT FROM b_factor)))) cell (column_name, diverges)
+  CROSS JOIN LATERAL (VALUES ('factor', t_factor IS DISTINCT FROM o_factor AND (base_present IS NULL OR (t_factor IS DISTINCT FROM b_factor AND o_factor IS DISTINCT FROM b_factor))),
+    ('used_step_namespace_id', t_used_step_namespace_id IS DISTINCT FROM o_used_step_namespace_id AND (base_present IS NULL OR (t_used_step_namespace_id IS DISTINCT FROM b_used_step_namespace_id AND o_used_step_namespace_id IS DISTINCT FROM b_used_step_namespace_id))),
+    ('used_step_id', t_used_step_id IS DISTINCT FROM o_used_step_id AND (base_present IS NULL OR (t_used_step_id IS DISTINCT FROM b_used_step_id AND o_used_step_id IS DISTINCT FROM b_used_step_id)))) cell (column_name, diverges)
   WHERE theirs_present AND ours_present AND cell.diverges
 $$;
 REVOKE EXECUTE ON FUNCTION public.divergences_recipes(UUID, UUID, UUID, UUID, UUID, UUID) FROM PUBLIC;
@@ -1742,7 +1757,7 @@ BEGIN
       OR EXISTS (SELECT 1 FROM public.recipe_step_orders added WHERE added.recipe_namespace_id = base_now.namespace_id AND added.recipe_id = base_now.id AND added.recipe_namespace_id = theirs.recipe_namespace_id AND added.recipe_id = theirs.recipe_id AND added.later_step_namespace_id = theirs.namespace_id AND added.later_step_id = theirs.id
         AND NOT EXISTS (SELECT 1 FROM public.recipe_step_orders kept WHERE kept.recipe_namespace_id = earlier.namespace_id AND kept.recipe_id = earlier.id AND kept.earlier_step_namespace_id = added.earlier_step_namespace_id AND kept.earlier_step_id = added.earlier_step_id AND kept.later_step_namespace_id = added.later_step_namespace_id AND kept.later_step_id = added.later_step_id AND kept.organization_namespace_id = added.organization_namespace_id AND kept.organization_id = added.organization_id))
       OR EXISTS (SELECT 1 FROM public.recipe_step_recipes added WHERE added.recipe_namespace_id = base_now.namespace_id AND added.recipe_id = base_now.id AND added.recipe_namespace_id = theirs.recipe_namespace_id AND added.recipe_id = theirs.recipe_id AND added.step_namespace_id = theirs.namespace_id AND added.step_id = theirs.id
-        AND NOT EXISTS (SELECT 1 FROM public.recipe_step_recipes kept WHERE kept.recipe_namespace_id = earlier.namespace_id AND kept.recipe_id = earlier.id AND kept.step_namespace_id = added.step_namespace_id AND kept.step_id = added.step_id AND kept.used_recipe_namespace_id = added.used_recipe_namespace_id AND kept.used_recipe_id = added.used_recipe_id AND kept.organization_namespace_id = added.organization_namespace_id AND kept.organization_id = added.organization_id AND (kept.factor) IS NOT DISTINCT FROM (added.factor)))))
+        AND NOT EXISTS (SELECT 1 FROM public.recipe_step_recipes kept WHERE kept.recipe_namespace_id = earlier.namespace_id AND kept.recipe_id = earlier.id AND kept.step_namespace_id = added.step_namespace_id AND kept.step_id = added.step_id AND kept.used_recipe_namespace_id = added.used_recipe_namespace_id AND kept.used_recipe_id = added.used_recipe_id AND kept.organization_namespace_id = added.organization_namespace_id AND kept.organization_id = added.organization_id AND (kept.factor, kept.used_step_namespace_id, kept.used_step_id) IS NOT DISTINCT FROM (added.factor, added.used_step_namespace_id, added.used_step_id)))))
     OR (theirs.organization_namespace_id IS NOT NULL AND ours.organization_namespace_id IS NOT NULL AND ((theirs.instruction IS DISTINCT FROM ours.instruction AND (base.organization_namespace_id IS NULL OR (theirs.instruction IS DISTINCT FROM base.instruction AND ours.instruction IS DISTINCT FROM base.instruction)))
       OR (theirs.duration IS DISTINCT FROM ours.duration AND (base.organization_namespace_id IS NULL OR (theirs.duration IS DISTINCT FROM base.duration AND ours.duration IS DISTINCT FROM base.duration)))
       OR (theirs.kitchen_namespace_id IS DISTINCT FROM ours.kitchen_namespace_id AND (base.organization_namespace_id IS NULL OR (theirs.kitchen_namespace_id IS DISTINCT FROM base.kitchen_namespace_id AND ours.kitchen_namespace_id IS DISTINCT FROM base.kitchen_namespace_id)))
@@ -1753,14 +1768,16 @@ BEGIN
   WHERE (base.organization_namespace_id IS NOT NULL AND theirs.organization_namespace_id IS NULL AND ours.organization_namespace_id IS NOT NULL)) THEN
     RAISE EXCEPTION 'fork % and its live row disagree on a row of %, which holds no conflict', fork.id, 'recipe_step_orders' USING ERRCODE = 'object_not_in_prerequisite_state';
   END IF;
-  INSERT INTO public.recipe_step_recipes_conflicts (recipe_namespace_id, recipe_id, step_namespace_id, step_id, used_recipe_namespace_id, used_recipe_id, organization_namespace_id, organization_id, base_present, live_present, fork_present, base_factor, live_factor, fork_factor)
-  SELECT fork.namespace_id, fork.id, coalesce(ours.step_namespace_id, theirs.step_namespace_id, base.step_namespace_id), coalesce(ours.step_id, theirs.step_id, base.step_id), coalesce(ours.used_recipe_namespace_id, theirs.used_recipe_namespace_id, base.used_recipe_namespace_id), coalesce(ours.used_recipe_id, theirs.used_recipe_id, base.used_recipe_id), coalesce(ours.organization_namespace_id, theirs.organization_namespace_id, base.organization_namespace_id), coalesce(ours.organization_id, theirs.organization_id, base.organization_id), base.organization_namespace_id IS NOT NULL, theirs.organization_namespace_id IS NOT NULL, ours.organization_namespace_id IS NOT NULL, base.factor, theirs.factor, ours.factor
+  INSERT INTO public.recipe_step_recipes_conflicts (recipe_namespace_id, recipe_id, step_namespace_id, step_id, used_recipe_namespace_id, used_recipe_id, organization_namespace_id, organization_id, base_present, live_present, fork_present, base_factor, base_used_step_namespace_id, base_used_step_id, live_factor, live_used_step_namespace_id, live_used_step_id, fork_factor, fork_used_step_namespace_id, fork_used_step_id)
+  SELECT fork.namespace_id, fork.id, coalesce(ours.step_namespace_id, theirs.step_namespace_id, base.step_namespace_id), coalesce(ours.step_id, theirs.step_id, base.step_id), coalesce(ours.used_recipe_namespace_id, theirs.used_recipe_namespace_id, base.used_recipe_namespace_id), coalesce(ours.used_recipe_id, theirs.used_recipe_id, base.used_recipe_id), coalesce(ours.organization_namespace_id, theirs.organization_namespace_id, base.organization_namespace_id), coalesce(ours.organization_id, theirs.organization_id, base.organization_id), base.organization_namespace_id IS NOT NULL, theirs.organization_namespace_id IS NOT NULL, ours.organization_namespace_id IS NOT NULL, base.factor, base.used_step_namespace_id, base.used_step_id, theirs.factor, theirs.used_step_namespace_id, theirs.used_step_id, ours.factor, ours.used_step_namespace_id, ours.used_step_id
   FROM (SELECT * FROM public.recipe_step_recipes held WHERE held.recipe_namespace_id = earlier.namespace_id AND held.recipe_id = earlier.id) base
   FULL JOIN (SELECT * FROM public.recipe_step_recipes held WHERE held.recipe_namespace_id = base_now.namespace_id AND held.recipe_id = base_now.id) theirs ON base.step_namespace_id = theirs.step_namespace_id AND base.step_id = theirs.step_id AND base.used_recipe_namespace_id = theirs.used_recipe_namespace_id AND base.used_recipe_id = theirs.used_recipe_id AND base.organization_namespace_id = theirs.organization_namespace_id AND base.organization_id = theirs.organization_id
   FULL JOIN (SELECT * FROM public.recipe_step_recipes held WHERE held.recipe_namespace_id = fork.namespace_id AND held.recipe_id = fork.id) ours ON coalesce(base.step_namespace_id, theirs.step_namespace_id) = ours.step_namespace_id AND coalesce(base.step_id, theirs.step_id) = ours.step_id AND coalesce(base.used_recipe_namespace_id, theirs.used_recipe_namespace_id) = ours.used_recipe_namespace_id AND coalesce(base.used_recipe_id, theirs.used_recipe_id) = ours.used_recipe_id
   WHERE (base.organization_namespace_id IS NOT NULL AND theirs.organization_namespace_id IS NULL AND ours.organization_namespace_id IS NOT NULL)
-    OR (base.organization_namespace_id IS NOT NULL AND theirs.organization_namespace_id IS NOT NULL AND ours.organization_namespace_id IS NULL AND ((theirs.factor) IS DISTINCT FROM (base.factor)))
-    OR (theirs.organization_namespace_id IS NOT NULL AND ours.organization_namespace_id IS NOT NULL AND ((theirs.factor IS DISTINCT FROM ours.factor AND (base.organization_namespace_id IS NULL OR (theirs.factor IS DISTINCT FROM base.factor AND ours.factor IS DISTINCT FROM base.factor)))));
+    OR (base.organization_namespace_id IS NOT NULL AND theirs.organization_namespace_id IS NOT NULL AND ours.organization_namespace_id IS NULL AND ((theirs.factor, theirs.used_step_namespace_id, theirs.used_step_id) IS DISTINCT FROM (base.factor, base.used_step_namespace_id, base.used_step_id)))
+    OR (theirs.organization_namespace_id IS NOT NULL AND ours.organization_namespace_id IS NOT NULL AND ((theirs.factor IS DISTINCT FROM ours.factor AND (base.organization_namespace_id IS NULL OR (theirs.factor IS DISTINCT FROM base.factor AND ours.factor IS DISTINCT FROM base.factor)))
+      OR (theirs.used_step_namespace_id IS DISTINCT FROM ours.used_step_namespace_id AND (base.organization_namespace_id IS NULL OR (theirs.used_step_namespace_id IS DISTINCT FROM base.used_step_namespace_id AND ours.used_step_namespace_id IS DISTINCT FROM base.used_step_namespace_id)))
+      OR (theirs.used_step_id IS DISTINCT FROM ours.used_step_id AND (base.organization_namespace_id IS NULL OR (theirs.used_step_id IS DISTINCT FROM base.used_step_id AND ours.used_step_id IS DISTINCT FROM base.used_step_id)))));
   PERFORM authz_private.delete_unused_savepoints(fork.namespace_id, fork.id);
 END
 $$;
@@ -1810,8 +1827,8 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
     OR EXISTS (SELECT namespace_id, id, instruction, duration, kitchen_namespace_id, kitchen_id FROM public.recipe_steps held WHERE held.recipe_namespace_id = $3 AND held.recipe_id = $4 EXCEPT SELECT namespace_id, id, instruction, duration, kitchen_namespace_id, kitchen_id FROM public.recipe_steps held WHERE held.recipe_namespace_id = $1 AND held.recipe_id = $2)
     OR EXISTS (SELECT earlier_step_namespace_id, earlier_step_id, later_step_namespace_id, later_step_id FROM public.recipe_step_orders held WHERE held.recipe_namespace_id = $1 AND held.recipe_id = $2 EXCEPT SELECT earlier_step_namespace_id, earlier_step_id, later_step_namespace_id, later_step_id FROM public.recipe_step_orders held WHERE held.recipe_namespace_id = $3 AND held.recipe_id = $4)
     OR EXISTS (SELECT earlier_step_namespace_id, earlier_step_id, later_step_namespace_id, later_step_id FROM public.recipe_step_orders held WHERE held.recipe_namespace_id = $3 AND held.recipe_id = $4 EXCEPT SELECT earlier_step_namespace_id, earlier_step_id, later_step_namespace_id, later_step_id FROM public.recipe_step_orders held WHERE held.recipe_namespace_id = $1 AND held.recipe_id = $2)
-    OR EXISTS (SELECT step_namespace_id, step_id, used_recipe_namespace_id, used_recipe_id, factor FROM public.recipe_step_recipes held WHERE held.recipe_namespace_id = $1 AND held.recipe_id = $2 EXCEPT SELECT step_namespace_id, step_id, used_recipe_namespace_id, used_recipe_id, factor FROM public.recipe_step_recipes held WHERE held.recipe_namespace_id = $3 AND held.recipe_id = $4)
-    OR EXISTS (SELECT step_namespace_id, step_id, used_recipe_namespace_id, used_recipe_id, factor FROM public.recipe_step_recipes held WHERE held.recipe_namespace_id = $3 AND held.recipe_id = $4 EXCEPT SELECT step_namespace_id, step_id, used_recipe_namespace_id, used_recipe_id, factor FROM public.recipe_step_recipes held WHERE held.recipe_namespace_id = $1 AND held.recipe_id = $2)
+    OR EXISTS (SELECT step_namespace_id, step_id, used_recipe_namespace_id, used_recipe_id, factor, used_step_namespace_id, used_step_id FROM public.recipe_step_recipes held WHERE held.recipe_namespace_id = $1 AND held.recipe_id = $2 EXCEPT SELECT step_namespace_id, step_id, used_recipe_namespace_id, used_recipe_id, factor, used_step_namespace_id, used_step_id FROM public.recipe_step_recipes held WHERE held.recipe_namespace_id = $3 AND held.recipe_id = $4)
+    OR EXISTS (SELECT step_namespace_id, step_id, used_recipe_namespace_id, used_recipe_id, factor, used_step_namespace_id, used_step_id FROM public.recipe_step_recipes held WHERE held.recipe_namespace_id = $3 AND held.recipe_id = $4 EXCEPT SELECT step_namespace_id, step_id, used_recipe_namespace_id, used_recipe_id, factor, used_step_namespace_id, used_step_id FROM public.recipe_step_recipes held WHERE held.recipe_namespace_id = $1 AND held.recipe_id = $2)
 $$;
 ALTER FUNCTION public.changed_recipes(UUID, UUID, UUID, UUID) OWNER TO authz_freezer;
 REVOKE EXECUTE ON FUNCTION public.changed_recipes(UUID, UUID, UUID, UUID) FROM PUBLIC;
@@ -1858,7 +1875,7 @@ BEGIN
     WITH ours AS (
       DELETE FROM public.recipe_step_recipes old WHERE old.recipe_namespace_id = moved_namespace_id AND old.recipe_id = moved_id AND ((old.used_recipe_namespace_id, old.used_recipe_id) IN (SELECT * FROM unnest(named_namespaces, named_ids))) RETURNING old.*
     )
-    INSERT INTO public.recipe_step_recipes (recipe_namespace_id, recipe_id, step_namespace_id, step_id, used_recipe_namespace_id, used_recipe_id, root_kind, organization_namespace_id, organization_id, factor) SELECT ours.recipe_namespace_id, ours.recipe_id, ours.step_namespace_id, ours.step_id, coalesce(newest_0.namespace_id, ours.used_recipe_namespace_id), coalesce(newest_0.id, ours.used_recipe_id), ours.root_kind, ours.organization_namespace_id, ours.organization_id, ours.factor FROM ours
+    INSERT INTO public.recipe_step_recipes (recipe_namespace_id, recipe_id, step_namespace_id, step_id, used_recipe_namespace_id, used_recipe_id, root_kind, organization_namespace_id, organization_id, factor, used_step_namespace_id, used_step_id) SELECT ours.recipe_namespace_id, ours.recipe_id, ours.step_namespace_id, ours.step_id, coalesce(newest_0.namespace_id, ours.used_recipe_namespace_id), coalesce(newest_0.id, ours.used_recipe_id), ours.root_kind, ours.organization_namespace_id, ours.organization_id, ours.factor, ours.used_step_namespace_id, ours.used_step_id FROM ours
     LEFT JOIN unnest(named_namespaces, named_ids, newest_namespaces, newest_ids)
       newest_0 (named_namespace_id, named_id, namespace_id, id)
       ON (newest_0.named_namespace_id, newest_0.named_id) = (ours.used_recipe_namespace_id, ours.used_recipe_id);

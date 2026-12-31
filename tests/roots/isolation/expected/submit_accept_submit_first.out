@@ -1,0 +1,20 @@
+Parsed test spec with 3 sessions
+
+starting permutation: submit_begin submit accept submit_commit held
+step submit_begin: BEGIN;
+step submit: SELECT count(*) FROM submit_recipes(specs.namespace(), '60000000-0000-7000-8000-000000000001', ARRAY[]::uuid[], ARRAY[]::uuid[], ARRAY[]::uuid[]);
+count
+-----
+    1
+(1 row)
+
+step accept: SELECT * FROM accept_recipes(specs.namespace(), '63000000-0000-7000-8000-000000000001'); <waiting ...>
+step submit_commit: COMMIT;
+step accept: <... completed>
+ERROR:  a newer proposal replaces proposal 63000000-0000-7000-8000-000000000001
+step held: SELECT (SELECT count(*) FROM proposals) AS proposals, (SELECT count(*) FROM submission_decisions) AS decisions;
+proposals|decisions
+---------+---------
+        2|        0
+(1 row)
+

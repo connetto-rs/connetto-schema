@@ -1,4 +1,4 @@
--- A reader of a menu reads the published recipe its course names, and the published recipe that one's step names.
+-- A request reaches the root it names among several. A reader of a menu reads the published recipe its course names, and the published recipe that one's step names.
 DO $$
 DECLARE
   admin CONSTANT UUID := '10000000-0000-7000-8000-000000000001';
@@ -42,6 +42,10 @@ BEGIN
   INSERT INTO "Menus".courses (menu_namespace_id, menu_id, namespace_id, id, organization_namespace_id, organization_id, recipe_namespace_id, recipe_id)
   VALUES (namespace, menu, namespace, step, namespace, organization, namespace, soup_revision),
     (namespace, menu, namespace, soup, namespace, organization, NULL, NULL);
+  PERFORM connetto_fork('order', namespace, menu, 9);
+  IF (SELECT count(*) FROM "Menus"."order" WHERE kind = 'fork') <> 1 THEN
+    RAISE EXCEPTION 'connetto_fork forks no menu';
+  END IF;
   RESET ROLE;
   INSERT INTO user_grants (resource_namespace_id, resource_id, resource_kind, organization_namespace_id, organization_id, user_id, role)
   VALUES (namespace, menu, 'ownable', namespace, organization, reader, 'reader');

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Runs the pgTAP files under tests/behaviour with pg_prove, the isolation specs under tests/isolation
-# with pg_isolation_regress, on each PostgreSQL major given (18 by default), the pgTAP files under
-# tests/roots on the slice roots/ generates for its fixture application, then the replica scenarios
-# under tests/replica on PostgreSQL 18.
+# with pg_isolation_regress, on each PostgreSQL major given (18 by default), the pgTAP files and
+# isolation specs under tests/roots on the slice roots/ generates for its fixture application, then
+# the replica scenarios under tests/replica on PostgreSQL 18.
 set -euo pipefail
 shopt -s nullglob
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
@@ -72,23 +72,25 @@ for major in "$@"; do
   done
   in_container pg_prove -d schema_roots_tests --failures "${roots[@]}"
 
-  specs=()
-  for spec in "$root"/tests/isolation/specs/*.spec; do
-    name=$(basename "$spec" .spec)
-    specs+=("$name")
-    psql -d postgres -c "CREATE DATABASE \"$name\" TEMPLATE schema_template"
-  done
+  psql -d schema_roots_tests -f /schema/tests/roots/isolation/setup.sql > /dev/null
+
   isolation="/usr/lib/postgresql/$major/lib/pgxs/src/test/isolation"
-  status=0
-  in_container mkdir -p /tmp/isolation
-  for name in "${specs[@]}"; do
-    in_container "$isolation/pg_isolation_regress" --use-existing --dbname="$name" \
-      --bindir="/usr/lib/postgresql/$major/bin" --inputdir=/schema/tests/isolation \
-      --outputdir="/tmp/isolation/$name" "$name" || status=$?
-    if ((status != 0)); then
-      in_container cat "/tmp/isolation/$name/regression.diffs" >&2
-      exit "$status"
-    fi
+  for suite in schema_template:tests/isolation schema_roots_tests:tests/roots/isolation; do
+    template=${suite%%:*}
+    directory=${suite#*:}
+    for spec in "$root/$directory"/specs/*.spec; do
+      name=$(basename "$spec" .spec)
+      psql -d postgres -c "CREATE DATABASE \"$name\" TEMPLATE $template"
+      status=0
+      in_container mkdir -p /tmp/isolation
+      in_container "$isolation/pg_isolation_regress" --use-existing --dbname="$name" \
+        --bindir="/usr/lib/postgresql/$major/bin" --inputdir="/schema/$directory" \
+        --outputdir="/tmp/isolation/$name" "$name" || status=$?
+      if ((status != 0)); then
+        in_container cat "/tmp/isolation/$name/regression.diffs" >&2
+        exit "$status"
+      fi
+    done
   done
 
   # The connetto layer applies on a copy of the core, so the core above runs without it.

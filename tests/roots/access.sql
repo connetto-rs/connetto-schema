@@ -2,7 +2,7 @@
 SET search_path = public, test_tools;
 BEGIN;
 \ir setup/recipes.sql
-SELECT plan(43);
+SELECT plan(45);
 
 -- Reads.
 SELECT pg_temp.act(:'admin');
@@ -85,6 +85,19 @@ SET ROLE authenticated;
 SELECT throws_ok(format($statement$INSERT INTO recipe_steps (recipe_namespace_id, recipe_id, namespace_id, id, organization_namespace_id, organization_id, instruction)
   VALUES (%L, %L, %L, 'b0000000-0000-7000-8000-000000000009', %L, %L, 'blend')$statement$,
   :'namespace', :'soup', :'author_namespace', :'namespace', :'organization'), '42501', NULL, 'a key only a fork holds is refused');
+RESET ROLE;
+
+-- A refresh writes back a step its fork lost, under the key only the fork's savepoint holds.
+DELETE FROM recipe_steps WHERE recipe_id = :'proposal' AND id = :'boil';
+DELETE FROM recipe_steps WHERE recipe_id = :'fork' AND id = :'boil';
+SELECT pg_temp.act(:'author');
+SET ROLE authenticated;
+SELECT throws_ok(format($statement$INSERT INTO recipe_steps (recipe_namespace_id, recipe_id, namespace_id, id, organization_namespace_id, organization_id, instruction)
+  VALUES (%L, %L, %L, %L, %L, %L, 'boil')$statement$, :'namespace', :'soup', :'namespace', :'boil', :'namespace', :'organization'),
+  '42501', NULL, 'a key only a savepoint holds is refused to the live recipe');
+SELECT lives_ok(format($statement$INSERT INTO recipe_steps (recipe_namespace_id, recipe_id, namespace_id, id, root_kind, organization_namespace_id, organization_id, instruction)
+  VALUES (%L, %L, %L, %L, 'fork', %L, %L, 'boil')$statement$, :'namespace', :'fork', :'namespace', :'boil', :'namespace', :'organization'),
+  'a fork''s creator restores a step under the key the fork''s savepoint holds');
 RESET ROLE;
 
 -- Root rows.

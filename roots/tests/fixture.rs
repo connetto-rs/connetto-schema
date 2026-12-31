@@ -81,6 +81,21 @@ fn fixture(lease: &Lease) -> Result<TestDatabase<'_>, Box<dyn Error>> {
     Ok(fixture)
 }
 
+/// The owner-rights functions a request runs.
+const REQUESTS: [&str; 11] = [
+    "fork_recipes",
+    "propose_recipes",
+    "dismiss_recipes",
+    "withdraw_recipes",
+    "open_acceptance_recipes",
+    "close_acceptance_recipes",
+    "open_refresh_recipes",
+    "close_refresh_recipes",
+    "freeze_recipes",
+    "open_publication",
+    "connetto_publication",
+];
+
 /// Excuses the findings the generated functions and the keys of the fixture
 /// keep on purpose.
 fn allow(constrainer: &mut DefaultConstrainer<PgDieselDatabase>) {
@@ -89,6 +104,18 @@ fn allow(constrainer: &mut DefaultConstrainer<PgDieselDatabase>) {
     constrainer.allow_function(
         "exposed_definer_over_protected_table",
         table("readable_recipes").with_schema("public", false),
+    );
+    // Each request refuses a caller without its role on the resource it names.
+    for request in REQUESTS {
+        constrainer.allow_function(
+            "exposed_definer_over_protected_table",
+            table(request).with_schema("public", false),
+        );
+    }
+    // Each item writes one table, so that one statement copies them all from one snapshot.
+    constrainer.allow_function(
+        "unused_cte",
+        table("copy_recipes").with_schema("public", false),
     );
     // A live row is pinned as `ownable` in a key onto its own table.
     constrainer.allow_column("homogeneous_column", table("recipes"), "live_kind");
@@ -280,7 +307,7 @@ fn leaving_delete_actions() -> [(&'static str, Finding); 3] {
 }
 
 /// Changes of the fixture beside the finding each adds.
-fn unusable_keys() -> [(&'static str, Finding); 11] {
+fn unusable_keys() -> [(&'static str, Finding); 10] {
     let table = || "public.recipe_steps".to_owned();
     let root = || "public.recipes".to_owned();
     [
@@ -325,20 +352,6 @@ fn unusable_keys() -> [(&'static str, Finding); 11] {
             },
         ),
         (
-            "ALTER TABLE recipe_step_recipes ALTER COLUMN used_recipe_kind DROP EXPRESSION",
-            Finding::ReferenceNotFrozen {
-                table: "public.recipe_step_recipes".to_owned(),
-                foreign_key: "recipe_step_recipes_used_recipe_fkey".to_owned(),
-            },
-        ),
-        (
-            "ALTER TABLE recipe_step_recipes DROP CONSTRAINT recipe_step_recipes_used_recipe_fkey",
-            Finding::MissingReference {
-                table: "public.recipe_step_recipes".to_owned(),
-                foreign_key: "recipe_step_recipes_used_recipe_fkey".to_owned(),
-            },
-        ),
-        (
             "ALTER TABLE recipe_steps ADD CONSTRAINT cyclic_fkey FOREIGN KEY
                (recipe_namespace_id, recipe_id, namespace_id, id, kitchen_namespace_id, kitchen_id)
                REFERENCES recipe_step_orders",
@@ -348,6 +361,15 @@ fn unusable_keys() -> [(&'static str, Finding); 11] {
                     "public.recipe_step_recipes".to_owned(),
                     table(),
                 ],
+            },
+        ),
+        (
+            "ALTER TABLE recipe_steps ADD COLUMN after_namespace_id UUID, ADD COLUMN after_id UUID,
+               ADD CONSTRAINT recipe_steps_after_fkey FOREIGN KEY (recipe_namespace_id, recipe_id, after_namespace_id, after_id)
+               REFERENCES recipe_steps (recipe_namespace_id, recipe_id, namespace_id, id) ON DELETE CASCADE",
+            Finding::DeleteActionWithinTable {
+                table: table(),
+                foreign_key: "recipe_steps_after_fkey".to_owned(),
             },
         ),
         (
@@ -373,6 +395,36 @@ fn unusable_keys() -> [(&'static str, Finding); 11] {
     ]
 }
 
+/// Changes of the references to a revision beside the finding each adds.
+fn unusable_references() -> [(&'static str, Finding); 3] {
+    [
+        (
+            "ALTER TABLE recipe_step_recipes ALTER COLUMN used_recipe_kind DROP EXPRESSION",
+            Finding::ReferenceNotFrozen {
+                table: "public.recipe_step_recipes".to_owned(),
+                foreign_key: "recipe_step_recipes_used_recipe_fkey".to_owned(),
+            },
+        ),
+        (
+            "ALTER TABLE recipe_step_recipes DROP CONSTRAINT recipe_step_recipes_used_recipe_fkey",
+            Finding::MissingReference {
+                table: "public.recipe_step_recipes".to_owned(),
+                foreign_key: "recipe_step_recipes_used_recipe_fkey".to_owned(),
+            },
+        ),
+        (
+            "CREATE TABLE used_recipe_notes (recipe_namespace_id UUID, recipe_id UUID, step_namespace_id UUID, step_id UUID,
+               used_recipe_namespace_id UUID, used_recipe_id UUID, CONSTRAINT used_recipe_notes_fkey FOREIGN KEY
+               (recipe_namespace_id, recipe_id, step_namespace_id, step_id, used_recipe_namespace_id, used_recipe_id)
+               REFERENCES recipe_step_recipes)",
+            Finding::MovedTarget {
+                table: "public.used_recipe_notes".to_owned(),
+                foreign_key: "used_recipe_notes_fkey".to_owned(),
+            },
+        ),
+    ]
+}
+
 #[test]
 fn each_unusable_key_is_reported() -> Result<(), Box<dyn Error>> {
     let pool = pool();
@@ -381,7 +433,11 @@ fn each_unusable_key_is_reported() -> Result<(), Box<dyn Error>> {
         .create_database()?
         .apply(&(bootstrap()? + &reader_bootstrap()))?;
     let fixture = fixture(&lease)?;
-    for (change, expected) in unusable_keys().into_iter().chain(leaving_delete_actions()) {
+    for (change, expected) in unusable_keys()
+        .into_iter()
+        .chain(unusable_references())
+        .chain(leaving_delete_actions())
+    {
         let found = findings_after(&lease, &fixture, change, &declarations())?;
         assert!(found.contains(&expected), "{expected:?} not in {found:?}");
     }
@@ -391,6 +447,12 @@ fn each_unusable_key_is_reported() -> Result<(), Box<dyn Error>> {
         [Finding::MissingRoot {
             root: "public.menus".to_owned()
         }]
+    );
+    let twice = declarations().with_root(Root::new("Menus", "recipes"));
+    assert!(
+        check(&fixture.read(SCHEMAS)?, &twice)?.contains(&Finding::SameName {
+            name: "recipes".to_owned()
+        })
     );
     lease.close()?;
     Ok(())

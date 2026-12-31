@@ -103,6 +103,8 @@ struct Table {
     /// Tables a caller agent can name through a column it inserts or updates.
     insert_targets: BTreeSet<String>,
     update_targets: BTreeSet<String>,
+    /// The columns a caller updates.
+    updatable: BTreeSet<String>,
 }
 
 impl Table {
@@ -145,6 +147,22 @@ pub(crate) struct Carried {
     pub(crate) nullable: bool,
 }
 
+/// A foreign key onto a revision of a declared root, which publication moves
+/// to the newest one.
+#[derive(Debug, Clone)]
+pub(crate) struct Pinned {
+    pub(crate) root: Name,
+    pub(crate) columns: [String; 2],
+}
+
+/// A foreign key whose row keeps the row it references from being merged away.
+#[derive(Debug, Clone)]
+pub(crate) struct Follows {
+    pub(crate) target: Name,
+    /// The host columns beside the columns they reference.
+    pub(crate) pairs: Vec<(String, String)>,
+}
+
 /// A table copied with its root, the root included.
 #[derive(Debug, Clone)]
 pub(crate) struct Member {
@@ -165,13 +183,29 @@ pub(crate) struct Member {
     /// The columns a review compares.
     pub(crate) data: Vec<Column>,
     pub(crate) carried: Vec<Carried>,
+    pub(crate) pinned: Vec<Pinned>,
     pub(crate) callers: Callers,
     pub(crate) insert_targets: BTreeSet<String>,
     pub(crate) update_targets: BTreeSet<String>,
+    /// The columns a caller updates.
+    pub(crate) updatable: BTreeSet<String>,
+    /// The foreign keys onto other copied tables, the root aside.
+    pub(crate) follows: Vec<Follows>,
+}
+
+impl Member {
+    /// Whether callers move the references by updating them, rather than by
+    /// writing the row again under another key.
+    pub(crate) fn moves_by_update(&self) -> bool {
+        self.pinned
+            .iter()
+            .flat_map(|pinned| &pinned.columns)
+            .all(|column| self.updatable.contains(column) && !self.rest.contains(column))
+    }
 }
 
 /// A root with the tables copied with it, in an order that satisfies their
-/// immediate foreign keys, the root among them.
+/// foreign keys, the root among them.
 #[derive(Debug, Clone)]
 pub(crate) struct RootModel {
     pub(crate) name: Name,
@@ -269,6 +303,7 @@ fn tables(database: &PgDieselDatabase) -> Result<BTreeMap<Name, Table>, LookupEr
         let mut callers = Callers::default();
         let mut insert_targets = BTreeSet::new();
         let mut update_targets = BTreeSet::new();
+        let mut updatable = BTreeSet::new();
         for caller in CALLERS {
             let Some(role) = database.role(caller) else {
                 continue;
@@ -285,6 +320,11 @@ fn tables(database: &PgDieselDatabase) -> Result<BTreeMap<Name, Table>, LookupEr
             }
             if held.delete {
                 callers.delete.push(caller);
+            }
+            for column in table.columns(database)? {
+                if held.update.on_column(column) {
+                    updatable.insert(column.stored_column_name().into_owned());
+                }
             }
             if !matches!(caller, "bot_installation" | "delegated") {
                 continue;
@@ -317,6 +357,7 @@ fn tables(database: &PgDieselDatabase) -> Result<BTreeMap<Name, Table>, LookupEr
                 callers,
                 insert_targets,
                 update_targets,
+                updatable,
             },
         );
     }
@@ -584,7 +625,9 @@ pub(crate) fn read(
             }
         }
         findings.extend(delete_actions(&kept, &tables));
-        let members = copy_order(&kept, &tables, &mut findings)
+        let order = copy_order(&kept, &tables, &mut findings);
+        findings.extend(unordered_delete_actions(&order, &tables));
+        let members = order
             .into_iter()
             .map(|name| {
                 let (role, root_key, kind) = kept[&name].clone();
@@ -597,9 +640,11 @@ pub(crate) fn read(
                     &kept,
                     &archive,
                     &carried,
+                    pinned(&tables[&name], &roots),
                 )
             })
-            .collect();
+            .collect::<Vec<_>>();
+        findings.extend(moved_targets(&members, &tables));
         models.push(RootModel {
             name: root.name.clone(),
             kind: root.kind.clone(),
@@ -610,6 +655,24 @@ pub(crate) fn read(
     }
     findings.extend(unowned_references(&models, &carried));
     Ok((models, findings))
+}
+
+/// A finding for each foreign key that deletes or changes a row with a row of
+/// the same table or of one copied later, which a merge deleting in reverse
+/// order would not see coming.
+fn unordered_delete_actions(order: &[Name], tables: &BTreeMap<Name, Table>) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    for (position, name) in order.iter().enumerate() {
+        for key in &tables[name].foreign_keys {
+            if key.changes_on_delete && order[position..].contains(&key.target) {
+                findings.push(Finding::DeleteActionWithinTable {
+                    table: shown(name),
+                    foreign_key: key.name.clone(),
+                });
+            }
+        }
+    }
+    findings
 }
 
 /// A finding for each foreign key that leaves the rows copied with a root and
@@ -641,6 +704,49 @@ fn delete_actions(
             if key.changes_on_delete && !stays {
                 findings.push(Finding::DeleteActionLeavingRoot {
                     table: shown(name),
+                    foreign_key: key.name.clone(),
+                });
+            }
+        }
+    }
+    findings
+}
+
+/// The foreign keys of `table` onto a revision of one of `roots`.
+fn pinned(table: &Table, roots: &[RootKeys]) -> Vec<Pinned> {
+    table
+        .foreign_keys
+        .iter()
+        .filter_map(|key| {
+            let root = roots.iter().find(|root| root.name == key.target)?;
+            let kind = key.host_of(&root.kind)?;
+            if table.constant(kind) != Some("revision") {
+                return None;
+            }
+            Some(Pinned {
+                root: root.name.clone(),
+                columns: pair(&key.hosts_of(&root.key)?)?,
+            })
+        })
+        .collect()
+}
+
+/// A finding for each foreign key onto a row publication writes again under
+/// another key.
+fn moved_targets(members: &[Member], tables: &BTreeMap<Name, Table>) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    for moved in members
+        .iter()
+        .filter(|member| !member.pinned.is_empty() && !member.moves_by_update())
+    {
+        for table in tables.values() {
+            for key in table
+                .foreign_keys
+                .iter()
+                .filter(|key| key.target == moved.name)
+            {
+                findings.push(Finding::MovedTarget {
+                    table: shown(&table.name),
                     foreign_key: key.name.clone(),
                 });
             }
@@ -735,11 +841,18 @@ fn copy_order(
     let mut waiting: Vec<&Name> = kept.keys().collect();
     let mut ordered: Vec<Name> = Vec::with_capacity(waiting.len());
     while !waiting.is_empty() {
-        let ready = waiting.iter().position(|name| {
-            tables[*name].foreign_keys.iter().all(|key| {
-                !key.immediate || key.target == **name || !waiting.contains(&&key.target)
+        let follows_copied = |name: &Name, immediate_only: bool| {
+            tables[name].foreign_keys.iter().all(|key| {
+                (immediate_only && !key.immediate)
+                    || key.target == *name
+                    || !waiting.contains(&&key.target)
             })
-        });
+        };
+        // A merge deletes in reverse, so a deferred key is followed too unless a cycle forbids it.
+        let ready = waiting
+            .iter()
+            .position(|name| follows_copied(name, false))
+            .or_else(|| waiting.iter().position(|name| follows_copied(name, true)));
         let Some(ready) = ready else {
             findings.push(Finding::Cycle {
                 tables: waiting.iter().map(|name| shown(name)).collect(),
@@ -765,6 +878,7 @@ fn member(
     kept: &BTreeMap<Name, (Role, [String; 2], Option<String>)>,
     archive: &HashSet<(Name, String)>,
     carried: &BTreeMap<Name, Vec<(String, Carried)>>,
+    pinned: Vec<Pinned>,
 ) -> Member {
     let rest = table.primary_key[2..].to_vec();
     let archive: BTreeSet<String> = table
@@ -832,8 +946,24 @@ fn member(
         carried: carried.get(&table.name).map_or_else(Vec::new, |found| {
             found.iter().map(|(_, carried)| carried.clone()).collect()
         }),
+        pinned,
         callers: table.callers.clone(),
         insert_targets: table.insert_targets.clone(),
         update_targets: table.update_targets.clone(),
+        updatable: table.updatable.clone(),
+        follows: table
+            .foreign_keys
+            .iter()
+            .filter(|key| {
+                key.target != table.name
+                    && kept
+                        .get(&key.target)
+                        .is_some_and(|(role, ..)| *role != Role::Root)
+            })
+            .map(|key| Follows {
+                target: key.target.clone(),
+                pairs: key.pairs.clone(),
+            })
+            .collect(),
     }
 }

@@ -104,7 +104,7 @@ $$;
 ALTER FUNCTION authz_write.record_recipes_extension_audit_event() OWNER TO authz_writer;
 REVOKE EXECUTE ON FUNCTION authz_write.record_recipes_extension_audit_event() FROM PUBLIC;
 
--- Whether a proposal or revision of the same live row that the caller reads holds the logical key.
+-- Whether a copy the caller reads holds the logical key, a proposal or revision of the same live row or a savepoint of the row itself.
 CREATE FUNCTION public.known_parameters(root_namespace_id UUID, root_id UUID, row_namespace_id UUID, row_id UUID) RETURNS BOOLEAN
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT EXISTS (
@@ -115,7 +115,11 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
       AND kept.organization_namespace_id = written.organization_namespace_id AND kept.organization_id = written.organization_id
       AND kept.organization_namespace_id = frozen.organization_namespace_id AND kept.organization_id = frozen.organization_id
     WHERE written.namespace_id = $1 AND written.id = $2
-      AND frozen.kind IN ('proposal'::authz.resource_kind, 'revision'::authz.resource_kind)
+      AND (frozen.kind IN ('proposal'::authz.resource_kind, 'revision'::authz.resource_kind)
+        OR (frozen.kind = 'savepoint'::authz.resource_kind AND EXISTS (
+          SELECT 1 FROM public.resources base
+          WHERE base.namespace_id = frozen.namespace_id AND base.id = frozen.id AND base.parent_namespace_id = $1 AND base.parent_id = $2
+        )))
       AND kept.namespace_id = $3 AND kept.id = $4
   )
 $$;
@@ -367,7 +371,7 @@ CREATE POLICY baking_recipes_conflicts_scope_delete ON public.baking_recipes_con
   USING ((SELECT authz.scope_allows('baking_recipes', 'propose'::authz.list_verb))
     AND (SELECT authz.scope_allows('baking_recipes', 'read'::authz.list_verb)));
 
--- Whether a proposal or revision of the same live row that the caller reads holds the logical key.
+-- Whether a copy the caller reads holds the logical key, a proposal or revision of the same live row or a savepoint of the row itself.
 CREATE FUNCTION public.known_recipe_parameters(root_namespace_id UUID, root_id UUID, row_namespace_id UUID, row_id UUID) RETURNS BOOLEAN
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT EXISTS (
@@ -378,7 +382,11 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
       AND kept.organization_namespace_id = written.organization_namespace_id AND kept.organization_id = written.organization_id
       AND kept.organization_namespace_id = frozen.organization_namespace_id AND kept.organization_id = frozen.organization_id
     WHERE written.namespace_id = $1 AND written.id = $2
-      AND frozen.kind IN ('proposal'::authz.resource_kind, 'revision'::authz.resource_kind)
+      AND (frozen.kind IN ('proposal'::authz.resource_kind, 'revision'::authz.resource_kind)
+        OR (frozen.kind = 'savepoint'::authz.resource_kind AND EXISTS (
+          SELECT 1 FROM public.resources base
+          WHERE base.namespace_id = frozen.namespace_id AND base.id = frozen.id AND base.parent_namespace_id = $1 AND base.parent_id = $2
+        )))
       AND kept.namespace_id = $3 AND kept.id = $4
   )
 $$;
@@ -471,7 +479,7 @@ CREATE POLICY recipe_parameters_conflicts_scope_delete ON public.recipe_paramete
   USING ((SELECT authz.scope_allows('recipe_parameters', 'propose'::authz.list_verb))
     AND (SELECT authz.scope_allows('recipe_parameters', 'read'::authz.list_verb)));
 
--- Whether a proposal or revision of the same live row that the caller reads holds the logical key.
+-- Whether a copy the caller reads holds the logical key, a proposal or revision of the same live row or a savepoint of the row itself.
 CREATE FUNCTION public.known_recipe_steps(root_namespace_id UUID, root_id UUID, row_namespace_id UUID, row_id UUID) RETURNS BOOLEAN
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT EXISTS (
@@ -482,7 +490,11 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
       AND kept.organization_namespace_id = written.organization_namespace_id AND kept.organization_id = written.organization_id
       AND kept.organization_namespace_id = frozen.organization_namespace_id AND kept.organization_id = frozen.organization_id
     WHERE written.namespace_id = $1 AND written.id = $2
-      AND frozen.kind IN ('proposal'::authz.resource_kind, 'revision'::authz.resource_kind)
+      AND (frozen.kind IN ('proposal'::authz.resource_kind, 'revision'::authz.resource_kind)
+        OR (frozen.kind = 'savepoint'::authz.resource_kind AND EXISTS (
+          SELECT 1 FROM public.resources base
+          WHERE base.namespace_id = frozen.namespace_id AND base.id = frozen.id AND base.parent_namespace_id = $1 AND base.parent_id = $2
+        )))
       AND kept.namespace_id = $3 AND kept.id = $4
   )
 $$;
@@ -743,24 +755,36 @@ CREATE FUNCTION public.copy_recipes(
 ) RETURNS VOID
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
+  WITH copied_0 AS (
   INSERT INTO public.parameters (owner_namespace_id, owner_id, namespace_id, id, owner_kind, organization_namespace_id, organization_id, unit)
   SELECT target_namespace_id, target_id, source.namespace_id, source.id, target_kind, source.organization_namespace_id, source.organization_id, source.unit
-  FROM public.parameters source WHERE source.owner_namespace_id = source_namespace_id AND source.owner_id = source_id;
+  FROM public.parameters source WHERE source.owner_namespace_id = source_namespace_id AND source.owner_id = source_id
+  ),
+  copied_1 AS (
   INSERT INTO public.recipes (namespace_id, id, kind, organization_namespace_id, organization_id, live_namespace_id, live_id, project_namespace_id, project_id, archived, name, description, weight)
   SELECT target_namespace_id, target_id, target_kind, source.organization_namespace_id, source.organization_id, source.live_namespace_id, source.live_id, source.project_namespace_id, source.project_id, target_archived, source.name, source.description, source.weight
-  FROM public.recipes source WHERE source.namespace_id = source_namespace_id AND source.id = source_id;
+  FROM public.recipes source WHERE source.namespace_id = source_namespace_id AND source.id = source_id
+  ),
+  copied_2 AS (
   INSERT INTO public.baking_recipes (namespace_id, id, organization_namespace_id, organization_id, oven_temperature, archived)
   SELECT target_namespace_id, target_id, source.organization_namespace_id, source.organization_id, source.oven_temperature, target_archived
-  FROM public.baking_recipes source WHERE source.namespace_id = source_namespace_id AND source.id = source_id;
+  FROM public.baking_recipes source WHERE source.namespace_id = source_namespace_id AND source.id = source_id
+  ),
+  copied_3 AS (
   INSERT INTO public.recipe_parameters (recipe_namespace_id, recipe_id, namespace_id, id, root_kind, organization_namespace_id, organization_id, label)
   SELECT target_namespace_id, target_id, source.namespace_id, source.id, target_kind, source.organization_namespace_id, source.organization_id, source.label
-  FROM public.recipe_parameters source WHERE source.recipe_namespace_id = source_namespace_id AND source.recipe_id = source_id;
+  FROM public.recipe_parameters source WHERE source.recipe_namespace_id = source_namespace_id AND source.recipe_id = source_id
+  ),
+  copied_4 AS (
   INSERT INTO public.recipe_steps (recipe_namespace_id, recipe_id, namespace_id, id, root_kind, organization_namespace_id, organization_id, instruction, duration, kitchen_namespace_id, kitchen_id, archived)
   SELECT target_namespace_id, target_id, source.namespace_id, source.id, target_kind, source.organization_namespace_id, source.organization_id, source.instruction, source.duration, source.kitchen_namespace_id, source.kitchen_id, target_archived
-  FROM public.recipe_steps source WHERE source.recipe_namespace_id = source_namespace_id AND source.recipe_id = source_id;
+  FROM public.recipe_steps source WHERE source.recipe_namespace_id = source_namespace_id AND source.recipe_id = source_id
+  ),
+  copied_5 AS (
   INSERT INTO public.recipe_step_orders (recipe_namespace_id, recipe_id, earlier_step_namespace_id, earlier_step_id, later_step_namespace_id, later_step_id, root_kind, organization_namespace_id, organization_id)
   SELECT target_namespace_id, target_id, source.earlier_step_namespace_id, source.earlier_step_id, source.later_step_namespace_id, source.later_step_id, target_kind, source.organization_namespace_id, source.organization_id
-  FROM public.recipe_step_orders source WHERE source.recipe_namespace_id = source_namespace_id AND source.recipe_id = source_id;
+  FROM public.recipe_step_orders source WHERE source.recipe_namespace_id = source_namespace_id AND source.recipe_id = source_id
+  )
   INSERT INTO public.recipe_step_recipes (recipe_namespace_id, recipe_id, step_namespace_id, step_id, used_recipe_namespace_id, used_recipe_id, root_kind, organization_namespace_id, organization_id, factor)
   SELECT target_namespace_id, target_id, source.step_namespace_id, source.step_id, source.used_recipe_namespace_id, source.used_recipe_id, target_kind, source.organization_namespace_id, source.organization_id, source.factor
   FROM public.recipe_step_recipes source WHERE source.recipe_namespace_id = source_namespace_id AND source.recipe_id = source_id;
@@ -771,3 +795,1136 @@ END
 $$;
 ALTER FUNCTION public.copy_recipes(UUID, UUID, UUID, UUID, authz.resource_kind, BOOLEAN) OWNER TO authz_freezer;
 REVOKE EXECUTE ON FUNCTION public.copy_recipes(UUID, UUID, UUID, UUID, authz.resource_kind, BOOLEAN) FROM PUBLIC;
+
+-- Copies a live row of recipes the caller reads into a new fork and its first savepoint, unless the creator holds the given number of open forks.
+CREATE FUNCTION public.fork_recipes(live_namespace_id UUID, live_id UUID, open_fork_cap BIGINT) RETURNS TABLE (namespace_id UUID, id UUID)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  live public.resources := authz_private.lock_resource(live_namespace_id, live_id, 'ownable'::authz.resource_kind, 'reader'::authz.role, FALSE);
+  fork public.resources;
+  base public.resources;
+BEGIN
+  IF NOT ((SELECT authz.scope_allows('parameters', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('parameters', 'propose'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipes', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipes', 'propose'::authz.list_verb))
+    AND (SELECT authz.scope_allows('baking_recipes', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('baking_recipes', 'propose'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_parameters', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_parameters', 'propose'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_steps', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_steps', 'propose'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_step_orders', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_step_orders', 'propose'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_step_recipes', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_step_recipes', 'propose'::authz.list_verb))) THEN
+    RAISE EXCEPTION 'the caller asks for % on every table of %', 'read and propose', 'recipes' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.recipes root
+    WHERE root.namespace_id = live.namespace_id AND root.id = live.id AND root.kind = 'ownable'::authz.resource_kind) THEN
+    RAISE EXCEPTION 'no ownable % of % is readable', live.id, 'recipes' USING ERRCODE = 'no_data_found';
+  END IF;
+  fork := authz_private.create_fork(live, open_fork_cap);
+  PERFORM public.copy_recipes(live.namespace_id, live.id, fork.namespace_id, fork.id, fork.kind, FALSE);
+  base := authz_private.create_savepoint(fork);
+  PERFORM public.copy_recipes(fork.namespace_id, fork.id, base.namespace_id, base.id, base.kind, FALSE);
+  RETURN QUERY SELECT fork.namespace_id, fork.id;
+END
+$$;
+ALTER FUNCTION public.fork_recipes(UUID, UUID, BIGINT) OWNER TO authz_freezer;
+REVOKE EXECUTE ON FUNCTION public.fork_recipes(UUID, UUID, BIGINT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.fork_recipes(UUID, UUID, BIGINT) TO authenticated, bot_installation, delegated;
+
+-- Copies a fork of recipes the caller administers into the next proposal of its submission.
+CREATE FUNCTION public.propose_recipes(fork_namespace_id UUID, fork_id UUID, user_ids UUID[], grantee_namespace_ids UUID[], grantee_ids UUID[])
+RETURNS TABLE (namespace_id UUID, id UUID)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  fork public.resources := authz_private.lock_resource(fork_namespace_id, fork_id, 'fork'::authz.resource_kind, 'admin'::authz.role, FALSE);
+  proposal public.resources;
+BEGIN
+  IF NOT ((SELECT authz.scope_allows('parameters', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('parameters', 'propose'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipes', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipes', 'propose'::authz.list_verb))
+    AND (SELECT authz.scope_allows('baking_recipes', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('baking_recipes', 'propose'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_parameters', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_parameters', 'propose'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_steps', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_steps', 'propose'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_step_orders', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_step_orders', 'propose'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_step_recipes', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_step_recipes', 'propose'::authz.list_verb))) THEN
+    RAISE EXCEPTION 'the caller asks for % on every table of %', 'read and propose', 'recipes' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.recipes root
+    WHERE root.namespace_id = fork.namespace_id AND root.id = fork.id AND root.kind = 'fork'::authz.resource_kind) THEN
+    RAISE EXCEPTION 'no fork % of % is readable', fork.id, 'recipes' USING ERRCODE = 'no_data_found';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.parameters_conflicts conflict WHERE conflict.owner_namespace_id = fork.namespace_id AND conflict.owner_id = fork.id)
+    OR EXISTS (SELECT 1 FROM public.recipes_conflicts conflict WHERE conflict.namespace_id = fork.namespace_id AND conflict.id = fork.id)
+    OR EXISTS (SELECT 1 FROM public.baking_recipes_conflicts conflict WHERE conflict.namespace_id = fork.namespace_id AND conflict.id = fork.id)
+    OR EXISTS (SELECT 1 FROM public.recipe_parameters_conflicts conflict WHERE conflict.recipe_namespace_id = fork.namespace_id AND conflict.recipe_id = fork.id)
+    OR EXISTS (SELECT 1 FROM public.recipe_steps_conflicts conflict WHERE conflict.recipe_namespace_id = fork.namespace_id AND conflict.recipe_id = fork.id)
+    OR EXISTS (SELECT 1 FROM public.recipe_step_recipes_conflicts conflict WHERE conflict.recipe_namespace_id = fork.namespace_id AND conflict.recipe_id = fork.id) THEN
+    RAISE EXCEPTION 'fork % holds conflicts', fork.id USING ERRCODE = 'object_not_in_prerequisite_state';
+  END IF;
+  proposal := authz_private.create_proposal(fork, user_ids, grantee_namespace_ids, grantee_ids);
+  PERFORM public.copy_recipes(fork.namespace_id, fork.id, proposal.namespace_id, proposal.id, proposal.kind, FALSE);
+  RETURN QUERY SELECT proposal.namespace_id, proposal.id;
+END
+$$;
+ALTER FUNCTION public.propose_recipes(UUID, UUID, UUID[], UUID[], UUID[]) OWNER TO authz_freezer;
+REVOKE EXECUTE ON FUNCTION public.propose_recipes(UUID, UUID, UUID[], UUID[], UUID[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.propose_recipes(UUID, UUID, UUID[], UUID[], UUID[]) TO authenticated, bot_installation, delegated;
+
+-- Submits a fork of recipes for review. The first submission names the users and grantees who receive it, each visible to the caller, and a later one none.
+CREATE FUNCTION public.submit_recipes(fork_namespace_id UUID, fork_id UUID, user_ids UUID[], grantee_namespace_ids UUID[], grantee_ids UUID[])
+RETURNS TABLE (namespace_id UUID, id UUID)
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  PERFORM authz.require_visible_recipients(user_ids, grantee_namespace_ids, grantee_ids);
+  RETURN QUERY SELECT * FROM public.propose_recipes(fork_namespace_id, fork_id, user_ids, grantee_namespace_ids, grantee_ids);
+END
+$$;
+REVOKE EXECUTE ON FUNCTION public.submit_recipes(UUID, UUID, UUID[], UUID[], UUID[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.submit_recipes(UUID, UUID, UUID[], UUID[], UUID[]) TO authenticated, bot_installation, delegated;
+
+-- Dismisses the submission whose newest proposal of recipes the caller received.
+CREATE FUNCTION public.dismiss_recipes(proposal_namespace_id UUID, proposal_id UUID) RETURNS VOID
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  proposal public.proposals := authz_private.lock_proposal(proposal_namespace_id, proposal_id, TRUE);
+BEGIN
+  IF NOT ((SELECT authz.scope_allows('parameters', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipes', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('baking_recipes', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_parameters', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_steps', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_step_orders', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_step_recipes', 'read'::authz.list_verb))) THEN
+    RAISE EXCEPTION 'the caller asks for % on every table of %', 'read', 'recipes' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.recipes root
+    WHERE root.namespace_id = proposal.namespace_id AND root.id = proposal.id AND root.kind = 'proposal'::authz.resource_kind) THEN
+    RAISE EXCEPTION 'no proposal % of % is readable', proposal.id, 'recipes' USING ERRCODE = 'no_data_found';
+  END IF;
+  PERFORM authz_private.close_submission(proposal, 'dismissed'::authz.submission_outcome);
+END
+$$;
+ALTER FUNCTION public.dismiss_recipes(UUID, UUID) OWNER TO authz_freezer;
+REVOKE EXECUTE ON FUNCTION public.dismiss_recipes(UUID, UUID) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.dismiss_recipes(UUID, UUID) TO authenticated, bot_installation, delegated;
+
+-- Withdraws the open submission of a fork of recipes the caller administers.
+CREATE FUNCTION public.withdraw_recipes(fork_namespace_id UUID, fork_id UUID) RETURNS VOID
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  fork public.resources := authz_private.lock_resource(fork_namespace_id, fork_id, 'fork'::authz.resource_kind, 'admin'::authz.role, TRUE);
+BEGIN
+  IF NOT ((SELECT authz.scope_allows('parameters', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('parameters', 'propose'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipes', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipes', 'propose'::authz.list_verb))
+    AND (SELECT authz.scope_allows('baking_recipes', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('baking_recipes', 'propose'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_parameters', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_parameters', 'propose'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_steps', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_steps', 'propose'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_step_orders', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_step_orders', 'propose'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_step_recipes', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_step_recipes', 'propose'::authz.list_verb))) THEN
+    RAISE EXCEPTION 'the caller asks for % on every table of %', 'read and propose', 'recipes' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.recipes root
+    WHERE root.namespace_id = fork.namespace_id AND root.id = fork.id AND root.kind = 'fork'::authz.resource_kind) THEN
+    RAISE EXCEPTION 'no fork % of % is readable', fork.id, 'recipes' USING ERRCODE = 'no_data_found';
+  END IF;
+  PERFORM authz_private.close_submission(authz_private.open_proposal(fork), 'withdrawn'::authz.submission_outcome);
+END
+$$;
+ALTER FUNCTION public.withdraw_recipes(UUID, UUID) OWNER TO authz_freezer;
+REVOKE EXECUTE ON FUNCTION public.withdraw_recipes(UUID, UUID) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.withdraw_recipes(UUID, UUID) TO authenticated, bot_installation, delegated;
+
+-- Writes into ours what theirs changed from the base and ours kept, as the caller. A row or cell both changed
+-- stays as ours holds it, and so does a row theirs deleted while a new or changed row of ours stays under it.
+CREATE FUNCTION public.merge_recipes(ours_namespace_id UUID, ours_id UUID, theirs_namespace_id UUID, theirs_id UUID, base_namespace_id UUID, base_id UUID, ours_kind authz.resource_kind) RETURNS VOID
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  expected BIGINT;
+  written BIGINT;
+BEGIN
+  SELECT count(*) INTO expected FROM public.parameters theirs WHERE theirs.owner_namespace_id = theirs_namespace_id AND theirs.owner_id = theirs_id
+    AND NOT EXISTS (SELECT 1 FROM public.parameters base WHERE base.owner_namespace_id = base_namespace_id AND base.owner_id = base_id AND base.namespace_id = theirs.namespace_id AND base.id = theirs.id AND base.organization_namespace_id = theirs.organization_namespace_id AND base.organization_id = theirs.organization_id)
+    AND NOT EXISTS (SELECT 1 FROM public.parameters ours WHERE ours.owner_namespace_id = ours_namespace_id AND ours.owner_id = ours_id AND ours.namespace_id = theirs.namespace_id AND ours.id = theirs.id AND ours.organization_namespace_id = theirs.organization_namespace_id AND ours.organization_id = theirs.organization_id);
+  IF expected > 0 THEN
+    INSERT INTO public.parameters (owner_namespace_id, owner_id, namespace_id, id, owner_kind, organization_namespace_id, organization_id, unit)
+    SELECT ours_namespace_id, ours_id, theirs.namespace_id, theirs.id, ours_kind, theirs.organization_namespace_id, theirs.organization_id, theirs.unit
+    FROM public.parameters theirs WHERE theirs.owner_namespace_id = theirs_namespace_id AND theirs.owner_id = theirs_id
+    AND NOT EXISTS (SELECT 1 FROM public.parameters base WHERE base.owner_namespace_id = base_namespace_id AND base.owner_id = base_id AND base.namespace_id = theirs.namespace_id AND base.id = theirs.id AND base.organization_namespace_id = theirs.organization_namespace_id AND base.organization_id = theirs.organization_id)
+    AND NOT EXISTS (SELECT 1 FROM public.parameters ours WHERE ours.owner_namespace_id = ours_namespace_id AND ours.owner_id = ours_id AND ours.namespace_id = theirs.namespace_id AND ours.id = theirs.id AND ours.organization_namespace_id = theirs.organization_namespace_id AND ours.organization_id = theirs.organization_id);
+    GET DIAGNOSTICS written = ROW_COUNT;
+    IF written <> expected THEN
+      RAISE EXCEPTION 'the caller may not write every merged row of %', 'parameters' USING ERRCODE = 'insufficient_privilege';
+    END IF;
+  END IF;
+  SELECT count(*) INTO expected FROM public.parameters ours, public.parameters theirs, public.parameters base WHERE ours.owner_namespace_id = ours_namespace_id AND ours.owner_id = ours_id AND theirs.owner_namespace_id = theirs_namespace_id AND theirs.owner_id = theirs_id AND base.owner_namespace_id = base_namespace_id AND base.owner_id = base_id AND theirs.namespace_id = ours.namespace_id AND theirs.id = ours.id AND theirs.organization_namespace_id = ours.organization_namespace_id AND theirs.organization_id = ours.organization_id AND base.namespace_id = ours.namespace_id AND base.id = ours.id AND base.organization_namespace_id = ours.organization_namespace_id AND base.organization_id = ours.organization_id
+    AND ((theirs.unit IS DISTINCT FROM base.unit AND ours.unit IS NOT DISTINCT FROM base.unit));
+  IF expected > 0 THEN
+    UPDATE public.parameters ours SET unit = CASE WHEN (theirs.unit IS DISTINCT FROM base.unit AND ours.unit IS NOT DISTINCT FROM base.unit) THEN theirs.unit ELSE ours.unit END
+    FROM public.parameters theirs, public.parameters base WHERE ours.owner_namespace_id = ours_namespace_id AND ours.owner_id = ours_id AND theirs.owner_namespace_id = theirs_namespace_id AND theirs.owner_id = theirs_id AND base.owner_namespace_id = base_namespace_id AND base.owner_id = base_id AND theirs.namespace_id = ours.namespace_id AND theirs.id = ours.id AND theirs.organization_namespace_id = ours.organization_namespace_id AND theirs.organization_id = ours.organization_id AND base.namespace_id = ours.namespace_id AND base.id = ours.id AND base.organization_namespace_id = ours.organization_namespace_id AND base.organization_id = ours.organization_id
+    AND ((theirs.unit IS DISTINCT FROM base.unit AND ours.unit IS NOT DISTINCT FROM base.unit));
+    GET DIAGNOSTICS written = ROW_COUNT;
+    IF written <> expected THEN
+      RAISE EXCEPTION 'the caller may not write every merged row of %', 'parameters' USING ERRCODE = 'insufficient_privilege';
+    END IF;
+  END IF;
+  SELECT count(*) INTO expected FROM public.recipes ours, public.recipes theirs, public.recipes base WHERE ours.namespace_id = ours_namespace_id AND ours.id = ours_id AND theirs.namespace_id = theirs_namespace_id AND theirs.id = theirs_id AND base.namespace_id = base_namespace_id AND base.id = base_id AND theirs.organization_namespace_id = ours.organization_namespace_id AND theirs.organization_id = ours.organization_id AND base.organization_namespace_id = ours.organization_namespace_id AND base.organization_id = ours.organization_id
+    AND ((theirs.name IS DISTINCT FROM base.name AND ours.name IS NOT DISTINCT FROM base.name)
+      OR (theirs.description IS DISTINCT FROM base.description AND ours.description IS NOT DISTINCT FROM base.description)
+      OR (theirs.weight IS DISTINCT FROM base.weight AND ours.weight IS NOT DISTINCT FROM base.weight));
+  IF expected > 0 THEN
+    UPDATE public.recipes ours SET name = CASE WHEN (theirs.name IS DISTINCT FROM base.name AND ours.name IS NOT DISTINCT FROM base.name) THEN theirs.name ELSE ours.name END,
+      description = CASE WHEN (theirs.description IS DISTINCT FROM base.description AND ours.description IS NOT DISTINCT FROM base.description) THEN theirs.description ELSE ours.description END,
+      weight = CASE WHEN (theirs.weight IS DISTINCT FROM base.weight AND ours.weight IS NOT DISTINCT FROM base.weight) THEN theirs.weight ELSE ours.weight END
+    FROM public.recipes theirs, public.recipes base WHERE ours.namespace_id = ours_namespace_id AND ours.id = ours_id AND theirs.namespace_id = theirs_namespace_id AND theirs.id = theirs_id AND base.namespace_id = base_namespace_id AND base.id = base_id AND theirs.organization_namespace_id = ours.organization_namespace_id AND theirs.organization_id = ours.organization_id AND base.organization_namespace_id = ours.organization_namespace_id AND base.organization_id = ours.organization_id
+    AND ((theirs.name IS DISTINCT FROM base.name AND ours.name IS NOT DISTINCT FROM base.name)
+      OR (theirs.description IS DISTINCT FROM base.description AND ours.description IS NOT DISTINCT FROM base.description)
+      OR (theirs.weight IS DISTINCT FROM base.weight AND ours.weight IS NOT DISTINCT FROM base.weight));
+    GET DIAGNOSTICS written = ROW_COUNT;
+    IF written <> expected THEN
+      RAISE EXCEPTION 'the caller may not write every merged row of %', 'recipes' USING ERRCODE = 'insufficient_privilege';
+    END IF;
+  END IF;
+  SELECT count(*) INTO expected FROM public.baking_recipes theirs WHERE theirs.namespace_id = theirs_namespace_id AND theirs.id = theirs_id
+    AND NOT EXISTS (SELECT 1 FROM public.baking_recipes base WHERE base.namespace_id = base_namespace_id AND base.id = base_id AND base.organization_namespace_id = theirs.organization_namespace_id AND base.organization_id = theirs.organization_id)
+    AND NOT EXISTS (SELECT 1 FROM public.baking_recipes ours WHERE ours.namespace_id = ours_namespace_id AND ours.id = ours_id AND ours.organization_namespace_id = theirs.organization_namespace_id AND ours.organization_id = theirs.organization_id);
+  IF expected > 0 THEN
+    INSERT INTO public.baking_recipes (namespace_id, id, organization_namespace_id, organization_id, oven_temperature)
+    SELECT ours_namespace_id, ours_id, theirs.organization_namespace_id, theirs.organization_id, theirs.oven_temperature
+    FROM public.baking_recipes theirs WHERE theirs.namespace_id = theirs_namespace_id AND theirs.id = theirs_id
+    AND NOT EXISTS (SELECT 1 FROM public.baking_recipes base WHERE base.namespace_id = base_namespace_id AND base.id = base_id AND base.organization_namespace_id = theirs.organization_namespace_id AND base.organization_id = theirs.organization_id)
+    AND NOT EXISTS (SELECT 1 FROM public.baking_recipes ours WHERE ours.namespace_id = ours_namespace_id AND ours.id = ours_id AND ours.organization_namespace_id = theirs.organization_namespace_id AND ours.organization_id = theirs.organization_id);
+    GET DIAGNOSTICS written = ROW_COUNT;
+    IF written <> expected THEN
+      RAISE EXCEPTION 'the caller may not write every merged row of %', 'baking_recipes' USING ERRCODE = 'insufficient_privilege';
+    END IF;
+  END IF;
+  SELECT count(*) INTO expected FROM public.baking_recipes ours, public.baking_recipes theirs, public.baking_recipes base WHERE ours.namespace_id = ours_namespace_id AND ours.id = ours_id AND theirs.namespace_id = theirs_namespace_id AND theirs.id = theirs_id AND base.namespace_id = base_namespace_id AND base.id = base_id AND theirs.organization_namespace_id = ours.organization_namespace_id AND theirs.organization_id = ours.organization_id AND base.organization_namespace_id = ours.organization_namespace_id AND base.organization_id = ours.organization_id
+    AND ((theirs.oven_temperature IS DISTINCT FROM base.oven_temperature AND ours.oven_temperature IS NOT DISTINCT FROM base.oven_temperature));
+  IF expected > 0 THEN
+    UPDATE public.baking_recipes ours SET oven_temperature = CASE WHEN (theirs.oven_temperature IS DISTINCT FROM base.oven_temperature AND ours.oven_temperature IS NOT DISTINCT FROM base.oven_temperature) THEN theirs.oven_temperature ELSE ours.oven_temperature END
+    FROM public.baking_recipes theirs, public.baking_recipes base WHERE ours.namespace_id = ours_namespace_id AND ours.id = ours_id AND theirs.namespace_id = theirs_namespace_id AND theirs.id = theirs_id AND base.namespace_id = base_namespace_id AND base.id = base_id AND theirs.organization_namespace_id = ours.organization_namespace_id AND theirs.organization_id = ours.organization_id AND base.organization_namespace_id = ours.organization_namespace_id AND base.organization_id = ours.organization_id
+    AND ((theirs.oven_temperature IS DISTINCT FROM base.oven_temperature AND ours.oven_temperature IS NOT DISTINCT FROM base.oven_temperature));
+    GET DIAGNOSTICS written = ROW_COUNT;
+    IF written <> expected THEN
+      RAISE EXCEPTION 'the caller may not write every merged row of %', 'baking_recipes' USING ERRCODE = 'insufficient_privilege';
+    END IF;
+  END IF;
+  SELECT count(*) INTO expected FROM public.recipe_parameters theirs WHERE theirs.recipe_namespace_id = theirs_namespace_id AND theirs.recipe_id = theirs_id
+    AND NOT EXISTS (SELECT 1 FROM public.recipe_parameters base WHERE base.recipe_namespace_id = base_namespace_id AND base.recipe_id = base_id AND base.namespace_id = theirs.namespace_id AND base.id = theirs.id AND base.organization_namespace_id = theirs.organization_namespace_id AND base.organization_id = theirs.organization_id)
+    AND NOT EXISTS (SELECT 1 FROM public.recipe_parameters ours WHERE ours.recipe_namespace_id = ours_namespace_id AND ours.recipe_id = ours_id AND ours.namespace_id = theirs.namespace_id AND ours.id = theirs.id AND ours.organization_namespace_id = theirs.organization_namespace_id AND ours.organization_id = theirs.organization_id)
+    AND (EXISTS (SELECT 1 FROM public.parameters followed WHERE followed.owner_namespace_id = ours_namespace_id AND followed.owner_id = ours_id AND followed.namespace_id = theirs.namespace_id AND followed.id = theirs.id AND followed.organization_namespace_id = theirs.organization_namespace_id AND followed.organization_id = theirs.organization_id));
+  IF expected > 0 THEN
+    INSERT INTO public.recipe_parameters (recipe_namespace_id, recipe_id, namespace_id, id, root_kind, organization_namespace_id, organization_id, label)
+    SELECT ours_namespace_id, ours_id, theirs.namespace_id, theirs.id, ours_kind, theirs.organization_namespace_id, theirs.organization_id, theirs.label
+    FROM public.recipe_parameters theirs WHERE theirs.recipe_namespace_id = theirs_namespace_id AND theirs.recipe_id = theirs_id
+    AND NOT EXISTS (SELECT 1 FROM public.recipe_parameters base WHERE base.recipe_namespace_id = base_namespace_id AND base.recipe_id = base_id AND base.namespace_id = theirs.namespace_id AND base.id = theirs.id AND base.organization_namespace_id = theirs.organization_namespace_id AND base.organization_id = theirs.organization_id)
+    AND NOT EXISTS (SELECT 1 FROM public.recipe_parameters ours WHERE ours.recipe_namespace_id = ours_namespace_id AND ours.recipe_id = ours_id AND ours.namespace_id = theirs.namespace_id AND ours.id = theirs.id AND ours.organization_namespace_id = theirs.organization_namespace_id AND ours.organization_id = theirs.organization_id)
+    AND (EXISTS (SELECT 1 FROM public.parameters followed WHERE followed.owner_namespace_id = ours_namespace_id AND followed.owner_id = ours_id AND followed.namespace_id = theirs.namespace_id AND followed.id = theirs.id AND followed.organization_namespace_id = theirs.organization_namespace_id AND followed.organization_id = theirs.organization_id));
+    GET DIAGNOSTICS written = ROW_COUNT;
+    IF written <> expected THEN
+      RAISE EXCEPTION 'the caller may not write every merged row of %', 'recipe_parameters' USING ERRCODE = 'insufficient_privilege';
+    END IF;
+  END IF;
+  SELECT count(*) INTO expected FROM public.recipe_parameters ours, public.recipe_parameters theirs, public.recipe_parameters base WHERE ours.recipe_namespace_id = ours_namespace_id AND ours.recipe_id = ours_id AND theirs.recipe_namespace_id = theirs_namespace_id AND theirs.recipe_id = theirs_id AND base.recipe_namespace_id = base_namespace_id AND base.recipe_id = base_id AND theirs.namespace_id = ours.namespace_id AND theirs.id = ours.id AND theirs.organization_namespace_id = ours.organization_namespace_id AND theirs.organization_id = ours.organization_id AND base.namespace_id = ours.namespace_id AND base.id = ours.id AND base.organization_namespace_id = ours.organization_namespace_id AND base.organization_id = ours.organization_id
+    AND ((theirs.label IS DISTINCT FROM base.label AND ours.label IS NOT DISTINCT FROM base.label));
+  IF expected > 0 THEN
+    UPDATE public.recipe_parameters ours SET label = CASE WHEN (theirs.label IS DISTINCT FROM base.label AND ours.label IS NOT DISTINCT FROM base.label) THEN theirs.label ELSE ours.label END
+    FROM public.recipe_parameters theirs, public.recipe_parameters base WHERE ours.recipe_namespace_id = ours_namespace_id AND ours.recipe_id = ours_id AND theirs.recipe_namespace_id = theirs_namespace_id AND theirs.recipe_id = theirs_id AND base.recipe_namespace_id = base_namespace_id AND base.recipe_id = base_id AND theirs.namespace_id = ours.namespace_id AND theirs.id = ours.id AND theirs.organization_namespace_id = ours.organization_namespace_id AND theirs.organization_id = ours.organization_id AND base.namespace_id = ours.namespace_id AND base.id = ours.id AND base.organization_namespace_id = ours.organization_namespace_id AND base.organization_id = ours.organization_id
+    AND ((theirs.label IS DISTINCT FROM base.label AND ours.label IS NOT DISTINCT FROM base.label));
+    GET DIAGNOSTICS written = ROW_COUNT;
+    IF written <> expected THEN
+      RAISE EXCEPTION 'the caller may not write every merged row of %', 'recipe_parameters' USING ERRCODE = 'insufficient_privilege';
+    END IF;
+  END IF;
+  SELECT count(*) INTO expected FROM public.recipe_steps theirs WHERE theirs.recipe_namespace_id = theirs_namespace_id AND theirs.recipe_id = theirs_id
+    AND NOT EXISTS (SELECT 1 FROM public.recipe_steps base WHERE base.recipe_namespace_id = base_namespace_id AND base.recipe_id = base_id AND base.namespace_id = theirs.namespace_id AND base.id = theirs.id AND base.organization_namespace_id = theirs.organization_namespace_id AND base.organization_id = theirs.organization_id)
+    AND NOT EXISTS (SELECT 1 FROM public.recipe_steps ours WHERE ours.recipe_namespace_id = ours_namespace_id AND ours.recipe_id = ours_id AND ours.namespace_id = theirs.namespace_id AND ours.id = theirs.id AND ours.organization_namespace_id = theirs.organization_namespace_id AND ours.organization_id = theirs.organization_id);
+  IF expected > 0 THEN
+    INSERT INTO public.recipe_steps (recipe_namespace_id, recipe_id, namespace_id, id, root_kind, organization_namespace_id, organization_id, instruction, duration, kitchen_namespace_id, kitchen_id)
+    SELECT ours_namespace_id, ours_id, theirs.namespace_id, theirs.id, ours_kind, theirs.organization_namespace_id, theirs.organization_id, theirs.instruction, theirs.duration, theirs.kitchen_namespace_id, theirs.kitchen_id
+    FROM public.recipe_steps theirs WHERE theirs.recipe_namespace_id = theirs_namespace_id AND theirs.recipe_id = theirs_id
+    AND NOT EXISTS (SELECT 1 FROM public.recipe_steps base WHERE base.recipe_namespace_id = base_namespace_id AND base.recipe_id = base_id AND base.namespace_id = theirs.namespace_id AND base.id = theirs.id AND base.organization_namespace_id = theirs.organization_namespace_id AND base.organization_id = theirs.organization_id)
+    AND NOT EXISTS (SELECT 1 FROM public.recipe_steps ours WHERE ours.recipe_namespace_id = ours_namespace_id AND ours.recipe_id = ours_id AND ours.namespace_id = theirs.namespace_id AND ours.id = theirs.id AND ours.organization_namespace_id = theirs.organization_namespace_id AND ours.organization_id = theirs.organization_id);
+    GET DIAGNOSTICS written = ROW_COUNT;
+    IF written <> expected THEN
+      RAISE EXCEPTION 'the caller may not write every merged row of %', 'recipe_steps' USING ERRCODE = 'insufficient_privilege';
+    END IF;
+  END IF;
+  SELECT count(*) INTO expected FROM public.recipe_steps ours, public.recipe_steps theirs, public.recipe_steps base WHERE ours.recipe_namespace_id = ours_namespace_id AND ours.recipe_id = ours_id AND theirs.recipe_namespace_id = theirs_namespace_id AND theirs.recipe_id = theirs_id AND base.recipe_namespace_id = base_namespace_id AND base.recipe_id = base_id AND theirs.namespace_id = ours.namespace_id AND theirs.id = ours.id AND theirs.organization_namespace_id = ours.organization_namespace_id AND theirs.organization_id = ours.organization_id AND base.namespace_id = ours.namespace_id AND base.id = ours.id AND base.organization_namespace_id = ours.organization_namespace_id AND base.organization_id = ours.organization_id
+    AND ((theirs.instruction IS DISTINCT FROM base.instruction AND ours.instruction IS NOT DISTINCT FROM base.instruction)
+      OR (theirs.duration IS DISTINCT FROM base.duration AND ours.duration IS NOT DISTINCT FROM base.duration)
+      OR (theirs.kitchen_namespace_id IS DISTINCT FROM base.kitchen_namespace_id AND ours.kitchen_namespace_id IS NOT DISTINCT FROM base.kitchen_namespace_id)
+      OR (theirs.kitchen_id IS DISTINCT FROM base.kitchen_id AND ours.kitchen_id IS NOT DISTINCT FROM base.kitchen_id));
+  IF expected > 0 THEN
+    UPDATE public.recipe_steps ours SET instruction = CASE WHEN (theirs.instruction IS DISTINCT FROM base.instruction AND ours.instruction IS NOT DISTINCT FROM base.instruction) THEN theirs.instruction ELSE ours.instruction END,
+      duration = CASE WHEN (theirs.duration IS DISTINCT FROM base.duration AND ours.duration IS NOT DISTINCT FROM base.duration) THEN theirs.duration ELSE ours.duration END,
+      kitchen_namespace_id = CASE WHEN (theirs.kitchen_namespace_id IS DISTINCT FROM base.kitchen_namespace_id AND ours.kitchen_namespace_id IS NOT DISTINCT FROM base.kitchen_namespace_id) THEN theirs.kitchen_namespace_id ELSE ours.kitchen_namespace_id END,
+      kitchen_id = CASE WHEN (theirs.kitchen_id IS DISTINCT FROM base.kitchen_id AND ours.kitchen_id IS NOT DISTINCT FROM base.kitchen_id) THEN theirs.kitchen_id ELSE ours.kitchen_id END
+    FROM public.recipe_steps theirs, public.recipe_steps base WHERE ours.recipe_namespace_id = ours_namespace_id AND ours.recipe_id = ours_id AND theirs.recipe_namespace_id = theirs_namespace_id AND theirs.recipe_id = theirs_id AND base.recipe_namespace_id = base_namespace_id AND base.recipe_id = base_id AND theirs.namespace_id = ours.namespace_id AND theirs.id = ours.id AND theirs.organization_namespace_id = ours.organization_namespace_id AND theirs.organization_id = ours.organization_id AND base.namespace_id = ours.namespace_id AND base.id = ours.id AND base.organization_namespace_id = ours.organization_namespace_id AND base.organization_id = ours.organization_id
+    AND ((theirs.instruction IS DISTINCT FROM base.instruction AND ours.instruction IS NOT DISTINCT FROM base.instruction)
+      OR (theirs.duration IS DISTINCT FROM base.duration AND ours.duration IS NOT DISTINCT FROM base.duration)
+      OR (theirs.kitchen_namespace_id IS DISTINCT FROM base.kitchen_namespace_id AND ours.kitchen_namespace_id IS NOT DISTINCT FROM base.kitchen_namespace_id)
+      OR (theirs.kitchen_id IS DISTINCT FROM base.kitchen_id AND ours.kitchen_id IS NOT DISTINCT FROM base.kitchen_id));
+    GET DIAGNOSTICS written = ROW_COUNT;
+    IF written <> expected THEN
+      RAISE EXCEPTION 'the caller may not write every merged row of %', 'recipe_steps' USING ERRCODE = 'insufficient_privilege';
+    END IF;
+  END IF;
+  SELECT count(*) INTO expected FROM public.recipe_step_orders theirs WHERE theirs.recipe_namespace_id = theirs_namespace_id AND theirs.recipe_id = theirs_id
+    AND NOT EXISTS (SELECT 1 FROM public.recipe_step_orders base WHERE base.recipe_namespace_id = base_namespace_id AND base.recipe_id = base_id AND base.earlier_step_namespace_id = theirs.earlier_step_namespace_id AND base.earlier_step_id = theirs.earlier_step_id AND base.later_step_namespace_id = theirs.later_step_namespace_id AND base.later_step_id = theirs.later_step_id AND base.organization_namespace_id = theirs.organization_namespace_id AND base.organization_id = theirs.organization_id)
+    AND NOT EXISTS (SELECT 1 FROM public.recipe_step_orders ours WHERE ours.recipe_namespace_id = ours_namespace_id AND ours.recipe_id = ours_id AND ours.earlier_step_namespace_id = theirs.earlier_step_namespace_id AND ours.earlier_step_id = theirs.earlier_step_id AND ours.later_step_namespace_id = theirs.later_step_namespace_id AND ours.later_step_id = theirs.later_step_id AND ours.organization_namespace_id = theirs.organization_namespace_id AND ours.organization_id = theirs.organization_id)
+    AND (EXISTS (SELECT 1 FROM public.recipe_steps followed WHERE followed.recipe_namespace_id = ours_namespace_id AND followed.recipe_id = ours_id AND followed.namespace_id = theirs.earlier_step_namespace_id AND followed.id = theirs.earlier_step_id))
+    AND (EXISTS (SELECT 1 FROM public.recipe_steps followed WHERE followed.recipe_namespace_id = ours_namespace_id AND followed.recipe_id = ours_id AND followed.namespace_id = theirs.later_step_namespace_id AND followed.id = theirs.later_step_id));
+  IF expected > 0 THEN
+    INSERT INTO public.recipe_step_orders (recipe_namespace_id, recipe_id, earlier_step_namespace_id, earlier_step_id, later_step_namespace_id, later_step_id, root_kind, organization_namespace_id, organization_id)
+    SELECT ours_namespace_id, ours_id, theirs.earlier_step_namespace_id, theirs.earlier_step_id, theirs.later_step_namespace_id, theirs.later_step_id, ours_kind, theirs.organization_namespace_id, theirs.organization_id
+    FROM public.recipe_step_orders theirs WHERE theirs.recipe_namespace_id = theirs_namespace_id AND theirs.recipe_id = theirs_id
+    AND NOT EXISTS (SELECT 1 FROM public.recipe_step_orders base WHERE base.recipe_namespace_id = base_namespace_id AND base.recipe_id = base_id AND base.earlier_step_namespace_id = theirs.earlier_step_namespace_id AND base.earlier_step_id = theirs.earlier_step_id AND base.later_step_namespace_id = theirs.later_step_namespace_id AND base.later_step_id = theirs.later_step_id AND base.organization_namespace_id = theirs.organization_namespace_id AND base.organization_id = theirs.organization_id)
+    AND NOT EXISTS (SELECT 1 FROM public.recipe_step_orders ours WHERE ours.recipe_namespace_id = ours_namespace_id AND ours.recipe_id = ours_id AND ours.earlier_step_namespace_id = theirs.earlier_step_namespace_id AND ours.earlier_step_id = theirs.earlier_step_id AND ours.later_step_namespace_id = theirs.later_step_namespace_id AND ours.later_step_id = theirs.later_step_id AND ours.organization_namespace_id = theirs.organization_namespace_id AND ours.organization_id = theirs.organization_id)
+    AND (EXISTS (SELECT 1 FROM public.recipe_steps followed WHERE followed.recipe_namespace_id = ours_namespace_id AND followed.recipe_id = ours_id AND followed.namespace_id = theirs.earlier_step_namespace_id AND followed.id = theirs.earlier_step_id))
+    AND (EXISTS (SELECT 1 FROM public.recipe_steps followed WHERE followed.recipe_namespace_id = ours_namespace_id AND followed.recipe_id = ours_id AND followed.namespace_id = theirs.later_step_namespace_id AND followed.id = theirs.later_step_id));
+    GET DIAGNOSTICS written = ROW_COUNT;
+    IF written <> expected THEN
+      RAISE EXCEPTION 'the caller may not write every merged row of %', 'recipe_step_orders' USING ERRCODE = 'insufficient_privilege';
+    END IF;
+  END IF;
+  SELECT count(*) INTO expected FROM public.recipe_step_recipes theirs WHERE theirs.recipe_namespace_id = theirs_namespace_id AND theirs.recipe_id = theirs_id
+    AND NOT EXISTS (SELECT 1 FROM public.recipe_step_recipes base WHERE base.recipe_namespace_id = base_namespace_id AND base.recipe_id = base_id AND base.step_namespace_id = theirs.step_namespace_id AND base.step_id = theirs.step_id AND base.used_recipe_namespace_id = theirs.used_recipe_namespace_id AND base.used_recipe_id = theirs.used_recipe_id AND base.organization_namespace_id = theirs.organization_namespace_id AND base.organization_id = theirs.organization_id)
+    AND NOT EXISTS (SELECT 1 FROM public.recipe_step_recipes ours WHERE ours.recipe_namespace_id = ours_namespace_id AND ours.recipe_id = ours_id AND ours.step_namespace_id = theirs.step_namespace_id AND ours.step_id = theirs.step_id AND ours.used_recipe_namespace_id = theirs.used_recipe_namespace_id AND ours.used_recipe_id = theirs.used_recipe_id AND ours.organization_namespace_id = theirs.organization_namespace_id AND ours.organization_id = theirs.organization_id)
+    AND (EXISTS (SELECT 1 FROM public.recipe_steps followed WHERE followed.recipe_namespace_id = ours_namespace_id AND followed.recipe_id = ours_id AND followed.namespace_id = theirs.step_namespace_id AND followed.id = theirs.step_id));
+  IF expected > 0 THEN
+    INSERT INTO public.recipe_step_recipes (recipe_namespace_id, recipe_id, step_namespace_id, step_id, used_recipe_namespace_id, used_recipe_id, root_kind, organization_namespace_id, organization_id, factor)
+    SELECT ours_namespace_id, ours_id, theirs.step_namespace_id, theirs.step_id, theirs.used_recipe_namespace_id, theirs.used_recipe_id, ours_kind, theirs.organization_namespace_id, theirs.organization_id, theirs.factor
+    FROM public.recipe_step_recipes theirs WHERE theirs.recipe_namespace_id = theirs_namespace_id AND theirs.recipe_id = theirs_id
+    AND NOT EXISTS (SELECT 1 FROM public.recipe_step_recipes base WHERE base.recipe_namespace_id = base_namespace_id AND base.recipe_id = base_id AND base.step_namespace_id = theirs.step_namespace_id AND base.step_id = theirs.step_id AND base.used_recipe_namespace_id = theirs.used_recipe_namespace_id AND base.used_recipe_id = theirs.used_recipe_id AND base.organization_namespace_id = theirs.organization_namespace_id AND base.organization_id = theirs.organization_id)
+    AND NOT EXISTS (SELECT 1 FROM public.recipe_step_recipes ours WHERE ours.recipe_namespace_id = ours_namespace_id AND ours.recipe_id = ours_id AND ours.step_namespace_id = theirs.step_namespace_id AND ours.step_id = theirs.step_id AND ours.used_recipe_namespace_id = theirs.used_recipe_namespace_id AND ours.used_recipe_id = theirs.used_recipe_id AND ours.organization_namespace_id = theirs.organization_namespace_id AND ours.organization_id = theirs.organization_id)
+    AND (EXISTS (SELECT 1 FROM public.recipe_steps followed WHERE followed.recipe_namespace_id = ours_namespace_id AND followed.recipe_id = ours_id AND followed.namespace_id = theirs.step_namespace_id AND followed.id = theirs.step_id));
+    GET DIAGNOSTICS written = ROW_COUNT;
+    IF written <> expected THEN
+      RAISE EXCEPTION 'the caller may not write every merged row of %', 'recipe_step_recipes' USING ERRCODE = 'insufficient_privilege';
+    END IF;
+  END IF;
+  SELECT count(*) INTO expected FROM public.recipe_step_recipes ours, public.recipe_step_recipes theirs, public.recipe_step_recipes base WHERE ours.recipe_namespace_id = ours_namespace_id AND ours.recipe_id = ours_id AND theirs.recipe_namespace_id = theirs_namespace_id AND theirs.recipe_id = theirs_id AND base.recipe_namespace_id = base_namespace_id AND base.recipe_id = base_id AND theirs.step_namespace_id = ours.step_namespace_id AND theirs.step_id = ours.step_id AND theirs.used_recipe_namespace_id = ours.used_recipe_namespace_id AND theirs.used_recipe_id = ours.used_recipe_id AND theirs.organization_namespace_id = ours.organization_namespace_id AND theirs.organization_id = ours.organization_id AND base.step_namespace_id = ours.step_namespace_id AND base.step_id = ours.step_id AND base.used_recipe_namespace_id = ours.used_recipe_namespace_id AND base.used_recipe_id = ours.used_recipe_id AND base.organization_namespace_id = ours.organization_namespace_id AND base.organization_id = ours.organization_id
+    AND ((theirs.factor IS DISTINCT FROM base.factor AND ours.factor IS NOT DISTINCT FROM base.factor));
+  IF expected > 0 THEN
+    UPDATE public.recipe_step_recipes ours SET factor = CASE WHEN (theirs.factor IS DISTINCT FROM base.factor AND ours.factor IS NOT DISTINCT FROM base.factor) THEN theirs.factor ELSE ours.factor END
+    FROM public.recipe_step_recipes theirs, public.recipe_step_recipes base WHERE ours.recipe_namespace_id = ours_namespace_id AND ours.recipe_id = ours_id AND theirs.recipe_namespace_id = theirs_namespace_id AND theirs.recipe_id = theirs_id AND base.recipe_namespace_id = base_namespace_id AND base.recipe_id = base_id AND theirs.step_namespace_id = ours.step_namespace_id AND theirs.step_id = ours.step_id AND theirs.used_recipe_namespace_id = ours.used_recipe_namespace_id AND theirs.used_recipe_id = ours.used_recipe_id AND theirs.organization_namespace_id = ours.organization_namespace_id AND theirs.organization_id = ours.organization_id AND base.step_namespace_id = ours.step_namespace_id AND base.step_id = ours.step_id AND base.used_recipe_namespace_id = ours.used_recipe_namespace_id AND base.used_recipe_id = ours.used_recipe_id AND base.organization_namespace_id = ours.organization_namespace_id AND base.organization_id = ours.organization_id
+    AND ((theirs.factor IS DISTINCT FROM base.factor AND ours.factor IS NOT DISTINCT FROM base.factor));
+    GET DIAGNOSTICS written = ROW_COUNT;
+    IF written <> expected THEN
+      RAISE EXCEPTION 'the caller may not write every merged row of %', 'recipe_step_recipes' USING ERRCODE = 'insufficient_privilege';
+    END IF;
+  END IF;
+  SELECT count(*) INTO expected FROM public.recipe_step_recipes ours, public.recipe_step_recipes base WHERE ours.recipe_namespace_id = ours_namespace_id AND ours.recipe_id = ours_id AND base.recipe_namespace_id = base_namespace_id AND base.recipe_id = base_id AND base.step_namespace_id = ours.step_namespace_id AND base.step_id = ours.step_id AND base.used_recipe_namespace_id = ours.used_recipe_namespace_id AND base.used_recipe_id = ours.used_recipe_id AND base.organization_namespace_id = ours.organization_namespace_id AND base.organization_id = ours.organization_id
+    AND NOT EXISTS (SELECT 1 FROM public.recipe_step_recipes theirs WHERE theirs.recipe_namespace_id = theirs_namespace_id AND theirs.recipe_id = theirs_id AND theirs.step_namespace_id = ours.step_namespace_id AND theirs.step_id = ours.step_id AND theirs.used_recipe_namespace_id = ours.used_recipe_namespace_id AND theirs.used_recipe_id = ours.used_recipe_id AND theirs.organization_namespace_id = ours.organization_namespace_id AND theirs.organization_id = ours.organization_id)
+    AND (ours.factor) IS NOT DISTINCT FROM (base.factor);
+  IF expected > 0 THEN
+    DELETE FROM public.recipe_step_recipes ours USING public.recipe_step_recipes base WHERE ours.recipe_namespace_id = ours_namespace_id AND ours.recipe_id = ours_id AND base.recipe_namespace_id = base_namespace_id AND base.recipe_id = base_id AND base.step_namespace_id = ours.step_namespace_id AND base.step_id = ours.step_id AND base.used_recipe_namespace_id = ours.used_recipe_namespace_id AND base.used_recipe_id = ours.used_recipe_id AND base.organization_namespace_id = ours.organization_namespace_id AND base.organization_id = ours.organization_id
+    AND NOT EXISTS (SELECT 1 FROM public.recipe_step_recipes theirs WHERE theirs.recipe_namespace_id = theirs_namespace_id AND theirs.recipe_id = theirs_id AND theirs.step_namespace_id = ours.step_namespace_id AND theirs.step_id = ours.step_id AND theirs.used_recipe_namespace_id = ours.used_recipe_namespace_id AND theirs.used_recipe_id = ours.used_recipe_id AND theirs.organization_namespace_id = ours.organization_namespace_id AND theirs.organization_id = ours.organization_id)
+    AND (ours.factor) IS NOT DISTINCT FROM (base.factor);
+    GET DIAGNOSTICS written = ROW_COUNT;
+    IF written <> expected THEN
+      RAISE EXCEPTION 'the caller may not write every merged row of %', 'recipe_step_recipes' USING ERRCODE = 'insufficient_privilege';
+    END IF;
+  END IF;
+  SELECT count(*) INTO expected FROM public.recipe_step_orders ours, public.recipe_step_orders base WHERE ours.recipe_namespace_id = ours_namespace_id AND ours.recipe_id = ours_id AND base.recipe_namespace_id = base_namespace_id AND base.recipe_id = base_id AND base.earlier_step_namespace_id = ours.earlier_step_namespace_id AND base.earlier_step_id = ours.earlier_step_id AND base.later_step_namespace_id = ours.later_step_namespace_id AND base.later_step_id = ours.later_step_id AND base.organization_namespace_id = ours.organization_namespace_id AND base.organization_id = ours.organization_id
+    AND NOT EXISTS (SELECT 1 FROM public.recipe_step_orders theirs WHERE theirs.recipe_namespace_id = theirs_namespace_id AND theirs.recipe_id = theirs_id AND theirs.earlier_step_namespace_id = ours.earlier_step_namespace_id AND theirs.earlier_step_id = ours.earlier_step_id AND theirs.later_step_namespace_id = ours.later_step_namespace_id AND theirs.later_step_id = ours.later_step_id AND theirs.organization_namespace_id = ours.organization_namespace_id AND theirs.organization_id = ours.organization_id);
+  IF expected > 0 THEN
+    DELETE FROM public.recipe_step_orders ours USING public.recipe_step_orders base WHERE ours.recipe_namespace_id = ours_namespace_id AND ours.recipe_id = ours_id AND base.recipe_namespace_id = base_namespace_id AND base.recipe_id = base_id AND base.earlier_step_namespace_id = ours.earlier_step_namespace_id AND base.earlier_step_id = ours.earlier_step_id AND base.later_step_namespace_id = ours.later_step_namespace_id AND base.later_step_id = ours.later_step_id AND base.organization_namespace_id = ours.organization_namespace_id AND base.organization_id = ours.organization_id
+    AND NOT EXISTS (SELECT 1 FROM public.recipe_step_orders theirs WHERE theirs.recipe_namespace_id = theirs_namespace_id AND theirs.recipe_id = theirs_id AND theirs.earlier_step_namespace_id = ours.earlier_step_namespace_id AND theirs.earlier_step_id = ours.earlier_step_id AND theirs.later_step_namespace_id = ours.later_step_namespace_id AND theirs.later_step_id = ours.later_step_id AND theirs.organization_namespace_id = ours.organization_namespace_id AND theirs.organization_id = ours.organization_id);
+    GET DIAGNOSTICS written = ROW_COUNT;
+    IF written <> expected THEN
+      RAISE EXCEPTION 'the caller may not write every merged row of %', 'recipe_step_orders' USING ERRCODE = 'insufficient_privilege';
+    END IF;
+  END IF;
+  SELECT count(*) INTO expected FROM public.recipe_steps ours, public.recipe_steps base WHERE ours.recipe_namespace_id = ours_namespace_id AND ours.recipe_id = ours_id AND base.recipe_namespace_id = base_namespace_id AND base.recipe_id = base_id AND base.namespace_id = ours.namespace_id AND base.id = ours.id AND base.organization_namespace_id = ours.organization_namespace_id AND base.organization_id = ours.organization_id
+    AND NOT EXISTS (SELECT 1 FROM public.recipe_steps theirs WHERE theirs.recipe_namespace_id = theirs_namespace_id AND theirs.recipe_id = theirs_id AND theirs.namespace_id = ours.namespace_id AND theirs.id = ours.id AND theirs.organization_namespace_id = ours.organization_namespace_id AND theirs.organization_id = ours.organization_id)
+    AND (ours.instruction, ours.duration, ours.kitchen_namespace_id, ours.kitchen_id) IS NOT DISTINCT FROM (base.instruction, base.duration, base.kitchen_namespace_id, base.kitchen_id)
+    AND NOT EXISTS (SELECT 1 FROM public.recipe_step_orders follower WHERE follower.recipe_namespace_id = ours.recipe_namespace_id AND follower.recipe_id = ours.recipe_id AND follower.earlier_step_namespace_id = ours.namespace_id AND follower.earlier_step_id = ours.id)
+    AND NOT EXISTS (SELECT 1 FROM public.recipe_step_orders follower WHERE follower.recipe_namespace_id = ours.recipe_namespace_id AND follower.recipe_id = ours.recipe_id AND follower.later_step_namespace_id = ours.namespace_id AND follower.later_step_id = ours.id)
+    AND NOT EXISTS (SELECT 1 FROM public.recipe_step_recipes follower WHERE follower.recipe_namespace_id = ours.recipe_namespace_id AND follower.recipe_id = ours.recipe_id AND follower.step_namespace_id = ours.namespace_id AND follower.step_id = ours.id);
+  IF expected > 0 THEN
+    DELETE FROM public.recipe_steps ours USING public.recipe_steps base WHERE ours.recipe_namespace_id = ours_namespace_id AND ours.recipe_id = ours_id AND base.recipe_namespace_id = base_namespace_id AND base.recipe_id = base_id AND base.namespace_id = ours.namespace_id AND base.id = ours.id AND base.organization_namespace_id = ours.organization_namespace_id AND base.organization_id = ours.organization_id
+    AND NOT EXISTS (SELECT 1 FROM public.recipe_steps theirs WHERE theirs.recipe_namespace_id = theirs_namespace_id AND theirs.recipe_id = theirs_id AND theirs.namespace_id = ours.namespace_id AND theirs.id = ours.id AND theirs.organization_namespace_id = ours.organization_namespace_id AND theirs.organization_id = ours.organization_id)
+    AND (ours.instruction, ours.duration, ours.kitchen_namespace_id, ours.kitchen_id) IS NOT DISTINCT FROM (base.instruction, base.duration, base.kitchen_namespace_id, base.kitchen_id)
+    AND NOT EXISTS (SELECT 1 FROM public.recipe_step_orders follower WHERE follower.recipe_namespace_id = ours.recipe_namespace_id AND follower.recipe_id = ours.recipe_id AND follower.earlier_step_namespace_id = ours.namespace_id AND follower.earlier_step_id = ours.id)
+    AND NOT EXISTS (SELECT 1 FROM public.recipe_step_orders follower WHERE follower.recipe_namespace_id = ours.recipe_namespace_id AND follower.recipe_id = ours.recipe_id AND follower.later_step_namespace_id = ours.namespace_id AND follower.later_step_id = ours.id)
+    AND NOT EXISTS (SELECT 1 FROM public.recipe_step_recipes follower WHERE follower.recipe_namespace_id = ours.recipe_namespace_id AND follower.recipe_id = ours.recipe_id AND follower.step_namespace_id = ours.namespace_id AND follower.step_id = ours.id);
+    GET DIAGNOSTICS written = ROW_COUNT;
+    IF written <> expected THEN
+      RAISE EXCEPTION 'the caller may not write every merged row of %', 'recipe_steps' USING ERRCODE = 'insufficient_privilege';
+    END IF;
+  END IF;
+  SELECT count(*) INTO expected FROM public.recipe_parameters ours, public.recipe_parameters base WHERE ours.recipe_namespace_id = ours_namespace_id AND ours.recipe_id = ours_id AND base.recipe_namespace_id = base_namespace_id AND base.recipe_id = base_id AND base.namespace_id = ours.namespace_id AND base.id = ours.id AND base.organization_namespace_id = ours.organization_namespace_id AND base.organization_id = ours.organization_id
+    AND NOT EXISTS (SELECT 1 FROM public.recipe_parameters theirs WHERE theirs.recipe_namespace_id = theirs_namespace_id AND theirs.recipe_id = theirs_id AND theirs.namespace_id = ours.namespace_id AND theirs.id = ours.id AND theirs.organization_namespace_id = ours.organization_namespace_id AND theirs.organization_id = ours.organization_id)
+    AND (ours.label) IS NOT DISTINCT FROM (base.label);
+  IF expected > 0 THEN
+    DELETE FROM public.recipe_parameters ours USING public.recipe_parameters base WHERE ours.recipe_namespace_id = ours_namespace_id AND ours.recipe_id = ours_id AND base.recipe_namespace_id = base_namespace_id AND base.recipe_id = base_id AND base.namespace_id = ours.namespace_id AND base.id = ours.id AND base.organization_namespace_id = ours.organization_namespace_id AND base.organization_id = ours.organization_id
+    AND NOT EXISTS (SELECT 1 FROM public.recipe_parameters theirs WHERE theirs.recipe_namespace_id = theirs_namespace_id AND theirs.recipe_id = theirs_id AND theirs.namespace_id = ours.namespace_id AND theirs.id = ours.id AND theirs.organization_namespace_id = ours.organization_namespace_id AND theirs.organization_id = ours.organization_id)
+    AND (ours.label) IS NOT DISTINCT FROM (base.label);
+    GET DIAGNOSTICS written = ROW_COUNT;
+    IF written <> expected THEN
+      RAISE EXCEPTION 'the caller may not write every merged row of %', 'recipe_parameters' USING ERRCODE = 'insufficient_privilege';
+    END IF;
+  END IF;
+  SELECT count(*) INTO expected FROM public.baking_recipes ours, public.baking_recipes base WHERE ours.namespace_id = ours_namespace_id AND ours.id = ours_id AND base.namespace_id = base_namespace_id AND base.id = base_id AND base.organization_namespace_id = ours.organization_namespace_id AND base.organization_id = ours.organization_id
+    AND NOT EXISTS (SELECT 1 FROM public.baking_recipes theirs WHERE theirs.namespace_id = theirs_namespace_id AND theirs.id = theirs_id AND theirs.organization_namespace_id = ours.organization_namespace_id AND theirs.organization_id = ours.organization_id)
+    AND (ours.oven_temperature) IS NOT DISTINCT FROM (base.oven_temperature);
+  IF expected > 0 THEN
+    DELETE FROM public.baking_recipes ours USING public.baking_recipes base WHERE ours.namespace_id = ours_namespace_id AND ours.id = ours_id AND base.namespace_id = base_namespace_id AND base.id = base_id AND base.organization_namespace_id = ours.organization_namespace_id AND base.organization_id = ours.organization_id
+    AND NOT EXISTS (SELECT 1 FROM public.baking_recipes theirs WHERE theirs.namespace_id = theirs_namespace_id AND theirs.id = theirs_id AND theirs.organization_namespace_id = ours.organization_namespace_id AND theirs.organization_id = ours.organization_id)
+    AND (ours.oven_temperature) IS NOT DISTINCT FROM (base.oven_temperature);
+    GET DIAGNOSTICS written = ROW_COUNT;
+    IF written <> expected THEN
+      RAISE EXCEPTION 'the caller may not write every merged row of %', 'baking_recipes' USING ERRCODE = 'insufficient_privilege';
+    END IF;
+  END IF;
+  SELECT count(*) INTO expected FROM public.parameters ours, public.parameters base WHERE ours.owner_namespace_id = ours_namespace_id AND ours.owner_id = ours_id AND base.owner_namespace_id = base_namespace_id AND base.owner_id = base_id AND base.namespace_id = ours.namespace_id AND base.id = ours.id AND base.organization_namespace_id = ours.organization_namespace_id AND base.organization_id = ours.organization_id
+    AND NOT EXISTS (SELECT 1 FROM public.parameters theirs WHERE theirs.owner_namespace_id = theirs_namespace_id AND theirs.owner_id = theirs_id AND theirs.namespace_id = ours.namespace_id AND theirs.id = ours.id AND theirs.organization_namespace_id = ours.organization_namespace_id AND theirs.organization_id = ours.organization_id)
+    AND (ours.unit) IS NOT DISTINCT FROM (base.unit)
+    AND NOT EXISTS (SELECT 1 FROM public.recipe_parameters follower WHERE follower.recipe_namespace_id = ours.owner_namespace_id AND follower.recipe_id = ours.owner_id AND follower.namespace_id = ours.namespace_id AND follower.id = ours.id AND follower.organization_namespace_id = ours.organization_namespace_id AND follower.organization_id = ours.organization_id);
+  IF expected > 0 THEN
+    DELETE FROM public.parameters ours USING public.parameters base WHERE ours.owner_namespace_id = ours_namespace_id AND ours.owner_id = ours_id AND base.owner_namespace_id = base_namespace_id AND base.owner_id = base_id AND base.namespace_id = ours.namespace_id AND base.id = ours.id AND base.organization_namespace_id = ours.organization_namespace_id AND base.organization_id = ours.organization_id
+    AND NOT EXISTS (SELECT 1 FROM public.parameters theirs WHERE theirs.owner_namespace_id = theirs_namespace_id AND theirs.owner_id = theirs_id AND theirs.namespace_id = ours.namespace_id AND theirs.id = ours.id AND theirs.organization_namespace_id = ours.organization_namespace_id AND theirs.organization_id = ours.organization_id)
+    AND (ours.unit) IS NOT DISTINCT FROM (base.unit)
+    AND NOT EXISTS (SELECT 1 FROM public.recipe_parameters follower WHERE follower.recipe_namespace_id = ours.owner_namespace_id AND follower.recipe_id = ours.owner_id AND follower.namespace_id = ours.namespace_id AND follower.id = ours.id AND follower.organization_namespace_id = ours.organization_namespace_id AND follower.organization_id = ours.organization_id);
+    GET DIAGNOSTICS written = ROW_COUNT;
+    IF written <> expected THEN
+      RAISE EXCEPTION 'the caller may not write every merged row of %', 'parameters' USING ERRCODE = 'insufficient_privilege';
+    END IF;
+  END IF;
+END
+$$;
+REVOKE EXECUTE ON FUNCTION public.merge_recipes(UUID, UUID, UUID, UUID, UUID, UUID, authz.resource_kind) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.merge_recipes(UUID, UUID, UUID, UUID, UUID, UUID, authz.resource_kind) TO authenticated, bot_installation, delegated;
+
+-- The rows and cells a merge leaves as ours holds them, a row without a column. A row diverges when one side deleted
+-- it and the other changed it or a row under it.
+CREATE FUNCTION public.divergences_recipes(ours_namespace_id UUID, ours_id UUID, theirs_namespace_id UUID, theirs_id UUID, base_namespace_id UUID, base_id UUID) RETURNS TABLE (table_name TEXT, row_key TEXT[], column_name TEXT)
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  WITH compared_6 AS (
+    SELECT * FROM (SELECT base.step_namespace_id AS b_step_namespace_id, base.step_id AS b_step_id, base.used_recipe_namespace_id AS b_used_recipe_namespace_id, base.used_recipe_id AS b_used_recipe_id, base.factor AS b_factor, TRUE AS base_present FROM public.recipe_step_recipes base WHERE base.recipe_namespace_id = base_namespace_id AND base.recipe_id = base_id) base
+    FULL JOIN (SELECT theirs.step_namespace_id AS t_step_namespace_id, theirs.step_id AS t_step_id, theirs.used_recipe_namespace_id AS t_used_recipe_namespace_id, theirs.used_recipe_id AS t_used_recipe_id, theirs.factor AS t_factor, TRUE AS theirs_present FROM public.recipe_step_recipes theirs WHERE theirs.recipe_namespace_id = theirs_namespace_id AND theirs.recipe_id = theirs_id) theirs ON b_step_namespace_id = t_step_namespace_id AND b_step_id = t_step_id AND b_used_recipe_namespace_id = t_used_recipe_namespace_id AND b_used_recipe_id = t_used_recipe_id
+    FULL JOIN (SELECT ours.step_namespace_id AS o_step_namespace_id, ours.step_id AS o_step_id, ours.used_recipe_namespace_id AS o_used_recipe_namespace_id, ours.used_recipe_id AS o_used_recipe_id, ours.factor AS o_factor, TRUE AS ours_present FROM public.recipe_step_recipes ours WHERE ours.recipe_namespace_id = ours_namespace_id AND ours.recipe_id = ours_id) ours ON coalesce(b_step_namespace_id, t_step_namespace_id) = o_step_namespace_id AND coalesce(b_step_id, t_step_id) = o_step_id AND coalesce(b_used_recipe_namespace_id, t_used_recipe_namespace_id) = o_used_recipe_namespace_id AND coalesce(b_used_recipe_id, t_used_recipe_id) = o_used_recipe_id
+  ),
+  decided_6 AS (
+    SELECT compared.*, ours_present IS TRUE AND (base_present IS NULL OR theirs_present IS TRUE OR (o_factor) IS DISTINCT FROM (b_factor)) AS stays,
+      (t_factor) IS DISTINCT FROM (b_factor) AS wanted
+    FROM compared_6 compared
+  ),
+  compared_5 AS (
+    SELECT * FROM (SELECT base.earlier_step_namespace_id AS b_earlier_step_namespace_id, base.earlier_step_id AS b_earlier_step_id, base.later_step_namespace_id AS b_later_step_namespace_id, base.later_step_id AS b_later_step_id, TRUE AS base_present FROM public.recipe_step_orders base WHERE base.recipe_namespace_id = base_namespace_id AND base.recipe_id = base_id) base
+    FULL JOIN (SELECT theirs.earlier_step_namespace_id AS t_earlier_step_namespace_id, theirs.earlier_step_id AS t_earlier_step_id, theirs.later_step_namespace_id AS t_later_step_namespace_id, theirs.later_step_id AS t_later_step_id, TRUE AS theirs_present FROM public.recipe_step_orders theirs WHERE theirs.recipe_namespace_id = theirs_namespace_id AND theirs.recipe_id = theirs_id) theirs ON b_earlier_step_namespace_id = t_earlier_step_namespace_id AND b_earlier_step_id = t_earlier_step_id AND b_later_step_namespace_id = t_later_step_namespace_id AND b_later_step_id = t_later_step_id
+    FULL JOIN (SELECT ours.earlier_step_namespace_id AS o_earlier_step_namespace_id, ours.earlier_step_id AS o_earlier_step_id, ours.later_step_namespace_id AS o_later_step_namespace_id, ours.later_step_id AS o_later_step_id, TRUE AS ours_present FROM public.recipe_step_orders ours WHERE ours.recipe_namespace_id = ours_namespace_id AND ours.recipe_id = ours_id) ours ON coalesce(b_earlier_step_namespace_id, t_earlier_step_namespace_id) = o_earlier_step_namespace_id AND coalesce(b_earlier_step_id, t_earlier_step_id) = o_earlier_step_id AND coalesce(b_later_step_namespace_id, t_later_step_namespace_id) = o_later_step_namespace_id AND coalesce(b_later_step_id, t_later_step_id) = o_later_step_id
+  ),
+  decided_5 AS (
+    SELECT compared.*, ours_present IS TRUE AND (base_present IS NULL OR theirs_present IS TRUE) AS stays
+    FROM compared_5 compared
+  ),
+  compared_4 AS (
+    SELECT * FROM (SELECT base.namespace_id AS b_namespace_id, base.id AS b_id, base.instruction AS b_instruction, base.duration AS b_duration, base.kitchen_namespace_id AS b_kitchen_namespace_id, base.kitchen_id AS b_kitchen_id, TRUE AS base_present FROM public.recipe_steps base WHERE base.recipe_namespace_id = base_namespace_id AND base.recipe_id = base_id) base
+    FULL JOIN (SELECT theirs.namespace_id AS t_namespace_id, theirs.id AS t_id, theirs.instruction AS t_instruction, theirs.duration AS t_duration, theirs.kitchen_namespace_id AS t_kitchen_namespace_id, theirs.kitchen_id AS t_kitchen_id, TRUE AS theirs_present FROM public.recipe_steps theirs WHERE theirs.recipe_namespace_id = theirs_namespace_id AND theirs.recipe_id = theirs_id) theirs ON b_namespace_id = t_namespace_id AND b_id = t_id
+    FULL JOIN (SELECT ours.namespace_id AS o_namespace_id, ours.id AS o_id, ours.instruction AS o_instruction, ours.duration AS o_duration, ours.kitchen_namespace_id AS o_kitchen_namespace_id, ours.kitchen_id AS o_kitchen_id, TRUE AS ours_present FROM public.recipe_steps ours WHERE ours.recipe_namespace_id = ours_namespace_id AND ours.recipe_id = ours_id) ours ON coalesce(b_namespace_id, t_namespace_id) = o_namespace_id AND coalesce(b_id, t_id) = o_id
+  ),
+  decided_4 AS (
+    SELECT compared.*, ours_present IS TRUE AND (base_present IS NULL OR theirs_present IS TRUE OR (o_instruction, o_duration, o_kitchen_namespace_id, o_kitchen_id) IS DISTINCT FROM (b_instruction, b_duration, b_kitchen_namespace_id, b_kitchen_id) OR EXISTS (SELECT 1 FROM decided_5 held WHERE held.stays AND held.o_earlier_step_namespace_id = compared.o_namespace_id AND held.o_earlier_step_id = compared.o_id) OR EXISTS (SELECT 1 FROM decided_5 held WHERE held.stays AND held.o_later_step_namespace_id = compared.o_namespace_id AND held.o_later_step_id = compared.o_id) OR EXISTS (SELECT 1 FROM decided_6 held WHERE held.stays AND held.o_step_namespace_id = compared.o_namespace_id AND held.o_step_id = compared.o_id)) AS stays,
+      (t_instruction, t_duration, t_kitchen_namespace_id, t_kitchen_id) IS DISTINCT FROM (b_instruction, b_duration, b_kitchen_namespace_id, b_kitchen_id) OR EXISTS (SELECT 1 FROM compared_5 held WHERE held.theirs_present AND (held.base_present IS NULL) AND held.t_earlier_step_namespace_id = compared.t_namespace_id AND held.t_earlier_step_id = compared.t_id) OR EXISTS (SELECT 1 FROM compared_5 held WHERE held.theirs_present AND (held.base_present IS NULL) AND held.t_later_step_namespace_id = compared.t_namespace_id AND held.t_later_step_id = compared.t_id) OR EXISTS (SELECT 1 FROM compared_6 held WHERE held.theirs_present AND (held.base_present IS NULL OR (t_factor) IS DISTINCT FROM (b_factor)) AND held.t_step_namespace_id = compared.t_namespace_id AND held.t_step_id = compared.t_id) AS wanted
+    FROM compared_4 compared
+  ),
+  compared_3 AS (
+    SELECT * FROM (SELECT base.namespace_id AS b_namespace_id, base.id AS b_id, base.label AS b_label, base.organization_namespace_id AS b_organization_namespace_id, base.organization_id AS b_organization_id, TRUE AS base_present FROM public.recipe_parameters base WHERE base.recipe_namespace_id = base_namespace_id AND base.recipe_id = base_id) base
+    FULL JOIN (SELECT theirs.namespace_id AS t_namespace_id, theirs.id AS t_id, theirs.label AS t_label, theirs.organization_namespace_id AS t_organization_namespace_id, theirs.organization_id AS t_organization_id, TRUE AS theirs_present FROM public.recipe_parameters theirs WHERE theirs.recipe_namespace_id = theirs_namespace_id AND theirs.recipe_id = theirs_id) theirs ON b_namespace_id = t_namespace_id AND b_id = t_id
+    FULL JOIN (SELECT ours.namespace_id AS o_namespace_id, ours.id AS o_id, ours.label AS o_label, ours.organization_namespace_id AS o_organization_namespace_id, ours.organization_id AS o_organization_id, TRUE AS ours_present FROM public.recipe_parameters ours WHERE ours.recipe_namespace_id = ours_namespace_id AND ours.recipe_id = ours_id) ours ON coalesce(b_namespace_id, t_namespace_id) = o_namespace_id AND coalesce(b_id, t_id) = o_id
+  ),
+  decided_3 AS (
+    SELECT compared.*, ours_present IS TRUE AND (base_present IS NULL OR theirs_present IS TRUE OR (o_label) IS DISTINCT FROM (b_label)) AS stays,
+      (t_label) IS DISTINCT FROM (b_label) AS wanted
+    FROM compared_3 compared
+  ),
+  compared_2 AS (
+    SELECT * FROM (SELECT base.oven_temperature AS b_oven_temperature, TRUE AS base_present FROM public.baking_recipes base WHERE base.namespace_id = base_namespace_id AND base.id = base_id) base
+    FULL JOIN (SELECT theirs.oven_temperature AS t_oven_temperature, TRUE AS theirs_present FROM public.baking_recipes theirs WHERE theirs.namespace_id = theirs_namespace_id AND theirs.id = theirs_id) theirs ON TRUE
+    FULL JOIN (SELECT ours.oven_temperature AS o_oven_temperature, TRUE AS ours_present FROM public.baking_recipes ours WHERE ours.namespace_id = ours_namespace_id AND ours.id = ours_id) ours ON TRUE
+  ),
+  decided_2 AS (
+    SELECT compared.*, ours_present IS TRUE AND (base_present IS NULL OR theirs_present IS TRUE OR (o_oven_temperature) IS DISTINCT FROM (b_oven_temperature)) AS stays,
+      (t_oven_temperature) IS DISTINCT FROM (b_oven_temperature) AS wanted
+    FROM compared_2 compared
+  ),
+  compared_1 AS (
+    SELECT * FROM (SELECT base.name AS b_name, base.description AS b_description, base.weight AS b_weight, TRUE AS base_present FROM public.recipes base WHERE base.namespace_id = base_namespace_id AND base.id = base_id) base
+    FULL JOIN (SELECT theirs.name AS t_name, theirs.description AS t_description, theirs.weight AS t_weight, TRUE AS theirs_present FROM public.recipes theirs WHERE theirs.namespace_id = theirs_namespace_id AND theirs.id = theirs_id) theirs ON TRUE
+    FULL JOIN (SELECT ours.name AS o_name, ours.description AS o_description, ours.weight AS o_weight, TRUE AS ours_present FROM public.recipes ours WHERE ours.namespace_id = ours_namespace_id AND ours.id = ours_id) ours ON TRUE
+  ),
+  decided_1 AS (
+    SELECT compared.*, ours_present IS TRUE AND (base_present IS NULL OR theirs_present IS TRUE OR (o_name, o_description, o_weight) IS DISTINCT FROM (b_name, b_description, b_weight)) AS stays,
+      (t_name, t_description, t_weight) IS DISTINCT FROM (b_name, b_description, b_weight) AS wanted
+    FROM compared_1 compared
+  ),
+  compared_0 AS (
+    SELECT * FROM (SELECT base.namespace_id AS b_namespace_id, base.id AS b_id, base.unit AS b_unit, base.organization_namespace_id AS b_organization_namespace_id, base.organization_id AS b_organization_id, TRUE AS base_present FROM public.parameters base WHERE base.owner_namespace_id = base_namespace_id AND base.owner_id = base_id) base
+    FULL JOIN (SELECT theirs.namespace_id AS t_namespace_id, theirs.id AS t_id, theirs.unit AS t_unit, theirs.organization_namespace_id AS t_organization_namespace_id, theirs.organization_id AS t_organization_id, TRUE AS theirs_present FROM public.parameters theirs WHERE theirs.owner_namespace_id = theirs_namespace_id AND theirs.owner_id = theirs_id) theirs ON b_namespace_id = t_namespace_id AND b_id = t_id
+    FULL JOIN (SELECT ours.namespace_id AS o_namespace_id, ours.id AS o_id, ours.unit AS o_unit, ours.organization_namespace_id AS o_organization_namespace_id, ours.organization_id AS o_organization_id, TRUE AS ours_present FROM public.parameters ours WHERE ours.owner_namespace_id = ours_namespace_id AND ours.owner_id = ours_id) ours ON coalesce(b_namespace_id, t_namespace_id) = o_namespace_id AND coalesce(b_id, t_id) = o_id
+  ),
+  decided_0 AS (
+    SELECT compared.*, ours_present IS TRUE AND (base_present IS NULL OR theirs_present IS TRUE OR (o_unit) IS DISTINCT FROM (b_unit) OR EXISTS (SELECT 1 FROM decided_3 held WHERE held.stays AND held.o_namespace_id = compared.o_namespace_id AND held.o_id = compared.o_id AND held.o_organization_namespace_id = compared.o_organization_namespace_id AND held.o_organization_id = compared.o_organization_id)) AS stays,
+      (t_unit) IS DISTINCT FROM (b_unit) OR EXISTS (SELECT 1 FROM compared_3 held WHERE held.theirs_present AND (held.base_present IS NULL OR (t_label) IS DISTINCT FROM (b_label)) AND held.t_namespace_id = compared.t_namespace_id AND held.t_id = compared.t_id AND held.t_organization_namespace_id = compared.t_organization_namespace_id AND held.t_organization_id = compared.t_organization_id) AS wanted
+    FROM compared_0 compared
+  )
+  SELECT 'parameters', ARRAY[coalesce(o_namespace_id, t_namespace_id, b_namespace_id)::TEXT, coalesce(o_id, t_id, b_id)::TEXT], NULL::TEXT FROM decided_0
+  WHERE base_present AND ((theirs_present IS NULL AND stays) OR (ours_present IS NULL AND theirs_present AND wanted))
+  UNION ALL
+  SELECT 'parameters', ARRAY[coalesce(o_namespace_id, t_namespace_id, b_namespace_id)::TEXT, coalesce(o_id, t_id, b_id)::TEXT], cell.column_name FROM decided_0
+  CROSS JOIN LATERAL (VALUES ('unit', t_unit IS DISTINCT FROM o_unit AND (base_present IS NULL OR (t_unit IS DISTINCT FROM b_unit AND o_unit IS DISTINCT FROM b_unit)))) cell (column_name, diverges)
+  WHERE theirs_present AND ours_present AND cell.diverges
+  UNION ALL
+  SELECT 'recipes', '{}'::TEXT[], cell.column_name FROM decided_1
+  CROSS JOIN LATERAL (VALUES ('name', t_name IS DISTINCT FROM o_name AND (base_present IS NULL OR (t_name IS DISTINCT FROM b_name AND o_name IS DISTINCT FROM b_name))),
+    ('description', t_description IS DISTINCT FROM o_description AND (base_present IS NULL OR (t_description IS DISTINCT FROM b_description AND o_description IS DISTINCT FROM b_description))),
+    ('weight', t_weight IS DISTINCT FROM o_weight AND (base_present IS NULL OR (t_weight IS DISTINCT FROM b_weight AND o_weight IS DISTINCT FROM b_weight)))) cell (column_name, diverges)
+  WHERE theirs_present AND ours_present AND cell.diverges
+  UNION ALL
+  SELECT 'baking_recipes', '{}'::TEXT[], NULL::TEXT FROM decided_2
+  WHERE base_present AND ((theirs_present IS NULL AND stays) OR (ours_present IS NULL AND theirs_present AND wanted))
+  UNION ALL
+  SELECT 'baking_recipes', '{}'::TEXT[], cell.column_name FROM decided_2
+  CROSS JOIN LATERAL (VALUES ('oven_temperature', t_oven_temperature IS DISTINCT FROM o_oven_temperature AND (base_present IS NULL OR (t_oven_temperature IS DISTINCT FROM b_oven_temperature AND o_oven_temperature IS DISTINCT FROM b_oven_temperature)))) cell (column_name, diverges)
+  WHERE theirs_present AND ours_present AND cell.diverges
+  UNION ALL
+  SELECT 'recipe_parameters', ARRAY[coalesce(o_namespace_id, t_namespace_id, b_namespace_id)::TEXT, coalesce(o_id, t_id, b_id)::TEXT], NULL::TEXT FROM decided_3
+  WHERE base_present AND ((theirs_present IS NULL AND stays) OR (ours_present IS NULL AND theirs_present AND wanted))
+  UNION ALL
+  SELECT 'recipe_parameters', ARRAY[coalesce(o_namespace_id, t_namespace_id, b_namespace_id)::TEXT, coalesce(o_id, t_id, b_id)::TEXT], cell.column_name FROM decided_3
+  CROSS JOIN LATERAL (VALUES ('label', t_label IS DISTINCT FROM o_label AND (base_present IS NULL OR (t_label IS DISTINCT FROM b_label AND o_label IS DISTINCT FROM b_label)))) cell (column_name, diverges)
+  WHERE theirs_present AND ours_present AND cell.diverges
+  UNION ALL
+  SELECT 'recipe_steps', ARRAY[coalesce(o_namespace_id, t_namespace_id, b_namespace_id)::TEXT, coalesce(o_id, t_id, b_id)::TEXT], NULL::TEXT FROM decided_4
+  WHERE base_present AND ((theirs_present IS NULL AND stays) OR (ours_present IS NULL AND theirs_present AND wanted))
+  UNION ALL
+  SELECT 'recipe_steps', ARRAY[coalesce(o_namespace_id, t_namespace_id, b_namespace_id)::TEXT, coalesce(o_id, t_id, b_id)::TEXT], cell.column_name FROM decided_4
+  CROSS JOIN LATERAL (VALUES ('instruction', t_instruction IS DISTINCT FROM o_instruction AND (base_present IS NULL OR (t_instruction IS DISTINCT FROM b_instruction AND o_instruction IS DISTINCT FROM b_instruction))),
+    ('duration', t_duration IS DISTINCT FROM o_duration AND (base_present IS NULL OR (t_duration IS DISTINCT FROM b_duration AND o_duration IS DISTINCT FROM b_duration))),
+    ('kitchen_namespace_id', t_kitchen_namespace_id IS DISTINCT FROM o_kitchen_namespace_id AND (base_present IS NULL OR (t_kitchen_namespace_id IS DISTINCT FROM b_kitchen_namespace_id AND o_kitchen_namespace_id IS DISTINCT FROM b_kitchen_namespace_id))),
+    ('kitchen_id', t_kitchen_id IS DISTINCT FROM o_kitchen_id AND (base_present IS NULL OR (t_kitchen_id IS DISTINCT FROM b_kitchen_id AND o_kitchen_id IS DISTINCT FROM b_kitchen_id)))) cell (column_name, diverges)
+  WHERE theirs_present AND ours_present AND cell.diverges
+  UNION ALL
+  SELECT 'recipe_step_orders', ARRAY[coalesce(o_earlier_step_namespace_id, t_earlier_step_namespace_id, b_earlier_step_namespace_id)::TEXT, coalesce(o_earlier_step_id, t_earlier_step_id, b_earlier_step_id)::TEXT, coalesce(o_later_step_namespace_id, t_later_step_namespace_id, b_later_step_namespace_id)::TEXT, coalesce(o_later_step_id, t_later_step_id, b_later_step_id)::TEXT], NULL::TEXT FROM decided_5
+  WHERE base_present AND theirs_present IS NULL AND stays
+  UNION ALL
+  SELECT 'recipe_step_recipes', ARRAY[coalesce(o_step_namespace_id, t_step_namespace_id, b_step_namespace_id)::TEXT, coalesce(o_step_id, t_step_id, b_step_id)::TEXT, coalesce(o_used_recipe_namespace_id, t_used_recipe_namespace_id, b_used_recipe_namespace_id)::TEXT, coalesce(o_used_recipe_id, t_used_recipe_id, b_used_recipe_id)::TEXT], NULL::TEXT FROM decided_6
+  WHERE base_present AND ((theirs_present IS NULL AND stays) OR (ours_present IS NULL AND theirs_present AND wanted))
+  UNION ALL
+  SELECT 'recipe_step_recipes', ARRAY[coalesce(o_step_namespace_id, t_step_namespace_id, b_step_namespace_id)::TEXT, coalesce(o_step_id, t_step_id, b_step_id)::TEXT, coalesce(o_used_recipe_namespace_id, t_used_recipe_namespace_id, b_used_recipe_namespace_id)::TEXT, coalesce(o_used_recipe_id, t_used_recipe_id, b_used_recipe_id)::TEXT], cell.column_name FROM decided_6
+  CROSS JOIN LATERAL (VALUES ('factor', t_factor IS DISTINCT FROM o_factor AND (base_present IS NULL OR (t_factor IS DISTINCT FROM b_factor AND o_factor IS DISTINCT FROM b_factor)))) cell (column_name, diverges)
+  WHERE theirs_present AND ours_present AND cell.diverges
+$$;
+REVOKE EXECUTE ON FUNCTION public.divergences_recipes(UUID, UUID, UUID, UUID, UUID, UUID) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.divergences_recipes(UUID, UUID, UUID, UUID, UUID, UUID) TO authenticated, bot_installation, delegated;
+
+-- Locks the newest proposal of recipes the caller received, and answers the live row and the base it is merged with.
+CREATE FUNCTION public.open_acceptance_recipes(proposal_namespace_id UUID, proposal_id UUID)
+RETURNS TABLE (live_namespace_id UUID, live_id UUID, base_namespace_id UUID, base_id UUID)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  proposal public.proposals := authz_private.lock_proposal(proposal_namespace_id, proposal_id, FALSE);
+BEGIN
+  IF NOT ((SELECT authz.scope_allows('parameters', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipes', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('baking_recipes', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_parameters', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_steps', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_step_orders', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_step_recipes', 'read'::authz.list_verb))) THEN
+    RAISE EXCEPTION 'the caller asks for % on every table of %', 'read', 'recipes' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.recipes root
+    WHERE root.namespace_id = proposal.namespace_id AND root.id = proposal.id AND root.kind = 'proposal'::authz.resource_kind) THEN
+    RAISE EXCEPTION 'no proposal % of % is readable', proposal.id, 'recipes' USING ERRCODE = 'no_data_found';
+  END IF;
+  RETURN QUERY SELECT root.live_namespace_id, root.live_id, proposal.savepoint_namespace_id, proposal.savepoint_id
+  FROM public.recipes root WHERE root.namespace_id = proposal.namespace_id AND root.id = proposal.id;
+END
+$$;
+ALTER FUNCTION public.open_acceptance_recipes(UUID, UUID) OWNER TO authz_freezer;
+REVOKE EXECUTE ON FUNCTION public.open_acceptance_recipes(UUID, UUID) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.open_acceptance_recipes(UUID, UUID) TO authenticated, bot_installation, delegated;
+
+-- Closes the submission of a proposal of recipes its recipient merged.
+CREATE FUNCTION public.close_acceptance_recipes(proposal_namespace_id UUID, proposal_id UUID) RETURNS VOID
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  proposal public.proposals := authz_private.lock_proposal(proposal_namespace_id, proposal_id, FALSE);
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.recipes root
+    WHERE root.namespace_id = proposal.namespace_id AND root.id = proposal.id AND root.kind = 'proposal'::authz.resource_kind) THEN
+    RAISE EXCEPTION 'no proposal % of % is readable', proposal.id, 'recipes' USING ERRCODE = 'no_data_found';
+  END IF;
+  PERFORM authz_private.close_submission(proposal, 'accepted'::authz.submission_outcome);
+END
+$$;
+ALTER FUNCTION public.close_acceptance_recipes(UUID, UUID) OWNER TO authz_freezer;
+REVOKE EXECUTE ON FUNCTION public.close_acceptance_recipes(UUID, UUID) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.close_acceptance_recipes(UUID, UUID) TO authenticated, bot_installation, delegated;
+
+-- Merges a proposal of recipes into its live row as the caller and closes its submission. When both changed a cell
+-- or a row it writes nothing and answers what diverges.
+CREATE FUNCTION public.accept_recipes(proposal_namespace_id UUID, proposal_id UUID) RETURNS TABLE (table_name TEXT, row_key TEXT[], column_name TEXT)
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  review RECORD;
+BEGIN
+  PERFORM authz.refuse_repeatable_read();
+  SELECT * INTO STRICT review FROM public.open_acceptance_recipes(proposal_namespace_id, proposal_id);
+  IF NOT EXISTS (SELECT 1 FROM public.writable_recipes() written
+    WHERE written.namespace_id = review.live_namespace_id AND written.id = review.live_id) THEN
+    RAISE EXCEPTION 'accepting a proposal asks for the role writer on %', review.live_id USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  PERFORM 1 FROM public.recipes ours WHERE ours.namespace_id = review.live_namespace_id AND ours.id = review.live_id FOR UPDATE;
+  PERFORM 1 FROM public.parameters ours WHERE ours.owner_namespace_id = review.live_namespace_id AND ours.owner_id = review.live_id FOR UPDATE;
+  PERFORM 1 FROM public.baking_recipes ours WHERE ours.namespace_id = review.live_namespace_id AND ours.id = review.live_id FOR UPDATE;
+  PERFORM 1 FROM public.recipe_parameters ours WHERE ours.recipe_namespace_id = review.live_namespace_id AND ours.recipe_id = review.live_id FOR UPDATE;
+  PERFORM 1 FROM public.recipe_steps ours WHERE ours.recipe_namespace_id = review.live_namespace_id AND ours.recipe_id = review.live_id FOR UPDATE;
+  PERFORM 1 FROM public.recipe_step_recipes ours WHERE ours.recipe_namespace_id = review.live_namespace_id AND ours.recipe_id = review.live_id FOR UPDATE;
+  RETURN QUERY SELECT * FROM public.divergences_recipes(review.live_namespace_id, review.live_id, proposal_namespace_id, proposal_id,
+    review.base_namespace_id, review.base_id);
+  IF FOUND THEN
+    RETURN;
+  END IF;
+  PERFORM public.merge_recipes(review.live_namespace_id, review.live_id, proposal_namespace_id, proposal_id,
+    review.base_namespace_id, review.base_id, 'ownable'::authz.resource_kind);
+  PERFORM public.close_acceptance_recipes(proposal_namespace_id, proposal_id);
+END
+$$;
+REVOKE EXECUTE ON FUNCTION public.accept_recipes(UUID, UUID) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.accept_recipes(UUID, UUID) TO authenticated, bot_installation, delegated;
+
+-- Locks a fork of recipes the caller writes, freezes its live row into a new savepoint, and answers that savepoint
+-- and the one before it.
+CREATE FUNCTION public.open_refresh_recipes(fork_namespace_id UUID, fork_id UUID)
+RETURNS TABLE (theirs_namespace_id UUID, theirs_id UUID, base_namespace_id UUID, base_id UUID)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  fork public.resources := authz_private.lock_resource(fork_namespace_id, fork_id, 'fork'::authz.resource_kind, 'writer'::authz.role, FALSE);
+  live RECORD;
+  created public.resources;
+BEGIN
+  IF NOT ((SELECT authz.scope_allows('parameters', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('parameters', 'propose'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipes', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipes', 'propose'::authz.list_verb))
+    AND (SELECT authz.scope_allows('baking_recipes', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('baking_recipes', 'propose'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_parameters', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_parameters', 'propose'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_steps', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_steps', 'propose'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_step_orders', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_step_orders', 'propose'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_step_recipes', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_step_recipes', 'propose'::authz.list_verb))) THEN
+    RAISE EXCEPTION 'the caller asks for % on every table of %', 'read and propose', 'recipes' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.recipes root
+    WHERE root.namespace_id = fork.namespace_id AND root.id = fork.id AND root.kind = 'fork'::authz.resource_kind) THEN
+    RAISE EXCEPTION 'no fork % of % is readable', fork.id, 'recipes' USING ERRCODE = 'no_data_found';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.parameters_conflicts conflict WHERE conflict.owner_namespace_id = fork.namespace_id AND conflict.owner_id = fork.id)
+    OR EXISTS (SELECT 1 FROM public.recipes_conflicts conflict WHERE conflict.namespace_id = fork.namespace_id AND conflict.id = fork.id)
+    OR EXISTS (SELECT 1 FROM public.baking_recipes_conflicts conflict WHERE conflict.namespace_id = fork.namespace_id AND conflict.id = fork.id)
+    OR EXISTS (SELECT 1 FROM public.recipe_parameters_conflicts conflict WHERE conflict.recipe_namespace_id = fork.namespace_id AND conflict.recipe_id = fork.id)
+    OR EXISTS (SELECT 1 FROM public.recipe_steps_conflicts conflict WHERE conflict.recipe_namespace_id = fork.namespace_id AND conflict.recipe_id = fork.id)
+    OR EXISTS (SELECT 1 FROM public.recipe_step_recipes_conflicts conflict WHERE conflict.recipe_namespace_id = fork.namespace_id AND conflict.recipe_id = fork.id) THEN
+    RAISE EXCEPTION 'fork % holds conflicts', fork.id USING ERRCODE = 'object_not_in_prerequisite_state';
+  END IF;
+  SELECT root.live_namespace_id AS namespace_id, root.live_id AS id INTO STRICT live
+  FROM public.recipes root WHERE root.namespace_id = fork.namespace_id AND root.id = fork.id;
+  created := authz_private.create_savepoint(fork);
+  PERFORM public.copy_recipes(live.namespace_id, live.id, created.namespace_id, created.id, created.kind, FALSE);
+  RETURN QUERY SELECT created.namespace_id, created.id, earlier.namespace_id, earlier.id FROM public.savepoints earlier
+  WHERE earlier.fork_namespace_id = fork.namespace_id AND earlier.fork_id = fork.id
+    AND (earlier.namespace_id, earlier.id) <> (created.namespace_id, created.id)
+  ORDER BY earlier.number DESC LIMIT 1;
+END
+$$;
+ALTER FUNCTION public.open_refresh_recipes(UUID, UUID) OWNER TO authz_freezer;
+REVOKE EXECUTE ON FUNCTION public.open_refresh_recipes(UUID, UUID) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.open_refresh_recipes(UUID, UUID) TO authenticated, bot_installation, delegated;
+
+-- Records what diverges between a fork of recipes and its newest savepoint since the one before it, and deletes the
+-- savepoints no proposal names.
+CREATE FUNCTION public.close_refresh_recipes(fork_namespace_id UUID, fork_id UUID) RETURNS VOID
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  fork public.resources := authz_private.lock_resource(fork_namespace_id, fork_id, 'fork'::authz.resource_kind, 'writer'::authz.role, FALSE);
+  base_now public.savepoints;
+  earlier public.savepoints;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.recipes root
+    WHERE root.namespace_id = fork.namespace_id AND root.id = fork.id AND root.kind = 'fork'::authz.resource_kind) THEN
+    RAISE EXCEPTION 'no fork % of % is readable', fork.id, 'recipes' USING ERRCODE = 'no_data_found';
+  END IF;
+  SELECT * INTO STRICT base_now FROM public.savepoints held
+  WHERE held.fork_namespace_id = fork.namespace_id AND held.fork_id = fork.id ORDER BY held.number DESC LIMIT 1;
+  SELECT * INTO STRICT earlier FROM public.savepoints held
+  WHERE held.fork_namespace_id = fork.namespace_id AND held.fork_id = fork.id AND held.number < base_now.number
+  ORDER BY held.number DESC LIMIT 1;
+  INSERT INTO public.parameters_conflicts (owner_namespace_id, owner_id, namespace_id, id, organization_namespace_id, organization_id, base_present, live_present, fork_present, base_unit, live_unit, fork_unit)
+  SELECT fork.namespace_id, fork.id, coalesce(ours.namespace_id, theirs.namespace_id, base.namespace_id), coalesce(ours.id, theirs.id, base.id), coalesce(ours.organization_namespace_id, theirs.organization_namespace_id, base.organization_namespace_id), coalesce(ours.organization_id, theirs.organization_id, base.organization_id), base.organization_namespace_id IS NOT NULL, theirs.organization_namespace_id IS NOT NULL, ours.organization_namespace_id IS NOT NULL, base.unit, theirs.unit, ours.unit
+  FROM (SELECT * FROM public.parameters held WHERE held.owner_namespace_id = earlier.namespace_id AND held.owner_id = earlier.id) base
+  FULL JOIN (SELECT * FROM public.parameters held WHERE held.owner_namespace_id = base_now.namespace_id AND held.owner_id = base_now.id) theirs ON base.namespace_id = theirs.namespace_id AND base.id = theirs.id AND base.organization_namespace_id = theirs.organization_namespace_id AND base.organization_id = theirs.organization_id
+  FULL JOIN (SELECT * FROM public.parameters held WHERE held.owner_namespace_id = fork.namespace_id AND held.owner_id = fork.id) ours ON coalesce(base.namespace_id, theirs.namespace_id) = ours.namespace_id AND coalesce(base.id, theirs.id) = ours.id
+  WHERE (base.organization_namespace_id IS NOT NULL AND theirs.organization_namespace_id IS NULL AND ours.organization_namespace_id IS NOT NULL)
+    OR (base.organization_namespace_id IS NOT NULL AND theirs.organization_namespace_id IS NOT NULL AND ours.organization_namespace_id IS NULL AND ((theirs.unit) IS DISTINCT FROM (base.unit)
+      OR EXISTS (SELECT 1 FROM public.recipe_parameters added WHERE added.recipe_namespace_id = base_now.namespace_id AND added.recipe_id = base_now.id AND added.recipe_namespace_id = theirs.owner_namespace_id AND added.recipe_id = theirs.owner_id AND added.namespace_id = theirs.namespace_id AND added.id = theirs.id AND added.organization_namespace_id = theirs.organization_namespace_id AND added.organization_id = theirs.organization_id
+        AND NOT EXISTS (SELECT 1 FROM public.recipe_parameters kept WHERE kept.recipe_namespace_id = earlier.namespace_id AND kept.recipe_id = earlier.id AND kept.namespace_id = added.namespace_id AND kept.id = added.id AND kept.organization_namespace_id = added.organization_namespace_id AND kept.organization_id = added.organization_id AND (kept.label) IS NOT DISTINCT FROM (added.label)))))
+    OR (theirs.organization_namespace_id IS NOT NULL AND ours.organization_namespace_id IS NOT NULL AND ((theirs.unit IS DISTINCT FROM ours.unit AND (base.organization_namespace_id IS NULL OR (theirs.unit IS DISTINCT FROM base.unit AND ours.unit IS DISTINCT FROM base.unit)))));
+  INSERT INTO public.recipes_conflicts (namespace_id, id, organization_namespace_id, organization_id, base_present, live_present, fork_present, base_name, base_description, base_weight, live_name, live_description, live_weight, fork_name, fork_description, fork_weight)
+  SELECT fork.namespace_id, fork.id, coalesce(ours.organization_namespace_id, theirs.organization_namespace_id, base.organization_namespace_id), coalesce(ours.organization_id, theirs.organization_id, base.organization_id), base.organization_namespace_id IS NOT NULL, theirs.organization_namespace_id IS NOT NULL, ours.organization_namespace_id IS NOT NULL, base.name, base.description, base.weight, theirs.name, theirs.description, theirs.weight, ours.name, ours.description, ours.weight
+  FROM (SELECT * FROM public.recipes held WHERE held.namespace_id = earlier.namespace_id AND held.id = earlier.id) base
+  FULL JOIN (SELECT * FROM public.recipes held WHERE held.namespace_id = base_now.namespace_id AND held.id = base_now.id) theirs ON base.organization_namespace_id = theirs.organization_namespace_id AND base.organization_id = theirs.organization_id
+  FULL JOIN (SELECT * FROM public.recipes held WHERE held.namespace_id = fork.namespace_id AND held.id = fork.id) ours ON TRUE
+  WHERE (base.organization_namespace_id IS NOT NULL AND theirs.organization_namespace_id IS NULL AND ours.organization_namespace_id IS NOT NULL)
+    OR (base.organization_namespace_id IS NOT NULL AND theirs.organization_namespace_id IS NOT NULL AND ours.organization_namespace_id IS NULL AND ((theirs.name, theirs.description, theirs.weight) IS DISTINCT FROM (base.name, base.description, base.weight)))
+    OR (theirs.organization_namespace_id IS NOT NULL AND ours.organization_namespace_id IS NOT NULL AND ((theirs.name IS DISTINCT FROM ours.name AND (base.organization_namespace_id IS NULL OR (theirs.name IS DISTINCT FROM base.name AND ours.name IS DISTINCT FROM base.name)))
+      OR (theirs.description IS DISTINCT FROM ours.description AND (base.organization_namespace_id IS NULL OR (theirs.description IS DISTINCT FROM base.description AND ours.description IS DISTINCT FROM base.description)))
+      OR (theirs.weight IS DISTINCT FROM ours.weight AND (base.organization_namespace_id IS NULL OR (theirs.weight IS DISTINCT FROM base.weight AND ours.weight IS DISTINCT FROM base.weight)))));
+  INSERT INTO public.baking_recipes_conflicts (namespace_id, id, organization_namespace_id, organization_id, base_present, live_present, fork_present, base_oven_temperature, live_oven_temperature, fork_oven_temperature)
+  SELECT fork.namespace_id, fork.id, coalesce(ours.organization_namespace_id, theirs.organization_namespace_id, base.organization_namespace_id), coalesce(ours.organization_id, theirs.organization_id, base.organization_id), base.organization_namespace_id IS NOT NULL, theirs.organization_namespace_id IS NOT NULL, ours.organization_namespace_id IS NOT NULL, base.oven_temperature, theirs.oven_temperature, ours.oven_temperature
+  FROM (SELECT * FROM public.baking_recipes held WHERE held.namespace_id = earlier.namespace_id AND held.id = earlier.id) base
+  FULL JOIN (SELECT * FROM public.baking_recipes held WHERE held.namespace_id = base_now.namespace_id AND held.id = base_now.id) theirs ON base.organization_namespace_id = theirs.organization_namespace_id AND base.organization_id = theirs.organization_id
+  FULL JOIN (SELECT * FROM public.baking_recipes held WHERE held.namespace_id = fork.namespace_id AND held.id = fork.id) ours ON TRUE
+  WHERE (base.organization_namespace_id IS NOT NULL AND theirs.organization_namespace_id IS NULL AND ours.organization_namespace_id IS NOT NULL)
+    OR (base.organization_namespace_id IS NOT NULL AND theirs.organization_namespace_id IS NOT NULL AND ours.organization_namespace_id IS NULL AND ((theirs.oven_temperature) IS DISTINCT FROM (base.oven_temperature)))
+    OR (theirs.organization_namespace_id IS NOT NULL AND ours.organization_namespace_id IS NOT NULL AND ((theirs.oven_temperature IS DISTINCT FROM ours.oven_temperature AND (base.organization_namespace_id IS NULL OR (theirs.oven_temperature IS DISTINCT FROM base.oven_temperature AND ours.oven_temperature IS DISTINCT FROM base.oven_temperature)))));
+  INSERT INTO public.recipe_parameters_conflicts (recipe_namespace_id, recipe_id, namespace_id, id, organization_namespace_id, organization_id, base_present, live_present, fork_present, base_label, live_label, fork_label)
+  SELECT fork.namespace_id, fork.id, coalesce(ours.namespace_id, theirs.namespace_id, base.namespace_id), coalesce(ours.id, theirs.id, base.id), coalesce(ours.organization_namespace_id, theirs.organization_namespace_id, base.organization_namespace_id), coalesce(ours.organization_id, theirs.organization_id, base.organization_id), base.organization_namespace_id IS NOT NULL, theirs.organization_namespace_id IS NOT NULL, ours.organization_namespace_id IS NOT NULL, base.label, theirs.label, ours.label
+  FROM (SELECT * FROM public.recipe_parameters held WHERE held.recipe_namespace_id = earlier.namespace_id AND held.recipe_id = earlier.id) base
+  FULL JOIN (SELECT * FROM public.recipe_parameters held WHERE held.recipe_namespace_id = base_now.namespace_id AND held.recipe_id = base_now.id) theirs ON base.namespace_id = theirs.namespace_id AND base.id = theirs.id AND base.organization_namespace_id = theirs.organization_namespace_id AND base.organization_id = theirs.organization_id
+  FULL JOIN (SELECT * FROM public.recipe_parameters held WHERE held.recipe_namespace_id = fork.namespace_id AND held.recipe_id = fork.id) ours ON coalesce(base.namespace_id, theirs.namespace_id) = ours.namespace_id AND coalesce(base.id, theirs.id) = ours.id
+  WHERE (base.organization_namespace_id IS NOT NULL AND theirs.organization_namespace_id IS NULL AND ours.organization_namespace_id IS NOT NULL)
+    OR (base.organization_namespace_id IS NOT NULL AND theirs.organization_namespace_id IS NOT NULL AND ours.organization_namespace_id IS NULL AND ((theirs.label) IS DISTINCT FROM (base.label)))
+    OR (theirs.organization_namespace_id IS NOT NULL AND ours.organization_namespace_id IS NOT NULL AND ((theirs.label IS DISTINCT FROM ours.label AND (base.organization_namespace_id IS NULL OR (theirs.label IS DISTINCT FROM base.label AND ours.label IS DISTINCT FROM base.label)))));
+  INSERT INTO public.recipe_steps_conflicts (recipe_namespace_id, recipe_id, namespace_id, id, organization_namespace_id, organization_id, base_present, live_present, fork_present, base_instruction, base_duration, base_kitchen_namespace_id, base_kitchen_id, live_instruction, live_duration, live_kitchen_namespace_id, live_kitchen_id, fork_instruction, fork_duration, fork_kitchen_namespace_id, fork_kitchen_id)
+  SELECT fork.namespace_id, fork.id, coalesce(ours.namespace_id, theirs.namespace_id, base.namespace_id), coalesce(ours.id, theirs.id, base.id), coalesce(ours.organization_namespace_id, theirs.organization_namespace_id, base.organization_namespace_id), coalesce(ours.organization_id, theirs.organization_id, base.organization_id), base.organization_namespace_id IS NOT NULL, theirs.organization_namespace_id IS NOT NULL, ours.organization_namespace_id IS NOT NULL, base.instruction, base.duration, base.kitchen_namespace_id, base.kitchen_id, theirs.instruction, theirs.duration, theirs.kitchen_namespace_id, theirs.kitchen_id, ours.instruction, ours.duration, ours.kitchen_namespace_id, ours.kitchen_id
+  FROM (SELECT * FROM public.recipe_steps held WHERE held.recipe_namespace_id = earlier.namespace_id AND held.recipe_id = earlier.id) base
+  FULL JOIN (SELECT * FROM public.recipe_steps held WHERE held.recipe_namespace_id = base_now.namespace_id AND held.recipe_id = base_now.id) theirs ON base.namespace_id = theirs.namespace_id AND base.id = theirs.id AND base.organization_namespace_id = theirs.organization_namespace_id AND base.organization_id = theirs.organization_id
+  FULL JOIN (SELECT * FROM public.recipe_steps held WHERE held.recipe_namespace_id = fork.namespace_id AND held.recipe_id = fork.id) ours ON coalesce(base.namespace_id, theirs.namespace_id) = ours.namespace_id AND coalesce(base.id, theirs.id) = ours.id
+  WHERE (base.organization_namespace_id IS NOT NULL AND theirs.organization_namespace_id IS NULL AND ours.organization_namespace_id IS NOT NULL)
+    OR (base.organization_namespace_id IS NOT NULL AND theirs.organization_namespace_id IS NOT NULL AND ours.organization_namespace_id IS NULL AND ((theirs.instruction, theirs.duration, theirs.kitchen_namespace_id, theirs.kitchen_id) IS DISTINCT FROM (base.instruction, base.duration, base.kitchen_namespace_id, base.kitchen_id)
+      OR EXISTS (SELECT 1 FROM public.recipe_step_orders added WHERE added.recipe_namespace_id = base_now.namespace_id AND added.recipe_id = base_now.id AND added.recipe_namespace_id = theirs.recipe_namespace_id AND added.recipe_id = theirs.recipe_id AND added.earlier_step_namespace_id = theirs.namespace_id AND added.earlier_step_id = theirs.id
+        AND NOT EXISTS (SELECT 1 FROM public.recipe_step_orders kept WHERE kept.recipe_namespace_id = earlier.namespace_id AND kept.recipe_id = earlier.id AND kept.earlier_step_namespace_id = added.earlier_step_namespace_id AND kept.earlier_step_id = added.earlier_step_id AND kept.later_step_namespace_id = added.later_step_namespace_id AND kept.later_step_id = added.later_step_id AND kept.organization_namespace_id = added.organization_namespace_id AND kept.organization_id = added.organization_id))
+      OR EXISTS (SELECT 1 FROM public.recipe_step_orders added WHERE added.recipe_namespace_id = base_now.namespace_id AND added.recipe_id = base_now.id AND added.recipe_namespace_id = theirs.recipe_namespace_id AND added.recipe_id = theirs.recipe_id AND added.later_step_namespace_id = theirs.namespace_id AND added.later_step_id = theirs.id
+        AND NOT EXISTS (SELECT 1 FROM public.recipe_step_orders kept WHERE kept.recipe_namespace_id = earlier.namespace_id AND kept.recipe_id = earlier.id AND kept.earlier_step_namespace_id = added.earlier_step_namespace_id AND kept.earlier_step_id = added.earlier_step_id AND kept.later_step_namespace_id = added.later_step_namespace_id AND kept.later_step_id = added.later_step_id AND kept.organization_namespace_id = added.organization_namespace_id AND kept.organization_id = added.organization_id))
+      OR EXISTS (SELECT 1 FROM public.recipe_step_recipes added WHERE added.recipe_namespace_id = base_now.namespace_id AND added.recipe_id = base_now.id AND added.recipe_namespace_id = theirs.recipe_namespace_id AND added.recipe_id = theirs.recipe_id AND added.step_namespace_id = theirs.namespace_id AND added.step_id = theirs.id
+        AND NOT EXISTS (SELECT 1 FROM public.recipe_step_recipes kept WHERE kept.recipe_namespace_id = earlier.namespace_id AND kept.recipe_id = earlier.id AND kept.step_namespace_id = added.step_namespace_id AND kept.step_id = added.step_id AND kept.used_recipe_namespace_id = added.used_recipe_namespace_id AND kept.used_recipe_id = added.used_recipe_id AND kept.organization_namespace_id = added.organization_namespace_id AND kept.organization_id = added.organization_id AND (kept.factor) IS NOT DISTINCT FROM (added.factor)))))
+    OR (theirs.organization_namespace_id IS NOT NULL AND ours.organization_namespace_id IS NOT NULL AND ((theirs.instruction IS DISTINCT FROM ours.instruction AND (base.organization_namespace_id IS NULL OR (theirs.instruction IS DISTINCT FROM base.instruction AND ours.instruction IS DISTINCT FROM base.instruction)))
+      OR (theirs.duration IS DISTINCT FROM ours.duration AND (base.organization_namespace_id IS NULL OR (theirs.duration IS DISTINCT FROM base.duration AND ours.duration IS DISTINCT FROM base.duration)))
+      OR (theirs.kitchen_namespace_id IS DISTINCT FROM ours.kitchen_namespace_id AND (base.organization_namespace_id IS NULL OR (theirs.kitchen_namespace_id IS DISTINCT FROM base.kitchen_namespace_id AND ours.kitchen_namespace_id IS DISTINCT FROM base.kitchen_namespace_id)))
+      OR (theirs.kitchen_id IS DISTINCT FROM ours.kitchen_id AND (base.organization_namespace_id IS NULL OR (theirs.kitchen_id IS DISTINCT FROM base.kitchen_id AND ours.kitchen_id IS DISTINCT FROM base.kitchen_id)))));
+  IF EXISTS (SELECT 1 FROM (SELECT * FROM public.recipe_step_orders held WHERE held.recipe_namespace_id = earlier.namespace_id AND held.recipe_id = earlier.id) base
+  FULL JOIN (SELECT * FROM public.recipe_step_orders held WHERE held.recipe_namespace_id = base_now.namespace_id AND held.recipe_id = base_now.id) theirs ON base.earlier_step_namespace_id = theirs.earlier_step_namespace_id AND base.earlier_step_id = theirs.earlier_step_id AND base.later_step_namespace_id = theirs.later_step_namespace_id AND base.later_step_id = theirs.later_step_id AND base.organization_namespace_id = theirs.organization_namespace_id AND base.organization_id = theirs.organization_id
+  FULL JOIN (SELECT * FROM public.recipe_step_orders held WHERE held.recipe_namespace_id = fork.namespace_id AND held.recipe_id = fork.id) ours ON coalesce(base.earlier_step_namespace_id, theirs.earlier_step_namespace_id) = ours.earlier_step_namespace_id AND coalesce(base.earlier_step_id, theirs.earlier_step_id) = ours.earlier_step_id AND coalesce(base.later_step_namespace_id, theirs.later_step_namespace_id) = ours.later_step_namespace_id AND coalesce(base.later_step_id, theirs.later_step_id) = ours.later_step_id
+  WHERE (base.organization_namespace_id IS NOT NULL AND theirs.organization_namespace_id IS NULL AND ours.organization_namespace_id IS NOT NULL)) THEN
+    RAISE EXCEPTION 'fork % and its live row disagree on a row of %, which holds no conflict', fork.id, 'recipe_step_orders' USING ERRCODE = 'object_not_in_prerequisite_state';
+  END IF;
+  INSERT INTO public.recipe_step_recipes_conflicts (recipe_namespace_id, recipe_id, step_namespace_id, step_id, used_recipe_namespace_id, used_recipe_id, organization_namespace_id, organization_id, base_present, live_present, fork_present, base_factor, live_factor, fork_factor)
+  SELECT fork.namespace_id, fork.id, coalesce(ours.step_namespace_id, theirs.step_namespace_id, base.step_namespace_id), coalesce(ours.step_id, theirs.step_id, base.step_id), coalesce(ours.used_recipe_namespace_id, theirs.used_recipe_namespace_id, base.used_recipe_namespace_id), coalesce(ours.used_recipe_id, theirs.used_recipe_id, base.used_recipe_id), coalesce(ours.organization_namespace_id, theirs.organization_namespace_id, base.organization_namespace_id), coalesce(ours.organization_id, theirs.organization_id, base.organization_id), base.organization_namespace_id IS NOT NULL, theirs.organization_namespace_id IS NOT NULL, ours.organization_namespace_id IS NOT NULL, base.factor, theirs.factor, ours.factor
+  FROM (SELECT * FROM public.recipe_step_recipes held WHERE held.recipe_namespace_id = earlier.namespace_id AND held.recipe_id = earlier.id) base
+  FULL JOIN (SELECT * FROM public.recipe_step_recipes held WHERE held.recipe_namespace_id = base_now.namespace_id AND held.recipe_id = base_now.id) theirs ON base.step_namespace_id = theirs.step_namespace_id AND base.step_id = theirs.step_id AND base.used_recipe_namespace_id = theirs.used_recipe_namespace_id AND base.used_recipe_id = theirs.used_recipe_id AND base.organization_namespace_id = theirs.organization_namespace_id AND base.organization_id = theirs.organization_id
+  FULL JOIN (SELECT * FROM public.recipe_step_recipes held WHERE held.recipe_namespace_id = fork.namespace_id AND held.recipe_id = fork.id) ours ON coalesce(base.step_namespace_id, theirs.step_namespace_id) = ours.step_namespace_id AND coalesce(base.step_id, theirs.step_id) = ours.step_id AND coalesce(base.used_recipe_namespace_id, theirs.used_recipe_namespace_id) = ours.used_recipe_namespace_id AND coalesce(base.used_recipe_id, theirs.used_recipe_id) = ours.used_recipe_id
+  WHERE (base.organization_namespace_id IS NOT NULL AND theirs.organization_namespace_id IS NULL AND ours.organization_namespace_id IS NOT NULL)
+    OR (base.organization_namespace_id IS NOT NULL AND theirs.organization_namespace_id IS NOT NULL AND ours.organization_namespace_id IS NULL AND ((theirs.factor) IS DISTINCT FROM (base.factor)))
+    OR (theirs.organization_namespace_id IS NOT NULL AND ours.organization_namespace_id IS NOT NULL AND ((theirs.factor IS DISTINCT FROM ours.factor AND (base.organization_namespace_id IS NULL OR (theirs.factor IS DISTINCT FROM base.factor AND ours.factor IS DISTINCT FROM base.factor)))));
+  PERFORM authz_private.delete_unused_savepoints(fork.namespace_id, fork.id);
+END
+$$;
+ALTER FUNCTION public.close_refresh_recipes(UUID, UUID) OWNER TO authz_freezer;
+REVOKE EXECUTE ON FUNCTION public.close_refresh_recipes(UUID, UUID) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.close_refresh_recipes(UUID, UUID) TO authenticated, bot_installation, delegated;
+
+-- Merges the live row of a fork of recipes into the fork as the caller, and answers the savepoint it is now based on.
+-- What both changed stays as the fork holds it and becomes a conflict.
+CREATE FUNCTION public.refresh_recipes(fork_namespace_id UUID, fork_id UUID) RETURNS TABLE (namespace_id UUID, id UUID)
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  opened RECORD;
+BEGIN
+  PERFORM authz.refuse_repeatable_read();
+  SELECT * INTO STRICT opened FROM public.open_refresh_recipes(fork_namespace_id, fork_id);
+  PERFORM 1 FROM public.recipes ours WHERE ours.namespace_id = fork_namespace_id AND ours.id = fork_id FOR UPDATE;
+  PERFORM 1 FROM public.parameters ours WHERE ours.owner_namespace_id = fork_namespace_id AND ours.owner_id = fork_id FOR UPDATE;
+  PERFORM 1 FROM public.baking_recipes ours WHERE ours.namespace_id = fork_namespace_id AND ours.id = fork_id FOR UPDATE;
+  PERFORM 1 FROM public.recipe_parameters ours WHERE ours.recipe_namespace_id = fork_namespace_id AND ours.recipe_id = fork_id FOR UPDATE;
+  PERFORM 1 FROM public.recipe_steps ours WHERE ours.recipe_namespace_id = fork_namespace_id AND ours.recipe_id = fork_id FOR UPDATE;
+  PERFORM 1 FROM public.recipe_step_recipes ours WHERE ours.recipe_namespace_id = fork_namespace_id AND ours.recipe_id = fork_id FOR UPDATE;
+  PERFORM public.merge_recipes(fork_namespace_id, fork_id, opened.theirs_namespace_id, opened.theirs_id,
+    opened.base_namespace_id, opened.base_id, 'fork'::authz.resource_kind);
+  PERFORM public.close_refresh_recipes(fork_namespace_id, fork_id);
+  RETURN QUERY SELECT opened.theirs_namespace_id, opened.theirs_id;
+END
+$$;
+REVOKE EXECUTE ON FUNCTION public.refresh_recipes(UUID, UUID) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.refresh_recipes(UUID, UUID) TO authenticated, bot_installation, delegated;
+
+-- Whether two copies of recipes differ in a row or a data column.
+CREATE FUNCTION public.changed_recipes(live_namespace_id UUID, live_id UUID, frozen_namespace_id UUID, frozen_id UUID) RETURNS BOOLEAN
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  SELECT EXISTS (SELECT namespace_id, id, unit FROM public.parameters held WHERE held.owner_namespace_id = $1 AND held.owner_id = $2 EXCEPT SELECT namespace_id, id, unit FROM public.parameters held WHERE held.owner_namespace_id = $3 AND held.owner_id = $4)
+    OR EXISTS (SELECT namespace_id, id, unit FROM public.parameters held WHERE held.owner_namespace_id = $3 AND held.owner_id = $4 EXCEPT SELECT namespace_id, id, unit FROM public.parameters held WHERE held.owner_namespace_id = $1 AND held.owner_id = $2)
+    OR EXISTS (SELECT name, description, weight FROM public.recipes held WHERE held.namespace_id = $1 AND held.id = $2 EXCEPT SELECT name, description, weight FROM public.recipes held WHERE held.namespace_id = $3 AND held.id = $4)
+    OR EXISTS (SELECT name, description, weight FROM public.recipes held WHERE held.namespace_id = $3 AND held.id = $4 EXCEPT SELECT name, description, weight FROM public.recipes held WHERE held.namespace_id = $1 AND held.id = $2)
+    OR EXISTS (SELECT oven_temperature FROM public.baking_recipes held WHERE held.namespace_id = $1 AND held.id = $2 EXCEPT SELECT oven_temperature FROM public.baking_recipes held WHERE held.namespace_id = $3 AND held.id = $4)
+    OR EXISTS (SELECT oven_temperature FROM public.baking_recipes held WHERE held.namespace_id = $3 AND held.id = $4 EXCEPT SELECT oven_temperature FROM public.baking_recipes held WHERE held.namespace_id = $1 AND held.id = $2)
+    OR EXISTS (SELECT namespace_id, id, label FROM public.recipe_parameters held WHERE held.recipe_namespace_id = $1 AND held.recipe_id = $2 EXCEPT SELECT namespace_id, id, label FROM public.recipe_parameters held WHERE held.recipe_namespace_id = $3 AND held.recipe_id = $4)
+    OR EXISTS (SELECT namespace_id, id, label FROM public.recipe_parameters held WHERE held.recipe_namespace_id = $3 AND held.recipe_id = $4 EXCEPT SELECT namespace_id, id, label FROM public.recipe_parameters held WHERE held.recipe_namespace_id = $1 AND held.recipe_id = $2)
+    OR EXISTS (SELECT namespace_id, id, instruction, duration, kitchen_namespace_id, kitchen_id FROM public.recipe_steps held WHERE held.recipe_namespace_id = $1 AND held.recipe_id = $2 EXCEPT SELECT namespace_id, id, instruction, duration, kitchen_namespace_id, kitchen_id FROM public.recipe_steps held WHERE held.recipe_namespace_id = $3 AND held.recipe_id = $4)
+    OR EXISTS (SELECT namespace_id, id, instruction, duration, kitchen_namespace_id, kitchen_id FROM public.recipe_steps held WHERE held.recipe_namespace_id = $3 AND held.recipe_id = $4 EXCEPT SELECT namespace_id, id, instruction, duration, kitchen_namespace_id, kitchen_id FROM public.recipe_steps held WHERE held.recipe_namespace_id = $1 AND held.recipe_id = $2)
+    OR EXISTS (SELECT earlier_step_namespace_id, earlier_step_id, later_step_namespace_id, later_step_id FROM public.recipe_step_orders held WHERE held.recipe_namespace_id = $1 AND held.recipe_id = $2 EXCEPT SELECT earlier_step_namespace_id, earlier_step_id, later_step_namespace_id, later_step_id FROM public.recipe_step_orders held WHERE held.recipe_namespace_id = $3 AND held.recipe_id = $4)
+    OR EXISTS (SELECT earlier_step_namespace_id, earlier_step_id, later_step_namespace_id, later_step_id FROM public.recipe_step_orders held WHERE held.recipe_namespace_id = $3 AND held.recipe_id = $4 EXCEPT SELECT earlier_step_namespace_id, earlier_step_id, later_step_namespace_id, later_step_id FROM public.recipe_step_orders held WHERE held.recipe_namespace_id = $1 AND held.recipe_id = $2)
+    OR EXISTS (SELECT step_namespace_id, step_id, used_recipe_namespace_id, used_recipe_id, factor FROM public.recipe_step_recipes held WHERE held.recipe_namespace_id = $1 AND held.recipe_id = $2 EXCEPT SELECT step_namespace_id, step_id, used_recipe_namespace_id, used_recipe_id, factor FROM public.recipe_step_recipes held WHERE held.recipe_namespace_id = $3 AND held.recipe_id = $4)
+    OR EXISTS (SELECT step_namespace_id, step_id, used_recipe_namespace_id, used_recipe_id, factor FROM public.recipe_step_recipes held WHERE held.recipe_namespace_id = $3 AND held.recipe_id = $4 EXCEPT SELECT step_namespace_id, step_id, used_recipe_namespace_id, used_recipe_id, factor FROM public.recipe_step_recipes held WHERE held.recipe_namespace_id = $1 AND held.recipe_id = $2)
+$$;
+ALTER FUNCTION public.changed_recipes(UUID, UUID, UUID, UUID) OWNER TO authz_freezer;
+REVOKE EXECUTE ON FUNCTION public.changed_recipes(UUID, UUID, UUID, UUID) FROM PUBLIC;
+
+-- Moves the references of a live row of recipes to the newest revisions, as the caller. A reference whose live root is archived or hidden from the caller stays.
+CREATE FUNCTION public.move_recipes(moved_namespace_id UUID, moved_id UUID) RETURNS VOID
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+#variable_conflict use_variable
+DECLARE
+  named_namespaces UUID[];
+  named_ids UUID[];
+  newest_namespaces UUID[];
+  newest_ids UUID[];
+  expected BIGINT;
+  written BIGINT;
+  doubled TEXT[];
+BEGIN
+  SELECT array_agg(newest.named_namespace_id), array_agg(newest.named_id), array_agg(newest.namespace_id), array_agg(newest.id)
+  INTO named_namespaces, named_ids, newest_namespaces, newest_ids
+  FROM (
+    SELECT array_agg(held.namespace_id) AS namespaces, array_agg(held.id) AS ids FROM (
+      SELECT source.used_recipe_namespace_id, source.used_recipe_id FROM public.recipe_step_recipes source WHERE source.recipe_namespace_id = moved_namespace_id AND source.recipe_id = moved_id
+    ) held (namespace_id, id)
+  ) named CROSS JOIN LATERAL authz.newest_revisions(named.namespaces, named.ids) newest
+  WHERE (newest.namespace_id, newest.id) <> (newest.named_namespace_id, newest.named_id);
+  IF newest_ids IS NULL THEN
+    RETURN;
+  END IF;
+  SELECT ARRAY[ours.step_namespace_id, ours.step_id, coalesce(newest_0.namespace_id, ours.used_recipe_namespace_id), coalesce(newest_0.id, ours.used_recipe_id)]::TEXT[] INTO doubled FROM public.recipe_step_recipes ours
+    LEFT JOIN unnest(named_namespaces, named_ids, newest_namespaces, newest_ids)
+      newest_0 (named_namespace_id, named_id, namespace_id, id)
+      ON (newest_0.named_namespace_id, newest_0.named_id) = (ours.used_recipe_namespace_id, ours.used_recipe_id)
+  WHERE ours.recipe_namespace_id = moved_namespace_id AND ours.recipe_id = moved_id GROUP BY ours.step_namespace_id, ours.step_id, coalesce(newest_0.namespace_id, ours.used_recipe_namespace_id), coalesce(newest_0.id, ours.used_recipe_id) HAVING count(*) > 1 LIMIT 1;
+  IF FOUND THEN
+    RAISE EXCEPTION 'two rows of % name revisions of one root, which publication moves onto the key %', 'recipe_step_recipes', doubled
+      USING ERRCODE = 'object_not_in_prerequisite_state';
+  END IF;
+  SELECT count(*) INTO expected FROM public.recipe_step_recipes ours
+    LEFT JOIN unnest(named_namespaces, named_ids, newest_namespaces, newest_ids)
+      newest_0 (named_namespace_id, named_id, namespace_id, id)
+      ON (newest_0.named_namespace_id, newest_0.named_id) = (ours.used_recipe_namespace_id, ours.used_recipe_id)
+  WHERE ours.recipe_namespace_id = moved_namespace_id AND ours.recipe_id = moved_id AND (newest_0.id IS NOT NULL);
+  IF expected > 0 THEN
+    WITH ours AS (
+      DELETE FROM public.recipe_step_recipes old WHERE old.recipe_namespace_id = moved_namespace_id AND old.recipe_id = moved_id AND ((old.used_recipe_namespace_id, old.used_recipe_id) IN (SELECT * FROM unnest(named_namespaces, named_ids))) RETURNING old.*
+    )
+    INSERT INTO public.recipe_step_recipes (recipe_namespace_id, recipe_id, step_namespace_id, step_id, used_recipe_namespace_id, used_recipe_id, root_kind, organization_namespace_id, organization_id, factor) SELECT ours.recipe_namespace_id, ours.recipe_id, ours.step_namespace_id, ours.step_id, coalesce(newest_0.namespace_id, ours.used_recipe_namespace_id), coalesce(newest_0.id, ours.used_recipe_id), ours.root_kind, ours.organization_namespace_id, ours.organization_id, ours.factor FROM ours
+    LEFT JOIN unnest(named_namespaces, named_ids, newest_namespaces, newest_ids)
+      newest_0 (named_namespace_id, named_id, namespace_id, id)
+      ON (newest_0.named_namespace_id, newest_0.named_id) = (ours.used_recipe_namespace_id, ours.used_recipe_id);
+    GET DIAGNOSTICS written = ROW_COUNT;
+    IF written <> expected THEN
+      RAISE EXCEPTION 'the caller may not move every reference of %', 'recipe_step_recipes' USING ERRCODE = 'insufficient_privilege';
+    END IF;
+  END IF;
+END
+$$;
+REVOKE EXECUTE ON FUNCTION public.move_recipes(UUID, UUID) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.move_recipes(UUID, UUID) TO authenticated, bot_installation, delegated;
+
+-- Copies a live row of recipes the caller writes into its next revision.
+CREATE FUNCTION public.freeze_recipes(live_namespace_id UUID, live_id UUID) RETURNS VOID
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  live public.resources := authz_private.lock_resource(live_namespace_id, live_id, 'ownable'::authz.resource_kind, 'writer'::authz.role, FALSE);
+  revision public.resources;
+BEGIN
+  IF NOT ((SELECT authz.scope_allows('parameters', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipes', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('baking_recipes', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_parameters', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_steps', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_step_orders', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_step_recipes', 'read'::authz.list_verb))) THEN
+    RAISE EXCEPTION 'the caller asks for % on every table of %', 'read', 'recipes' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF NOT (SELECT authz.scope_allows('recipes', 'update'::authz.list_verb)) THEN
+    RAISE EXCEPTION 'the caller asks for % on %', 'update', 'recipes' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.recipes root
+    WHERE root.namespace_id = live.namespace_id AND root.id = live.id AND root.kind = 'ownable'::authz.resource_kind) THEN
+    RAISE EXCEPTION 'no ownable % of % is readable', live.id, 'recipes' USING ERRCODE = 'no_data_found';
+  END IF;
+  revision := authz_private.create_revision(live);
+  PERFORM public.copy_recipes(live.namespace_id, live.id, revision.namespace_id, revision.id, revision.kind, FALSE);
+END
+$$;
+ALTER FUNCTION public.freeze_recipes(UUID, UUID) OWNER TO authz_freezer;
+REVOKE EXECUTE ON FUNCTION public.freeze_recipes(UUID, UUID) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.freeze_recipes(UUID, UUID) TO authenticated, bot_installation, delegated;
+
+-- Forks a live root of the named table.
+CREATE FUNCTION public.connetto_fork(root_table TEXT, live_namespace_id UUID, live_id UUID, open_fork_cap BIGINT) RETURNS TABLE (namespace_id UUID, id UUID)
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  CASE root_table
+    WHEN 'recipes' THEN
+      RETURN QUERY SELECT * FROM public.fork_recipes(live_namespace_id, live_id, open_fork_cap);
+    ELSE
+      RAISE EXCEPTION '% is no table with forks', root_table USING ERRCODE = 'invalid_parameter_value';
+  END CASE;
+END
+$$;
+REVOKE EXECUTE ON FUNCTION public.connetto_fork(TEXT, UUID, UUID, BIGINT) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.connetto_fork(TEXT, UUID, UUID, BIGINT) TO authenticated, bot_installation, delegated;
+
+-- Merges the live row into a fork of the named table and answers its new savepoint.
+CREATE FUNCTION public.connetto_refresh(root_table TEXT, fork_namespace_id UUID, fork_id UUID) RETURNS TABLE (namespace_id UUID, id UUID)
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  CASE root_table
+    WHEN 'recipes' THEN
+      RETURN QUERY SELECT * FROM public.refresh_recipes(fork_namespace_id, fork_id);
+    ELSE
+      RAISE EXCEPTION '% is no table with forks', root_table USING ERRCODE = 'invalid_parameter_value';
+  END CASE;
+END
+$$;
+REVOKE EXECUTE ON FUNCTION public.connetto_refresh(TEXT, UUID, UUID) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.connetto_refresh(TEXT, UUID, UUID) TO authenticated, bot_installation, delegated;
+
+-- Submits a fork of the named table and answers its proposal.
+CREATE FUNCTION public.connetto_submit(root_table TEXT, fork_namespace_id UUID, fork_id UUID, user_ids UUID[], grantee_namespace_ids UUID[], grantee_ids UUID[]) RETURNS TABLE (namespace_id UUID, id UUID)
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  CASE root_table
+    WHEN 'recipes' THEN
+      RETURN QUERY SELECT * FROM public.submit_recipes(fork_namespace_id, fork_id, user_ids, grantee_namespace_ids, grantee_ids);
+    ELSE
+      RAISE EXCEPTION '% is no table with forks', root_table USING ERRCODE = 'invalid_parameter_value';
+  END CASE;
+END
+$$;
+REVOKE EXECUTE ON FUNCTION public.connetto_submit(TEXT, UUID, UUID, UUID[], UUID[], UUID[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.connetto_submit(TEXT, UUID, UUID, UUID[], UUID[], UUID[]) TO authenticated, bot_installation, delegated;
+
+-- Accepts a proposal of the named table, or answers its conflicts and writes nothing.
+CREATE FUNCTION public.connetto_accept(root_table TEXT, proposal_namespace_id UUID, proposal_id UUID) RETURNS TABLE (table_name TEXT, row_key TEXT[], column_name TEXT)
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  CASE root_table
+    WHEN 'recipes' THEN
+      RETURN QUERY SELECT * FROM public.accept_recipes(proposal_namespace_id, proposal_id);
+    ELSE
+      RAISE EXCEPTION '% is no table with forks', root_table USING ERRCODE = 'invalid_parameter_value';
+  END CASE;
+END
+$$;
+REVOKE EXECUTE ON FUNCTION public.connetto_accept(TEXT, UUID, UUID) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.connetto_accept(TEXT, UUID, UUID) TO authenticated, bot_installation, delegated;
+
+-- Dismisses the submission of a proposal of the named table.
+CREATE FUNCTION public.connetto_dismiss(root_table TEXT, proposal_namespace_id UUID, proposal_id UUID) RETURNS VOID
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  CASE root_table
+    WHEN 'recipes' THEN
+      PERFORM public.dismiss_recipes(proposal_namespace_id, proposal_id);
+    ELSE
+      RAISE EXCEPTION '% is no table with forks', root_table USING ERRCODE = 'invalid_parameter_value';
+  END CASE;
+END
+$$;
+REVOKE EXECUTE ON FUNCTION public.connetto_dismiss(TEXT, UUID, UUID) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.connetto_dismiss(TEXT, UUID, UUID) TO authenticated, bot_installation, delegated;
+
+-- Withdraws the open submission of a fork of the named table.
+CREATE FUNCTION public.connetto_withdraw(root_table TEXT, fork_namespace_id UUID, fork_id UUID) RETURNS VOID
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  CASE root_table
+    WHEN 'recipes' THEN
+      PERFORM public.withdraw_recipes(fork_namespace_id, fork_id);
+    ELSE
+      RAISE EXCEPTION '% is no table with forks', root_table USING ERRCODE = 'invalid_parameter_value';
+  END CASE;
+END
+$$;
+REVOKE EXECUTE ON FUNCTION public.connetto_withdraw(TEXT, UUID, UUID) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.connetto_withdraw(TEXT, UUID, UUID) TO authenticated, bot_installation, delegated;
+
+-- The live roots whose revisions a live row names, and whether it names an older one.
+CREATE FUNCTION public.used_roots(outer_namespace_id UUID, outer_id UUID)
+RETURNS TABLE (root_table TEXT, namespace_id UUID, id UUID, outdated BOOLEAN)
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
+  WITH held (root_table, namespace_id, id) AS (
+    SELECT 'recipes'::TEXT, source.used_recipe_namespace_id, source.used_recipe_id FROM public.recipe_step_recipes source WHERE source.recipe_namespace_id = $1 AND source.recipe_id = $2
+  )
+  SELECT held.root_table, newest.root_namespace_id, newest.root_id,
+    bool_or((newest.namespace_id, newest.id) <> (held.namespace_id, held.id))
+  FROM (SELECT array_agg(held.namespace_id) AS namespaces, array_agg(held.id) AS ids FROM held) named
+  CROSS JOIN LATERAL authz.newest_revisions(named.namespaces, named.ids) newest
+  JOIN held ON held.namespace_id = newest.named_namespace_id AND held.id = newest.named_id
+  GROUP BY held.root_table, newest.root_namespace_id, newest.root_id
+$$;
+ALTER FUNCTION public.used_roots(UUID, UUID) OWNER TO authz_freezer;
+REVOKE EXECUTE ON FUNCTION public.used_roots(UUID, UUID) FROM PUBLIC;
+
+-- The live roots publishing one would freeze, each after the changed roots it uses. A root is changed when it differs
+-- from its newest revision, names an older revision or uses a changed root.
+CREATE FUNCTION public.connetto_publication(published_table TEXT, published_namespace_id UUID, published_id UUID)
+RETURNS TABLE (root_table TEXT, namespace_id UUID, id UUID)
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  tables TEXT[] := ARRAY[published_table];
+  namespaces UUID[] := ARRAY[published_namespace_id];
+  ids UUID[] := ARRAY[published_id];
+  changed BOOLEAN[] := '{}';
+  outers INTEGER[] := '{}';
+  inners INTEGER[] := '{}';
+  place INTEGER := 1;
+  waiting INTEGER[];
+  ready INTEGER[];
+  used RECORD;
+  inner_place INTEGER;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.resources live
+    WHERE live.namespace_id = published_namespace_id AND live.id = published_id AND live.kind = 'ownable'::authz.resource_kind
+      AND authz_private.caller_holds(live, 'reader'::authz.role)) THEN
+    RAISE EXCEPTION 'no ownable % is readable', published_id USING ERRCODE = 'no_data_found';
+  END IF;
+  WHILE place <= cardinality(ids) LOOP
+    CASE tables[place]
+      WHEN 'recipes' THEN
+  IF NOT ((SELECT authz.scope_allows('parameters', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipes', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('baking_recipes', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_parameters', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_steps', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_step_orders', 'read'::authz.list_verb))
+    AND (SELECT authz.scope_allows('recipe_step_recipes', 'read'::authz.list_verb))) THEN
+    RAISE EXCEPTION 'the caller asks for % on every table of %', 'read', 'recipes' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.recipes root
+    WHERE root.namespace_id = namespaces[place] AND root.id = ids[place] AND root.kind = 'ownable'::authz.resource_kind) THEN
+    RAISE EXCEPTION 'no ownable % of % is readable', ids[place], 'recipes' USING ERRCODE = 'no_data_found';
+  END IF;
+        changed := changed || NOT EXISTS (SELECT 1 FROM (
+            SELECT later.namespace_id, later.id FROM public.revisions later
+            WHERE later.root_namespace_id = namespaces[place] AND later.root_id = ids[place] ORDER BY later.number DESC LIMIT 1
+          ) newest WHERE NOT public.changed_recipes(namespaces[place], ids[place], newest.namespace_id, newest.id));
+      ELSE
+        RAISE EXCEPTION '% is no table with forks', tables[place] USING ERRCODE = 'invalid_parameter_value';
+    END CASE;
+    FOR used IN SELECT * FROM public.used_roots(namespaces[place], ids[place]) found ORDER BY found.namespace_id, found.id, found.outdated LOOP
+      changed[place] := changed[place] OR used.outdated;
+      SELECT known.place INTO inner_place FROM unnest(namespaces, ids) WITH ORDINALITY known (namespace_id, id, place)
+      WHERE known.namespace_id = used.namespace_id AND known.id = used.id;
+      IF NOT FOUND THEN
+        tables := tables || used.root_table;
+        namespaces := namespaces || used.namespace_id;
+        ids := ids || used.id;
+        inner_place := cardinality(ids);
+      END IF;
+      outers := outers || place;
+      inners := inners || inner_place;
+    END LOOP;
+    place := place + 1;
+  END LOOP;
+  waiting := ARRAY(SELECT generate_series(1, cardinality(ids)));
+  WHILE cardinality(waiting) > 0 LOOP
+    ready := ARRAY(SELECT candidate.place FROM unnest(waiting) candidate (place)
+      WHERE NOT EXISTS (SELECT 1 FROM unnest(outers, inners) edge (outer_place, inner_place)
+        WHERE edge.outer_place = candidate.place AND edge.inner_place = ANY (waiting))
+      ORDER BY candidate.place);
+    IF cardinality(ready) = 0 THEN
+      RAISE EXCEPTION 'references form a cycle among %',
+        (SELECT string_agg(tables[blocked.place] || ' ' || ids[blocked.place], ', ' ORDER BY blocked.place) FROM unnest(waiting) blocked (place))
+        USING ERRCODE = 'object_not_in_prerequisite_state';
+    END IF;
+    FOREACH place IN ARRAY ready LOOP
+      IF changed[place] OR EXISTS (SELECT 1 FROM unnest(outers, inners) edge (outer_place, inner_place)
+        WHERE edge.outer_place = place AND changed[edge.inner_place]) THEN
+        changed[place] := TRUE;
+        root_table := tables[place];
+        namespace_id := namespaces[place];
+        id := ids[place];
+        RETURN NEXT;
+      END IF;
+    END LOOP;
+    waiting := ARRAY(SELECT blocked.place FROM unnest(waiting) blocked (place) WHERE blocked.place <> ALL (ready));
+  END LOOP;
+END
+$$;
+ALTER FUNCTION public.connetto_publication(TEXT, UUID, UUID) OWNER TO authz_freezer;
+REVOKE EXECUTE ON FUNCTION public.connetto_publication(TEXT, UUID, UUID) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.connetto_publication(TEXT, UUID, UUID) TO authenticated, bot_installation, delegated;
+
+-- Locks the roots a publication freezes in the order of their keys, then answers them in the order it freezes them.
+CREATE FUNCTION public.open_publication(published_table TEXT, published_namespace_id UUID, published_id UUID)
+RETURNS TABLE (root_table TEXT, namespace_id UUID, id UUID)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  planned RECORD;
+BEGIN
+  PERFORM authz.refuse_repeatable_read();
+  FOR planned IN SELECT found.namespace_id, found.id FROM public.connetto_publication(published_table, published_namespace_id, published_id) found
+    UNION SELECT published_namespace_id, published_id ORDER BY 1, 2 LOOP
+    PERFORM authz_private.lock_resource(planned.namespace_id, planned.id, 'ownable'::authz.resource_kind, 'writer'::authz.role, FALSE);
+  END LOOP;
+  -- A publication that held a lock before may have frozen some of them.
+  RETURN QUERY SELECT * FROM public.connetto_publication(published_table, published_namespace_id, published_id);
+END
+$$;
+ALTER FUNCTION public.open_publication(TEXT, UUID, UUID) OWNER TO authz_freezer;
+REVOKE EXECUTE ON FUNCTION public.open_publication(TEXT, UUID, UUID) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.open_publication(TEXT, UUID, UUID) TO authenticated, bot_installation, delegated;
+
+-- Publishes a live root of the named table with every changed root it uses, and answers its newest revision.
+CREATE FUNCTION public.connetto_publish(root_table TEXT, live_namespace_id UUID, live_id UUID) RETURNS TABLE (namespace_id UUID, id UUID)
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  planned RECORD;
+BEGIN
+  FOR planned IN SELECT * FROM public.open_publication(root_table, live_namespace_id, live_id) LOOP
+    CASE planned.root_table
+      WHEN 'recipes' THEN
+        PERFORM public.move_recipes(planned.namespace_id, planned.id);
+        PERFORM public.freeze_recipes(planned.namespace_id, planned.id);
+      ELSE
+        RAISE EXCEPTION '% is no table with forks', planned.root_table USING ERRCODE = 'invalid_parameter_value';
+    END CASE;
+  END LOOP;
+  RETURN QUERY SELECT * FROM authz.newest_revision_of(live_namespace_id, live_id);
+END
+$$;
+REVOKE EXECUTE ON FUNCTION public.connetto_publish(TEXT, UUID, UUID) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.connetto_publish(TEXT, UUID, UUID) TO authenticated, bot_installation, delegated;

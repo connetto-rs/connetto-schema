@@ -1,0 +1,19 @@
+Parsed test spec with 3 sessions
+
+starting permutation: accept_begin accept submit accept_commit held
+step accept_begin: BEGIN;
+step accept: SELECT * FROM accept_recipes(specs.namespace(), '63000000-0000-7000-8000-000000000001');
+table_name|row_key|column_name
+----------+-------+-----------
+(0 rows)
+
+step submit: SELECT count(*) FROM submit_recipes(specs.namespace(), '60000000-0000-7000-8000-000000000001', ARRAY[]::uuid[], ARRAY[]::uuid[], ARRAY[]::uuid[]); <waiting ...>
+step accept_commit: COMMIT;
+step submit: <... completed>
+ERROR:  the submission of fork 60000000-0000-7000-8000-000000000001 is decided
+step held: SELECT (SELECT count(*) FROM proposals) AS proposals, (SELECT count(*) FROM submission_decisions) AS decisions;
+proposals|decisions
+---------+---------
+        0|        1
+(1 row)
+

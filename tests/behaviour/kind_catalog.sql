@@ -187,6 +187,11 @@ INSERT INTO expected_helpers
 SELECT kind, 'authz.caller_id()' FROM unnest(ARRAY['authenticated', 'bot_installation', 'delegated']) AS kinds(kind);
 INSERT INTO expected_helpers
 SELECT kind, 'authz.visible_installations()' FROM unnest(ARRAY['authenticated', 'bot_installation', 'delegated']) AS kinds(kind);
+INSERT INTO expected_helpers
+SELECT kind, signature
+FROM unnest(ARRAY['authenticated', 'bot_installation', 'delegated']) AS kinds(kind)
+CROSS JOIN unnest(ARRAY['authz.newest_revision_of(uuid,uuid)', 'authz.newest_revisions(uuid[],uuid[])',
+  'authz.require_visible_recipients(uuid[],uuid[],uuid[])']) AS helpers(signature);
 INSERT INTO expected_helpers VALUES
   ('anon', 'authz.visible_apps()'), ('authenticated', 'authz.visible_apps()'),
   ('app_registrar', 'authz.redeem_registration_code(bytea,bytea,jsonb)'),

@@ -1134,7 +1134,7 @@ dependencies = [
 [[package]]
 name = "sqlippy"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/SQLippy?branch=main#a6d9ff0931511a4bde49a7ae083b55d1f2b8dd9e"
+source = "git+https://github.com/connetto-rs/SQLippy?branch=main#291c61c2019a762bb1ea5c42d5ddcc6ce74b56f7"
 dependencies = [
  "heck",
  "inflection-rs",
@@ -1150,7 +1150,7 @@ dependencies = [
 [[package]]
 name = "sqlparser"
 version = "0.64.0"
-source = "git+https://github.com/apache/datafusion-sqlparser-rs?branch=main#2a7cdba023a440f6b27c49167e842fae1037044a"
+source = "git+https://github.com/apache/datafusion-sqlparser-rs?branch=main#67dd7e6916636eb5686702f83655e23bb438f671"
 dependencies = [
  "log",
  "recursive",
@@ -1221,7 +1221,7 @@ dependencies = [
 [[package]]
 name = "sqlparser_derive"
 version = "0.7.0"
-source = "git+https://github.com/apache/datafusion-sqlparser-rs?branch=main#2a7cdba023a440f6b27c49167e842fae1037044a"
+source = "git+https://github.com/apache/datafusion-sqlparser-rs?branch=main#67dd7e6916636eb5686702f83655e23bb438f671"
 dependencies = [
  "proc-macro2",
  "quote",

@@ -28,6 +28,7 @@ CREATE TABLE "Menus"."order" (
   kitchen_namespace_id UUID,
   kitchen_id UUID,
   kitchen_archived BOOLEAN,
+  pantry_id UUID,
   theme extensions.citext,
   season extensions.word,
   aliases extensions.citext[],
@@ -45,11 +46,13 @@ CREATE TABLE "Menus"."order" (
   FOREIGN KEY (organization_namespace_id, organization_id, namespace_id, "Id", kind)
     REFERENCES resources (organization_namespace_id, organization_id, namespace_id, id, kind) ON DELETE CASCADE,
   FOREIGN KEY (kitchen_namespace_id, kitchen_id, kitchen_archived) REFERENCES kitchens (namespace_id, id, archived) ON UPDATE CASCADE,
+  -- Shares its namespace with the kitchen.
+  FOREIGN KEY (kitchen_namespace_id, pantry_id) REFERENCES kitchens (namespace_id, id),
   FOREIGN KEY (live_namespace_id, live_id, live_kind, organization_namespace_id, organization_id)
     REFERENCES "Menus"."order" (namespace_id, "Id", kind, organization_namespace_id, organization_id) DEFERRABLE INITIALLY DEFERRED
 );
 ALTER TABLE "Menus"."order" ENABLE ROW LEVEL SECURITY;
-GRANT SELECT, INSERT, UPDATE ("Title", kitchen_namespace_id, kitchen_id, kitchen_archived, theme, season, aliases, location) ON "Menus"."order" TO authenticated;
+GRANT SELECT, INSERT, UPDATE ("Title", kitchen_namespace_id, kitchen_id, kitchen_archived, pantry_id, theme, season, aliases, location) ON "Menus"."order" TO authenticated;
 -- The tags of a menu and their notes, both under the word they name.
 CREATE TABLE "Menus".tags (
   menu_namespace_id UUID NOT NULL,

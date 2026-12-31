@@ -51,17 +51,19 @@ BEGIN
   VALUES (namespace, bread_revision, pg_temp.namespace_of(reader), step, 'revision', namespace, organization, 'gram');
   INSERT INTO resources (namespace_id, id, kind, organization_namespace_id, organization_id, parent_namespace_id, parent_id, parent_kind, created_by_id, archived_at)
   VALUES (namespace, kitchen, 'ownable', namespace, organization, namespace, project, 'project', admin, NULL),
-    (namespace, cellar, 'ownable', namespace, organization, namespace, project, 'project', admin, now());
+    (namespace, cellar, 'ownable', namespace, organization, namespace, project, 'project', admin, now()),
+    (pg_temp.namespace_of(reader), kitchen, 'ownable', namespace, organization, namespace, project, 'project', reader, NULL);
   INSERT INTO kitchens (namespace_id, id, organization_namespace_id, organization_id, name, archived)
-  VALUES (namespace, kitchen, namespace, organization, 'kitchen', FALSE), (namespace, cellar, namespace, organization, 'cellar', TRUE);
+  VALUES (namespace, kitchen, namespace, organization, 'kitchen', FALSE), (namespace, cellar, namespace, organization, 'cellar', TRUE),
+    (pg_temp.namespace_of(reader), kitchen, namespace, organization, 'annex', FALSE);
   SET LOCAL ROLE authenticated;
   -- The admin names a parameter the reader minted.
   INSERT INTO recipe_used_parameters (recipe_namespace_id, recipe_id, parameter_namespace_id, parameter_id, used_recipe_namespace_id, used_recipe_id,
     organization_namespace_id, organization_id)
   VALUES (namespace, soup, pg_temp.namespace_of(reader), step, namespace, bread_revision, namespace, organization);
   INSERT INTO "Menus"."order" (namespace_id, "Id", organization_namespace_id, organization_id, live_namespace_id, live_id, "Title",
-    kitchen_namespace_id, kitchen_id, kitchen_archived)
-  VALUES (namespace, menu, namespace, organization, namespace, menu, 'dinner', namespace, kitchen, FALSE);
+    kitchen_namespace_id, kitchen_id, kitchen_archived, pantry_id)
+  VALUES (namespace, menu, namespace, organization, namespace, menu, 'dinner', namespace, kitchen, FALSE, kitchen);
   INSERT INTO "Menus".courses (menu_namespace_id, menu_id, namespace_id, id, organization_namespace_id, organization_id, recipe_namespace_id, recipe_id)
   VALUES (namespace, menu, namespace, step, namespace, organization, namespace, soup_revision),
     (namespace, menu, namespace, soup, namespace, organization, NULL, NULL);
@@ -101,6 +103,20 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM "Menus"."order" WHERE "Id" = fork.id AND kitchen_id = cellar AND kitchen_archived) THEN
     RAISE EXCEPTION 'a refresh leaves the archive state of a kitchen behind';
   END IF;
+  -- The fork changes its pantry while the live menu moves its kitchen and pantry to the namespace of the reader.
+  UPDATE "Menus"."order" SET pantry_id = cellar WHERE "Id" = fork.id;
+  UPDATE "Menus"."order" SET kitchen_namespace_id = pg_temp.namespace_of(reader), kitchen_id = kitchen, kitchen_archived = FALSE WHERE "Id" = menu;
+  PERFORM connetto_refresh('order', fork.namespace_id, fork.id);
+  IF NOT EXISTS (SELECT 1 FROM "Menus"."order" WHERE "Id" = fork.id
+    AND (kitchen_namespace_id, kitchen_id, kitchen_archived, pantry_id) = (namespace, cellar, TRUE, cellar)) THEN
+    RAISE EXCEPTION 'a refresh splits two references sharing a namespace';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM "Menus".order_conflicts conflict
+    WHERE (conflict.live_kitchen_namespace_id, conflict.live_kitchen_id, conflict.live_pantry_id) = (pg_temp.namespace_of(reader), kitchen, kitchen)
+      AND (conflict.fork_kitchen_namespace_id, conflict.fork_kitchen_id, conflict.fork_pantry_id) = (namespace, cellar, cellar)) THEN
+    RAISE EXCEPTION 'a refresh records no conflict between references sharing a namespace';
+  END IF;
+  DELETE FROM "Menus".order_conflicts;
   -- A proposal changes what the live menu only spells in another case.
   UPDATE "Menus"."order" SET theme = 'Equinox', location = 'POINT(8 48)' WHERE "Id" = fork.id;
   UPDATE "Menus".tags SET color = 'blue' WHERE menu_id = fork.id;
@@ -115,6 +131,10 @@ BEGIN
       AND ARRAY[location] = ARRAY['POINT(8 48)'::extensions.geography])
     OR (SELECT array_agg(word::TEXT || ' ' || color) FROM "Menus".tags WHERE menu_id = menu) <> ARRAY['Vegan blue'] THEN
     RAISE EXCEPTION 'accepting a menu leaves a theme, location or tag behind';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM "Menus"."order" WHERE "Id" = menu
+    AND (kitchen_namespace_id, kitchen_id, kitchen_archived, pantry_id) = (namespace, cellar, TRUE, cellar)) THEN
+    RAISE EXCEPTION 'accepting a menu splits two references sharing a namespace';
   END IF;
   -- The course stops at a step its recipe dropped since.
   INSERT INTO "Menus".course_stops (menu_namespace_id, menu_id, course_namespace_id, course_id, organization_namespace_id, organization_id,

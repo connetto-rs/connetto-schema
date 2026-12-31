@@ -158,10 +158,16 @@ CREATE TABLE recipe_steps (
   position INTEGER NOT NULL DEFAULT 0 CHECK (position >= 0),
   kitchen_namespace_id UUID,
   kitchen_id UUID,
+  previous_step_namespace_id UUID,
+  previous_step_id UUID,
   archived BOOLEAN NOT NULL DEFAULT FALSE,
   PRIMARY KEY (recipe_namespace_id, recipe_id, namespace_id, id),
   UNIQUE (recipe_namespace_id, recipe_id, namespace_id, id, position),
   CHECK ((kitchen_namespace_id IS NULL) = (kitchen_id IS NULL)),
+  CHECK ((previous_step_namespace_id IS NULL) = (previous_step_id IS NULL)),
+  CONSTRAINT recipe_steps_previous_step_fkey
+    FOREIGN KEY (recipe_namespace_id, recipe_id, previous_step_namespace_id, previous_step_id)
+    REFERENCES recipe_steps (recipe_namespace_id, recipe_id, namespace_id, id),
   CONSTRAINT recipe_steps_root_fkey
     FOREIGN KEY (recipe_namespace_id, recipe_id, root_kind, organization_namespace_id, organization_id)
     REFERENCES recipes (namespace_id, id, kind, organization_namespace_id, organization_id) ON DELETE CASCADE,
@@ -175,9 +181,11 @@ CREATE TABLE recipe_steps (
 );
 -- Supports the kitchen's foreign key.
 CREATE INDEX recipe_steps_kitchen_idx ON recipe_steps (kitchen_namespace_id, kitchen_id, organization_namespace_id, organization_id);
+-- Supports the previous step's foreign key.
+CREATE INDEX recipe_steps_previous_step_idx ON recipe_steps (recipe_namespace_id, recipe_id, previous_step_namespace_id, previous_step_id);
 ALTER TABLE recipe_steps ENABLE ROW LEVEL SECURITY;
 ALTER TABLE recipe_steps FORCE ROW LEVEL SECURITY;
-GRANT SELECT, INSERT, UPDATE (instruction, duration, position, kitchen_namespace_id, kitchen_id), DELETE
+GRANT SELECT, INSERT, UPDATE (instruction, duration, position, kitchen_namespace_id, kitchen_id, previous_step_namespace_id, previous_step_id), DELETE
   ON recipe_steps TO authenticated, bot_installation, delegated;
 
 -- An order between two steps of one recipe, a row without data columns.

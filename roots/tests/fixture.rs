@@ -322,6 +322,100 @@ fn references_reach_across_roots() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+const KEYED_COLUMNS: &str = r#"
+    CREATE COLLATION caseless (provider = icu, locale = 'und-u-ks-level2', deterministic = false);
+    CREATE TABLE units (id TEXT PRIMARY KEY CHECK (id <> '' AND length(id) <= 63), code TEXT NOT NULL CHECK (code <> ''), UNIQUE (id, code));
+    CREATE TABLE scales (id TEXT PRIMARY KEY REFERENCES units (id));
+    CREATE TABLE caseless_units (id TEXT COLLATE caseless PRIMARY KEY CHECK (id <> ''));
+    CREATE TABLE unchecked_units (id TEXT PRIMARY KEY);
+    ALTER TABLE unchecked_units ADD CHECK (id <> '') NOT VALID;
+    CREATE TABLE sized_units (id VARCHAR(31) PRIMARY KEY);
+    CREATE TABLE derived_units (code TEXT CHECK (code <> '' AND length(code) <= 20), id TEXT GENERATED ALWAYS AS (coalesce(code, 'none')) STORED PRIMARY KEY);
+    ALTER TABLE parameters
+      ADD COLUMN sized TEXT REFERENCES sized_units (id),
+      ADD COLUMN derived TEXT REFERENCES derived_units (id),
+      ADD COLUMN direct TEXT REFERENCES units (id),
+      ADD COLUMN "Chained" TEXT REFERENCES scales (id),
+      ADD COLUMN shorter TEXT REFERENCES units (id) CHECK (shorter <> '' AND length(shorter) <= 31),
+      ADD COLUMN paired TEXT, ADD COLUMN paired_code TEXT,
+      ADD CHECK ((paired IS NULL) = (paired_code IS NULL)),
+      ADD FOREIGN KEY (paired, paired_code) REFERENCES units (id, code),
+      ADD COLUMN loose TEXT, ADD COLUMN loose_code TEXT,
+      ADD FOREIGN KEY (loose, loose_code) REFERENCES units (id, code),
+      ADD COLUMN full_match TEXT, ADD COLUMN full_match_code TEXT,
+      ADD FOREIGN KEY (full_match, full_match_code) REFERENCES units (id, code) MATCH FULL,
+      ADD COLUMN caseless TEXT COLLATE caseless REFERENCES caseless_units (id),
+      ADD COLUMN unchecked TEXT REFERENCES unchecked_units (id),
+      ADD COLUMN unvalidated TEXT,
+      ADD FOREIGN KEY (unvalidated) REFERENCES units (id) NOT VALID;"#;
+
+/// A conflict column takes the checks its values pass through foreign keys,
+/// and none a stored value can break.
+#[test]
+fn conflict_columns_keep_the_checks_of_their_keys() -> Result<(), Box<dyn Error>> {
+    let pool = pool();
+    let lease = pool.lease()?;
+    lease
+        .create_database()?
+        .apply(&(bootstrap()? + &reader_bootstrap()))?;
+    let database = fixture(&lease)?;
+    database.apply(KEYED_COLUMNS)?;
+    let generated = generate(&database.read(SCHEMAS)?, &declarations())?;
+    database.apply(&generated)?;
+    for side in ["base", "live", "fork"] {
+        let declared = |column: &str| {
+            let table = generated
+                .split_once("CREATE TABLE public.parameters_conflicts (")
+                .and_then(|(_, rest)| rest.split_once("\n);"))
+                .map(|(table, _)| table)
+                .expect("parameters hold data columns");
+            table
+                .lines()
+                .find_map(|line| line.trim().strip_prefix(&format!("{column} TEXT")))
+                .map(|checks| checks.trim_end_matches(',').trim().to_owned())
+        };
+        let bounded = |column: &str, length: u32| {
+            format!("CHECK ((({column} <> ''::TEXT) AND (length({column}) <= {length})))")
+        };
+        for (column, length) in [
+            ("direct", 63),
+            ("shorter", 31),
+            ("paired", 63),
+            ("full_match", 63),
+        ] {
+            let column = format!("{side}_{column}");
+            assert_eq!(declared(&column), Some(bounded(&column, length)));
+        }
+        let chained = format!("\"{side}_Chained\"");
+        assert_eq!(declared(&chained), Some(bounded(&chained, 63)));
+        for column in ["paired_code", "full_match_code"] {
+            let column = format!("{side}_{column}");
+            assert_eq!(
+                declared(&column),
+                Some(format!("CHECK (({column} <> ''::TEXT))"))
+            );
+        }
+        assert_eq!(
+            declared(&format!("{side}_sized")),
+            Some(format!("CHECK (length({side}_sized) <= 31)"))
+        );
+        let derived = format!("{side}_derived");
+        assert_eq!(
+            declared(&derived),
+            Some(format!(
+                "CHECK ({derived} <> '') CHECK (length({derived}) <= 20)"
+            ))
+        );
+        for column in ["loose", "loose_code", "unchecked", "unvalidated"] {
+            assert_eq!(declared(&format!("{side}_{column}")), Some(String::new()));
+        }
+        let caseless = declared(&format!("{side}_caseless")).expect("a data column");
+        assert!(!caseless.contains("CHECK"), "{caseless}");
+    }
+    lease.close()?;
+    Ok(())
+}
+
 /// Delete actions on foreign keys leaving a recipe beside the finding each adds.
 fn leaving_delete_actions() -> [(&'static str, Finding); 3] {
     let finding = |table: &str, foreign_key: &str| Finding::DeleteActionLeavingRoot {

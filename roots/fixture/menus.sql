@@ -12,6 +12,9 @@ CREATE DOMAIN extensions.word AS extensions.citext;
 ALTER TABLE kitchens ADD COLUMN archived BOOLEAN NOT NULL DEFAULT FALSE, ADD UNIQUE (namespace_id, id, archived),
   ADD FOREIGN KEY (organization_namespace_id, organization_id, namespace_id, id, archived)
     REFERENCES resources (organization_namespace_id, organization_id, namespace_id, id, archived) ON UPDATE CASCADE ON DELETE CASCADE;
+-- Named as a variable and an alias of the functions that audit a typed recipe.
+ALTER TABLE recipes ADD COLUMN root_id UUID;
+ALTER TABLE baking_recipes ADD COLUMN extension TEXT;
 CREATE TABLE "Menus"."order" (
   namespace_id UUID NOT NULL,
   "Id" UUID NOT NULL,
@@ -33,6 +36,10 @@ CREATE TABLE "Menus"."order" (
   place TEXT,
   namespaces TEXT,
   ids TEXT,
+  -- Named as parameters of the functions that copy, merge and refresh a menu.
+  source_id UUID,
+  base_id UUID,
+  fork_id UUID,
   PRIMARY KEY (namespace_id, "Id"),
   UNIQUE (namespace_id, "Id", kind, organization_namespace_id, organization_id),
   FOREIGN KEY (organization_namespace_id, organization_id, namespace_id, "Id", kind)

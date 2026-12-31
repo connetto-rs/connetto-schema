@@ -12,6 +12,7 @@ DECLARE
   bread_revision CONSTANT UUID := '64000000-0000-7000-8000-000000000003';
   step CONSTANT UUID := 'b0000000-0000-7000-8000-000000000001';
   kitchen CONSTANT UUID := '70000000-0000-7000-8000-000000000001';
+  cake CONSTANT UUID := '50000000-0000-7000-8000-000000000004';
   cellar CONSTANT UUID := '70000000-0000-7000-8000-000000000002';
   namespace UUID;
   fork RECORD;
@@ -149,6 +150,18 @@ BEGIN
     RAISE EXCEPTION 'publishing a menu that shows a respelled label says %', refusal;
   END IF;
   RESET ROLE;
+  -- A deleted resource leaves the whole typed row in the audit log.
+  INSERT INTO resources (namespace_id, id, kind, organization_namespace_id, organization_id, parent_namespace_id, parent_id, parent_kind, created_by_id)
+  VALUES (namespace, cake, 'ownable', namespace, organization, namespace, project, 'project', admin);
+  INSERT INTO recipes (namespace_id, id, kind, organization_namespace_id, organization_id, live_namespace_id, live_id, project_namespace_id, project_id, name)
+  VALUES (namespace, cake, 'ownable', namespace, organization, namespace, cake, namespace, project, 'cake');
+  INSERT INTO baking_recipes (namespace_id, id, organization_namespace_id, organization_id, oven_temperature)
+  VALUES (namespace, cake, namespace, organization, 180);
+  DELETE FROM resources WHERE id = cake;
+  IF (SELECT array_agg(old_row ->> 'oven_temperature') FROM audit_events
+      WHERE resource_id = cake AND table_name = 'baking_recipes' AND operation = 'DELETE') IS DISTINCT FROM ARRAY['180'] THEN
+    RAISE EXCEPTION 'the audit log misses a deleted typed row';
+  END IF;
   INSERT INTO user_grants (resource_namespace_id, resource_id, resource_kind, organization_namespace_id, organization_id, user_id, role)
   VALUES (namespace, menu, 'ownable', namespace, organization, reader, 'reader');
   PERFORM pg_temp.act(reader::TEXT);

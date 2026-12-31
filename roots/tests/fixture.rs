@@ -313,7 +313,7 @@ fn leaving_delete_actions() -> [(&'static str, Finding); 3] {
 }
 
 /// Changes of the fixture beside the finding each adds.
-fn unusable_keys() -> [(&'static str, Finding); 10] {
+fn unusable_keys() -> [(&'static str, Finding); 11] {
     let table = || "public.recipe_steps".to_owned();
     let root = || "public.recipes".to_owned();
     [
@@ -396,6 +396,13 @@ fn unusable_keys() -> [(&'static str, Finding); 10] {
             "ALTER TABLE recipe_steps ADD COLUMN a_column_whose_name_leaves_no_room_for_the_prefix_of_a_side INTEGER",
             Finding::LongName {
                 name: "base_a_column_whose_name_leaves_no_room_for_the_prefix_of_a_side".to_owned(),
+            },
+        ),
+        (
+            "ALTER TABLE recipe_steps ADD COLUMN present BOOLEAN",
+            Finding::RepeatedConflictColumn {
+                table: table(),
+                column: "base_present".to_owned(),
             },
         ),
     ]

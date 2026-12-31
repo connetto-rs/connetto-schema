@@ -225,6 +225,14 @@ pub enum Finding {
         /// The name.
         name: String,
     },
+    /// The conflict table of a table would hold two columns of one name, such
+    /// as `base_present` for a data column `present`.
+    RepeatedConflictColumn {
+        /// The table whose rows conflict.
+        table: String,
+        /// The repeated name.
+        column: String,
+    },
 }
 
 impl fmt::Display for Finding {
@@ -298,6 +306,10 @@ impl fmt::Display for Finding {
             Self::LongName { name } => {
                 write!(formatter, "the generated name {name} exceeds 63 bytes")
             }
+            Self::RepeatedConflictColumn { table, column } => write!(
+                formatter,
+                "the conflict table of {table} holds several columns named {column}"
+            ),
         }
     }
 }
@@ -335,6 +347,7 @@ fn read(
 ) -> Result<(Vec<model::RootModel>, Vec<Finding>), Error> {
     let (roots, mut findings) = model::read(database, declarations)?;
     findings.extend(sql::long_names(&roots));
+    findings.extend(sql::repeated_conflict_columns(&roots));
     let mut names: Vec<&str> = declarations
         .roots
         .iter()

@@ -59,6 +59,7 @@ tables!(
     Invitations,
     AuditEvents,
     PlatformAuditEvents,
+    EditClaims,
 );
 
 impl Table {
@@ -134,6 +135,10 @@ impl Table {
             }
             Self::PlatformAuditEvents => {
                 "COPY public.platform_audit_events (at, actor_id, table_name, operation, new_row) FROM STDIN"
+            }
+            Self::EditClaims => {
+                "COPY public.edit_claims (namespace_id, id, organization_namespace_id, organization_id, \
+                 resource_namespace_id, resource_id, resource_kind, user_id, holding, started_at, expires_at) FROM STDIN"
             }
         }
     }

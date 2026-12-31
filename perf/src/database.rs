@@ -273,7 +273,7 @@ fn audiences(client: &mut Client) -> Result<Audiences, Error> {
     })
 }
 
-/// Loads `pass` with the audit triggers off, records its personas and
+/// Loads `pass` with the audit and edit claim triggers off, records its personas and
 /// anchors, and freezes and analyzes the database.
 ///
 /// Autovacuum is off, so the load analyzes what it wrote itself each time the
@@ -291,7 +291,8 @@ fn write(
             "SELECT trigger.tgrelid::regclass::text, quote_ident(trigger.tgname)
              FROM pg_trigger trigger JOIN pg_proc function ON function.oid = trigger.tgfoid
              WHERE function.pronamespace = 'authz_write'::regnamespace
-               AND function.proname LIKE 'record\\_%audit\\_event%' AND NOT trigger.tgisinternal",
+               AND (function.proname LIKE 'record\\_%audit\\_event%' OR function.proname LIKE '%\\_edit\\_claim%')
+               AND NOT trigger.tgisinternal",
             &[],
         )?
         .iter()

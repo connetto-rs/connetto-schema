@@ -6,7 +6,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::{ForeignKey, Name, Table, pair, resources, shown};
 use crate::Finding;
 
-const SHARING: [&str; 2] = ["grants", "user_grants"];
+/// Core tables naming an ownable or a fork whose writes change none of its rows.
+const BESIDE: [&str; 3] = ["edit_claims", "grants", "user_grants"];
 
 /// A table whose rows belong to an ownable or a fork.
 #[derive(Debug, Clone)]
@@ -16,9 +17,9 @@ pub(crate) struct Claimable {
     pub(crate) owner: [String; 2],
 }
 
-/// Whether the table gets no row. Sharing an ownable changes none of its rows.
+/// Whether the table gets no row.
 fn skipped((schema, table): &Name) -> bool {
-    schema == "public" && (table == "resources" || SHARING.contains(&table.as_str()))
+    schema == "public" && (table == "resources" || BESIDE.contains(&table.as_str()))
 }
 
 /// Whether `key` pins its target to a resource kind callers do not edit.

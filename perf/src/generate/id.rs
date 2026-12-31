@@ -19,6 +19,7 @@ pub enum Kind {
     Persona,
     PersonaNamespace,
     New,
+    Claim,
 }
 
 impl Kind {
@@ -37,6 +38,7 @@ impl Kind {
             Self::Persona => 0x0b,
             Self::PersonaNamespace => 0x0c,
             Self::New => 0x0d,
+            Self::Claim => 0x0e,
         }
     }
 }

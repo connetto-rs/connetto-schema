@@ -1090,6 +1090,7 @@ impl Generator {
                             "teams:read,teams:insert,teams:update,teams:delete,",
                             "team_members:read,team_members:insert,team_members:update,team_members:delete,",
                             "resources:read,resources:insert,resources:update,resources:delete,",
+                            "edit_claims:read,edit_claims:insert,edit_claims:update,edit_claims:delete,",
                             "resource_moves:read,resource_moves:insert,resource_moves:update,resource_moves:delete,",
                             "grants:read,grants:insert,grants:update,grants:delete,",
                             "user_grants:read,user_grants:insert,user_grants:update,user_grants:delete,",

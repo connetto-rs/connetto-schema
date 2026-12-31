@@ -356,6 +356,7 @@ fn sqlippy_reports_nothing() {
     // The replica holds only the rows the acting role reads, so pg2sqlite leaves the reference check of each foreign key to the server
     for table in [
         "connetto_file_attachments",
+        "edit_claims",
         "grants",
         "resources",
         "user_grants",
@@ -384,6 +385,13 @@ fn sqlippy_reports_nothing() {
                 TargetName::new(&format!("{table}_rls"), false),
             );
         }
+    }
+    // An edit claim names no installation when a user acts without an app, and pg2sqlite adds an index that treats absent editors as equal
+    if held("edit_claims").is_some() {
+        constrainer.allow_table(
+            "nullable_unique_column",
+            TargetName::new("edit_claims_rls", false),
+        );
     }
     // pg2sqlite queues every deferred check in one table, as wide as the widest check, so SQLite compiles each write faster
     let deferred_checks = || TargetName::new("pg2sqlite_deferred_checks", false);

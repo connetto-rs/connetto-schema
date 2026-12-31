@@ -254,7 +254,7 @@ BEGIN
 END
 $$;
 
--- Copies resource archive state during grant insertion or resource reassignment.
+-- Copies resource archive state during grant or edit claim insertion and grant resource reassignment.
 CREATE FUNCTION authz_write.copy_grant_archive() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
@@ -264,8 +264,8 @@ BEGIN
 END
 $$;
 
--- Refuses a grant whose resource the writer cannot read in the grant's organization under its kind, before any key of
--- the grant is checked. It reads with the writer's rights, so a hidden resource and a missing one fail alike.
+-- Refuses a grant or an edit claim whose resource the writer cannot read in the row's organization under its kind,
+-- before any key of the row is checked. It reads with the writer's rights, so a hidden resource and a missing one fail alike.
 CREATE FUNCTION authz_write.check_grant_resource() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
@@ -273,7 +273,7 @@ BEGIN
     WHERE resource.namespace_id = NEW.resource_namespace_id AND resource.id = NEW.resource_id
       AND resource.organization_namespace_id = NEW.organization_namespace_id AND resource.organization_id = NEW.organization_id
       AND resource.kind = NEW.resource_kind) THEN
-    RAISE EXCEPTION 'a grant names no resource of its organization and kind' USING ERRCODE = 'foreign_key_violation';
+    RAISE EXCEPTION 'the row names no resource of its organization and kind' USING ERRCODE = 'foreign_key_violation';
   END IF;
   RETURN NEW;
 END

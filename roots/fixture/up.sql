@@ -90,6 +90,7 @@ CREATE TABLE parameters (
   unit TEXT NOT NULL CHECK (unit <> '' AND length(unit) <= 63),
   PRIMARY KEY (owner_namespace_id, owner_id, namespace_id, id),
   UNIQUE (owner_namespace_id, owner_id, namespace_id, id, organization_namespace_id, organization_id),
+  UNIQUE (owner_namespace_id, owner_id, namespace_id, id, unit, organization_namespace_id, organization_id),
   FOREIGN KEY (organization_namespace_id, organization_id, owner_namespace_id, owner_id, owner_kind)
     REFERENCES resources (organization_namespace_id, organization_id, namespace_id, id, kind) ON DELETE CASCADE
 );
@@ -163,11 +164,20 @@ CREATE TABLE recipe_steps (
   kitchen_id UUID,
   previous_step_namespace_id UUID,
   previous_step_id UUID,
+  measured_namespace_id UUID,
+  measured_id UUID,
+  -- Repeats the unit of the measured parameter, which callers change.
+  measured_unit TEXT CHECK (measured_unit <> '' AND length(measured_unit) <= 63),
   archived BOOLEAN NOT NULL DEFAULT FALSE,
   PRIMARY KEY (recipe_namespace_id, recipe_id, namespace_id, id),
   UNIQUE (recipe_namespace_id, recipe_id, namespace_id, id, position),
   CHECK ((kitchen_namespace_id IS NULL) = (kitchen_id IS NULL)),
   CHECK ((previous_step_namespace_id IS NULL) = (previous_step_id IS NULL)),
+  CHECK ((measured_namespace_id IS NULL) = (measured_id IS NULL)),
+  CHECK ((measured_id IS NULL) = (measured_unit IS NULL)),
+  CONSTRAINT recipe_steps_measured_fkey
+    FOREIGN KEY (recipe_namespace_id, recipe_id, measured_namespace_id, measured_id, measured_unit, organization_namespace_id, organization_id)
+    REFERENCES parameters (owner_namespace_id, owner_id, namespace_id, id, unit, organization_namespace_id, organization_id) ON UPDATE CASCADE ON DELETE NO ACTION,
   CONSTRAINT recipe_steps_previous_step_fkey
     FOREIGN KEY (recipe_namespace_id, recipe_id, previous_step_namespace_id, previous_step_id)
     REFERENCES recipe_steps (recipe_namespace_id, recipe_id, namespace_id, id),
@@ -186,9 +196,13 @@ CREATE TABLE recipe_steps (
 CREATE INDEX recipe_steps_kitchen_idx ON recipe_steps (kitchen_namespace_id, kitchen_id, organization_namespace_id, organization_id);
 -- Supports the previous step's foreign key.
 CREATE INDEX recipe_steps_previous_step_idx ON recipe_steps (recipe_namespace_id, recipe_id, previous_step_namespace_id, previous_step_id);
+-- Supports the measured parameter's foreign key.
+CREATE INDEX recipe_steps_measured_idx ON recipe_steps (recipe_namespace_id, recipe_id, measured_namespace_id, measured_id, measured_unit,
+  organization_namespace_id, organization_id);
 ALTER TABLE recipe_steps ENABLE ROW LEVEL SECURITY;
 ALTER TABLE recipe_steps FORCE ROW LEVEL SECURITY;
-GRANT SELECT, INSERT, UPDATE (instruction, duration, position, kitchen_namespace_id, kitchen_id, previous_step_namespace_id, previous_step_id), DELETE
+GRANT SELECT, INSERT, UPDATE (instruction, duration, position, kitchen_namespace_id, kitchen_id, previous_step_namespace_id, previous_step_id,
+  measured_namespace_id, measured_id, measured_unit), DELETE
   ON recipe_steps TO authenticated, bot_installation, delegated;
 
 -- An order between two steps of one recipe, a row without data columns.

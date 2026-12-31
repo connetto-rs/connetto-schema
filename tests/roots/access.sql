@@ -240,18 +240,18 @@ SELECT set_eq('SELECT DISTINCT table_name FROM visible_roots', $$VALUES ('recipe
 SELECT is(pg_temp.edits(:'fork'), '{0,0,0}'::bigint[], 'an installation listing reads alone edits no fork');
 RESET ROLE;
 SELECT pg_temp.listed(:'namespace', :'organization', :'installation',
-  'resources:read,kitchens:read,recipes:read,recipes:propose,baking_recipes:read,baking_recipes:propose,recipe_steps:read,recipe_steps:propose');
+  'resources:read,kitchens:read,recipes:read,recipes:propose,baking_recipes:read,baking_recipes:propose,recipe_steps:read,recipe_steps:propose,parameters:read');
 SET ROLE bot_installation;
 SELECT is(pg_temp.edits(:'fork'), '{1,1,1}'::bigint[], 'an installation listing `propose` edits a fork');
 SELECT is(pg_temp.edits(:'soup'), '{0,0,0}'::bigint[], 'an installation listing `propose` edits no live row');
 RESET ROLE;
 SELECT pg_temp.listed(:'namespace', :'organization', :'installation',
-  'resources:read,kitchens:read,recipes:read,recipes:update,baking_recipes:read,baking_recipes:update,recipe_steps:read,recipe_steps:update');
+  'resources:read,kitchens:read,recipes:read,recipes:update,baking_recipes:read,baking_recipes:update,recipe_steps:read,recipe_steps:update,parameters:read');
 SET ROLE bot_installation;
 SELECT is(pg_temp.edits(:'soup'), '{1,1,1}'::bigint[], 'an installation listing `update` edits the live row');
 SELECT is(pg_temp.edits(:'fork'), '{0,0,0}'::bigint[], 'an installation listing `update` edits no fork');
 RESET ROLE;
-SELECT pg_temp.listed(:'namespace', :'organization', :'installation', 'resources:read,recipes:read,recipe_steps:read,recipe_steps:update');
+SELECT pg_temp.listed(:'namespace', :'organization', :'installation', 'resources:read,recipes:read,recipe_steps:read,recipe_steps:update,parameters:read');
 SET ROLE bot_installation;
 SELECT throws_ok(format('UPDATE recipe_steps SET instruction = %L WHERE recipe_id = %L', 'season', :'soup'), '42501', NULL,
   'an installation writing a reference lists reads of the table it names');

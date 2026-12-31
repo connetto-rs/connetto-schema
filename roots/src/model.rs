@@ -255,6 +255,9 @@ pub(crate) struct Member {
     /// The data columns of each reference holding several, those of references
     /// sharing a column together.
     references: Vec<Vec<String>>,
+    /// The columns of `references` that repeat a value of the row a reference
+    /// beside them names, which change with that row.
+    following: BTreeSet<String>,
     /// The columns following the archive state of another row, each beside a
     /// data column of the reference to that row.
     pub(crate) referenced_archive: Vec<(String, String)>,
@@ -303,6 +306,22 @@ impl Member {
                 || vec![column],
                 |reference| reference.iter().map(String::as_str).collect(),
             )
+    }
+
+    /// The columns among [`Member::taken_with`] whose values say whether a side
+    /// changed them.
+    pub(crate) fn deciding<'member>(&'member self, column: &'member str) -> Vec<&'member str> {
+        let together = self.taken_with(column);
+        let deciding: Vec<&str> = together
+            .iter()
+            .copied()
+            .filter(|column| !self.following.contains(*column))
+            .collect();
+        if deciding.is_empty() {
+            together
+        } else {
+            deciding
+        }
     }
 
     /// Whether callers move the references by updating them, rather than by
@@ -933,13 +952,25 @@ pub(crate) fn read(
             })
             .collect::<Vec<_>>();
         findings.extend(moved_targets(&members, &tables));
-        models.push(RootModel {
+        let mut model = RootModel {
             name: root.name.clone(),
             kind: root.kind.clone(),
             live: root.live.clone(),
             freeze_check: root.freeze_check.clone(),
             members,
-        });
+        };
+        for position in 0..model.members.len() {
+            let member = &model.members[position];
+            let following = member
+                .references
+                .iter()
+                .flatten()
+                .filter(|column| model.repeats(member, column))
+                .cloned()
+                .collect();
+            model.members[position].following = following;
+        }
+        models.push(model);
     }
     name_rows_inside(&mut models, &tables);
     findings.extend(unowned_references(&models, &carried));
@@ -1382,6 +1413,7 @@ fn member(
         archive,
         data,
         references,
+        following: BTreeSet::new(),
         referenced_archive,
         carried: carried.get(&table.name).map_or_else(Vec::new, |found| {
             found.iter().map(|(_, carried)| carried.clone()).collect()

@@ -142,8 +142,8 @@ fn allow(constrainer: &mut DefaultConstrainer<PgDieselDatabase>) {
     ] {
         constrainer.allow_foreign_key("foreign_key_existence_oracle", table(name), key);
     }
-    // Archiving a resource archives its rows, moving a recipe moves its copies, and moving a step
-    // moves what repeats its position.
+    // Archiving a resource archives its rows, moving a recipe moves its copies, and changing
+    // a step or a parameter changes what repeats its value.
     for (name, key) in [
         (
             "recipes",
@@ -167,6 +167,7 @@ fn allow(constrainer: &mut DefaultConstrainer<PgDieselDatabase>) {
             "baking_recipes",
             "baking_recipes_organization_namespace_id_organization_id_n_fkey",
         ),
+        ("recipe_steps", "recipe_steps_measured_fkey"),
         ("recipe_step_recipes", "recipe_step_recipes_position_fkey"),
     ] {
         constrainer.allow_referential_action(

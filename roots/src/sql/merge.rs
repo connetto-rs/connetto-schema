@@ -72,7 +72,7 @@ fn compare(
     own.then(|| format!("({}) {operator} ({})", side(left), side(right)))
 }
 
-/// The columns a merge takes together with `column`, as `left` and `right`
+/// The columns that say whether a side changed `column`, as `left` and `right`
 /// name them, compared by `operator`.
 fn compare_taken(
     member: &Member,
@@ -81,7 +81,17 @@ fn compare_taken(
     operator: &str,
     right: &dyn Fn(&str) -> String,
 ) -> String {
-    let columns = member.taken_with(column);
+    compare_columns(member, &member.deciding(column), left, operator, right)
+}
+
+/// `columns` as `left` and `right` name them, compared by `operator`.
+fn compare_columns(
+    member: &Member,
+    columns: &[&str],
+    left: &dyn Fn(&str) -> String,
+    operator: &str,
+    right: &dyn Fn(&str) -> String,
+) -> String {
     let side = |name: &dyn Fn(&str) -> String| {
         let named: Vec<String> = columns
             .iter()
@@ -94,6 +104,33 @@ fn compare_taken(
         }
     };
     format!("{} {operator} {}", side(left), side(right))
+}
+
+/// Whether theirs changed `column` and ours did not.
+///
+/// A value that follows the row a reference names is also taken when it changed
+/// alone, for a key that does not cascade.
+fn changed_by_theirs(
+    member: &Member,
+    column: &str,
+    ours: &dyn Fn(&str) -> String,
+    theirs: &dyn Fn(&str) -> String,
+    base: &dyn Fn(&str) -> String,
+) -> String {
+    let changed = |columns: &[&str]| {
+        format!(
+            "{} AND {}",
+            compare_columns(member, columns, theirs, DIFFERS, base),
+            compare_columns(member, columns, ours, EQUALS, base)
+        )
+    };
+    let together = member.taken_with(column);
+    let deciding = member.deciding(column);
+    if deciding == together {
+        changed(&together)
+    } else {
+        format!("(({}) OR ({}))", changed(&deciding), changed(&together))
+    }
 }
 
 /// Whether two sides hold different values in `column` alone.
@@ -251,10 +288,13 @@ fn counted(out: &mut String, root: &RootModel, member: &Member, rows: &str, stat
 /// with it and onto rows ours holds.
 fn taken(member: &Member, references: &[Reference<'_>], column: &str) -> String {
     let together = member.taken_with(column);
-    let mut conditions = vec![
-        compare_taken(member, column, &of("theirs"), DIFFERS, &of("base")),
-        compare_taken(member, column, &of("ours"), EQUALS, &of("base")),
-    ];
+    let mut conditions = vec![changed_by_theirs(
+        member,
+        column,
+        &of("ours"),
+        &of("theirs"),
+        &of("base"),
+    )];
     conditions.extend(
         references
             .iter()
@@ -853,9 +893,8 @@ fn merged(member: &Member, column: &str) -> String {
     };
     if member.data.iter().any(|data| data.name == column) {
         format!(
-            "CASE WHEN held.base_present AND held.theirs_present AND {} AND {} THEN {} ELSE {} END",
-            compare_taken(member, column, &held("t"), DIFFERS, &held("b")),
-            compare_taken(member, column, &held("o"), EQUALS, &held("b")),
+            "CASE WHEN held.base_present AND held.theirs_present AND {} THEN {} ELSE {} END",
+            changed_by_theirs(member, column, &held("o"), &held("t"), &held("b")),
             held("t")(column),
             held("o")(column)
         )
@@ -1316,9 +1355,8 @@ fn disputed(root: &RootModel, member: &Member, ours: [&str; 2]) -> Vec<String> {
     // A unique value another row of ours holds stays where theirs alone moved it.
     let taken = |column: &str| {
         format!(
-            "({} AND {})",
-            differ("theirs", column),
-            compare_taken(member, column, &of("ours"), EQUALS, &of("base"))
+            "({})",
+            changed_by_theirs(member, column, &of("ours"), &of("theirs"), &of("base"))
         )
     };
     let held = unique::held_back(member, ours, &taken, &of("theirs"));

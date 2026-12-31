@@ -1,0 +1,967 @@
+//! Writes the three-way merge of each root, with acceptance and refresh.
+//!
+//! `ours` receives what `theirs` changed from `base`. Acceptance merges a
+//! proposal into the live row and refresh merges the live row into a fork.
+
+use std::fmt::Write as _;
+
+use super::{has_conflicts, ident, list, literal, object, relation, requests::Request};
+use crate::model::{Member, ORGANIZATION, Role, RootModel};
+
+/// The parameters naming the three sides, and the arguments passing them on.
+const SIDES: &str = "ours_namespace_id UUID, ours_id UUID, theirs_namespace_id UUID, theirs_id UUID, base_namespace_id UUID, base_id UUID";
+
+fn rows_of(member: &Member, side: &str) -> String {
+    format!(
+        "{side}.{} = {side}_namespace_id AND {side}.{} = {side}_id",
+        ident(&member.root_key[0]),
+        ident(&member.root_key[1])
+    )
+}
+
+/// Whether two sides hold the same row beside their root, in one organization.
+fn matching(member: &Member, left: &str, right: &str) -> Vec<String> {
+    member
+        .rest
+        .iter()
+        .map(String::as_str)
+        .chain(ORGANIZATION)
+        .map(|column| format!("{left}.{0} = {right}.{0}", ident(column)))
+        .collect()
+}
+
+/// The data columns of two sides compared by `operator`, for a table with any.
+fn compare(member: &Member, left: &str, operator: &str, right: &str) -> Option<String> {
+    let side = |side: &str| {
+        member
+            .data
+            .iter()
+            .map(|column| format!("{side}.{}", ident(&column.name)))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    has_conflicts(member).then(|| format!("({}) {operator} ({})", side(left), side(right)))
+}
+
+const DIFFERS: &str = "IS DISTINCT FROM";
+const EQUALS: &str = "IS NOT DISTINCT FROM";
+
+/// The rows of `side` a condition on another side asks for.
+fn lookup(member: &Member, side: &str, matched: &str) -> String {
+    let mut conditions = vec![rows_of(member, side)];
+    conditions.extend(matching(member, side, matched));
+    format!(
+        "SELECT 1 FROM {} {side} WHERE {}",
+        relation(&member.name),
+        conditions.join(" AND ")
+    )
+}
+
+/// The foreign keys onto `member` of the tables copied after it.
+fn followers<'root>(
+    root: &'root RootModel,
+    member: &'root Member,
+) -> impl Iterator<Item = (usize, &'root Member, &'root [(String, String)])> {
+    root.members
+        .iter()
+        .enumerate()
+        .skip_while(|(_, other)| other.name != member.name)
+        .skip(1)
+        .flat_map(|(position, other)| {
+            other
+                .follows
+                .iter()
+                .map(move |follows| (position, other, follows))
+        })
+        .filter(|(_, _, follows)| follows.target == member.name)
+        .map(|(position, other, follows)| (position, other, follows.pairs.as_slice()))
+}
+
+/// Writes one statement of the merge, run only when it has rows to write, since
+/// a caller may lack the privilege it never needs. Row security that hides a
+/// row from the write leaves the count short.
+fn counted(out: &mut String, member: &Member, rows: &str, statement: &str) {
+    push!(
+        out,
+        "  SELECT count(*) INTO expected {rows};
+  IF expected > 0 THEN
+    {statement};
+    GET DIAGNOSTICS written = ROW_COUNT;
+    IF written <> expected THEN
+      RAISE EXCEPTION 'the caller may not write every merged row of %', {} USING ERRCODE = 'insufficient_privilege';
+    END IF;
+  END IF;",
+        literal(&member.name.1)
+    );
+}
+
+fn update(out: &mut String, member: &Member) {
+    if member.data.is_empty() {
+        return;
+    }
+    let table = relation(&member.name);
+    let taken = |column: &str| {
+        let column = ident(column);
+        format!(
+            "(theirs.{column} IS DISTINCT FROM base.{column} AND ours.{column} IS NOT DISTINCT FROM base.{column})"
+        )
+    };
+    let (writable, fixed): (Vec<_>, Vec<_>) = member
+        .data
+        .iter()
+        .map(|column| column.name.as_str())
+        .partition(|column| member.updatable.contains(*column));
+    let mut joined = vec![
+        rows_of(member, "ours"),
+        rows_of(member, "theirs"),
+        rows_of(member, "base"),
+    ];
+    joined.extend(matching(member, "theirs", "ours"));
+    joined.extend(matching(member, "base", "ours"));
+    let joined = joined.join(" AND ");
+    let any = |columns: &[&str]| {
+        columns
+            .iter()
+            .map(|column| taken(column))
+            .collect::<Vec<_>>()
+            .join("\n      OR ")
+    };
+    if !fixed.is_empty() {
+        push!(
+            out,
+            "  IF EXISTS (SELECT 1 FROM {table} ours, {table} theirs, {table} base WHERE {joined}
+    AND ({})) THEN
+    RAISE EXCEPTION 'no caller changes a merged column of %', {} USING ERRCODE = 'insufficient_privilege';
+  END IF;",
+            any(&fixed),
+            literal(&member.name.1)
+        );
+    }
+    if writable.is_empty() {
+        return;
+    }
+    let assignments: Vec<String> = writable
+        .iter()
+        .map(|column| {
+            let name = ident(column);
+            format!(
+                "{name} = CASE WHEN {} THEN theirs.{name} ELSE ours.{name} END",
+                taken(column)
+            )
+        })
+        .collect();
+    let changed = any(&writable);
+    counted(
+        out,
+        member,
+        &format!(
+            "FROM {table} ours, {table} theirs, {table} base WHERE {joined}\n    AND ({changed})"
+        ),
+        &format!(
+            "UPDATE {table} ours SET {}\n    FROM {table} theirs, {table} base WHERE {joined}\n    AND ({changed})",
+            assignments.join(",\n      ")
+        ),
+    );
+}
+
+fn insert(out: &mut String, root: &RootModel, member: &Member) {
+    if member.role == Role::Root {
+        return;
+    }
+    let table = relation(&member.name);
+    let columns: Vec<(&str, String)> = member
+        .columns
+        .iter()
+        .filter(|column| !column.generated && !member.own_archive.contains(&column.name))
+        .map(|column| {
+            let name = column.name.as_str();
+            let value = if name == member.root_key[0] {
+                "ours_namespace_id".to_owned()
+            } else if name == member.root_key[1] {
+                "ours_id".to_owned()
+            } else if member.kind.as_deref() == Some(name) {
+                "ours_kind".to_owned()
+            } else {
+                format!("theirs.{}", ident(name))
+            };
+            (name, value)
+        })
+        .collect();
+    let mut added = format!(
+        "FROM {table} theirs WHERE {}
+    AND NOT EXISTS ({})
+    AND NOT EXISTS ({})",
+        rows_of(member, "theirs"),
+        lookup(member, "base", "theirs"),
+        lookup(member, "ours", "theirs")
+    );
+    // A row whose referenced row ours deleted waits for that row, which diverges.
+    for follows in &member.follows {
+        if !root
+            .members
+            .iter()
+            .take_while(|other| other.name != member.name)
+            .any(|other| other.name == follows.target)
+        {
+            continue;
+        }
+        let mut absent = Vec::new();
+        let mut pairs = Vec::new();
+        for (host, target) in &follows.pairs {
+            let value = if *host == member.root_key[0] {
+                "ours_namespace_id".to_owned()
+            } else if *host == member.root_key[1] {
+                "ours_id".to_owned()
+            } else {
+                let value = format!("theirs.{}", ident(host));
+                if member
+                    .columns
+                    .iter()
+                    .any(|column| column.name == *host && column.nullable)
+                {
+                    absent.push(format!("{value} IS NULL OR "));
+                }
+                value
+            };
+            pairs.push(format!("followed.{} = {value}", ident(target)));
+        }
+        write!(
+            added,
+            "\n    AND ({}EXISTS (SELECT 1 FROM {} followed WHERE {}))",
+            absent.concat(),
+            relation(&follows.target),
+            pairs.join(" AND ")
+        )
+        .expect("writing a string succeeds");
+    }
+    counted(
+        out,
+        member,
+        &added,
+        &format!(
+            "INSERT INTO {table} ({})\n    SELECT {}\n    {added}",
+            list(columns.iter().map(|(name, _)| name)),
+            columns
+                .iter()
+                .map(|(_, value)| value.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+    );
+}
+
+fn delete(out: &mut String, root: &RootModel, member: &Member) {
+    if member.role == Role::Root {
+        return;
+    }
+    let table = relation(&member.name);
+    let mut conditions = vec![rows_of(member, "ours"), rows_of(member, "base")];
+    conditions.extend(matching(member, "base", "ours"));
+    let mut conditions = conditions.join(" AND ");
+    write!(
+        conditions,
+        "\n    AND NOT EXISTS ({})",
+        lookup(member, "theirs", "ours")
+    )
+    .expect("writing a string succeeds");
+    if let Some(unchanged) = compare(member, "ours", EQUALS, "base") {
+        write!(conditions, "\n    AND {unchanged}").expect("writing a string succeeds");
+    }
+    for (_, follower, pairs) in followers(root, member) {
+        let pairs: Vec<String> = pairs
+            .iter()
+            .map(|(host, target)| format!("follower.{} = ours.{}", ident(host), ident(target)))
+            .collect();
+        write!(
+            conditions,
+            "\n    AND NOT EXISTS (SELECT 1 FROM {} follower WHERE {})",
+            relation(&follower.name),
+            pairs.join(" AND ")
+        )
+        .expect("writing a string succeeds");
+    }
+    counted(
+        out,
+        member,
+        &format!("FROM {table} ours, {table} base WHERE {conditions}"),
+        &format!("DELETE FROM {table} ours USING {table} base WHERE {conditions}"),
+    );
+}
+
+fn merge(out: &mut String, request: &Request<'_>) {
+    let function = request.function("merge_");
+    push!(
+        out,
+        "\n-- Writes into ours what theirs changed from the base and ours kept, as the caller. A row or cell both changed
+-- stays as ours holds it, and so does a row theirs deleted while a new or changed row of ours stays under it.
+CREATE FUNCTION {function}({SIDES}, ours_kind authz.resource_kind) RETURNS VOID
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  expected BIGINT;
+  written BIGINT;
+BEGIN"
+    );
+    for member in &request.root.members {
+        insert(out, request.root, member);
+        update(out, member);
+    }
+    for member in request.root.members.iter().rev() {
+        delete(out, request.root, member);
+    }
+    push!(out, "END\n$$;");
+    grant(
+        out,
+        request,
+        &format!("{function}(UUID, UUID, UUID, UUID, UUID, UUID, authz.resource_kind)"),
+    );
+}
+
+/// Lets the callers of a root run a function that acts with their rights.
+fn grant(out: &mut String, request: &Request<'_>, signature: &str) {
+    push!(out, "REVOKE EXECUTE ON FUNCTION {signature} FROM PUBLIC;");
+    push!(
+        out,
+        "GRANT EXECUTE ON FUNCTION {signature} TO {};",
+        request.callers
+    );
+}
+
+/// The rows of one table on the three sides, `b_`, `t_` and `o_` before each
+/// column of the base, theirs and ours.
+fn compared(root: &RootModel, position: usize) -> String {
+    let member = &root.members[position];
+    let table = relation(&member.name);
+    let mut read: Vec<&str> = member
+        .rest
+        .iter()
+        .chain(member.data.iter().map(|column| &column.name))
+        .map(String::as_str)
+        .collect();
+    // A row and the rows under it are matched by columns that may be outside their keys.
+    let referenced =
+        followers(root, member).flat_map(|(_, _, pairs)| pairs.iter().map(|(_, target)| target));
+    let referencing = member
+        .follows
+        .iter()
+        .flat_map(|follows| follows.pairs.iter().map(|(host, _)| host));
+    for column in referenced.chain(referencing) {
+        if !read.contains(&column.as_str()) && !member.root_key.contains(column) {
+            read.push(column);
+        }
+    }
+    let side = |side: &str, prefix: &str| {
+        let columns: Vec<String> = read
+            .iter()
+            .map(|column| {
+                format!(
+                    "{side}.{} AS {}",
+                    ident(column),
+                    ident(&format!("{prefix}_{column}"))
+                )
+            })
+            .chain([format!("TRUE AS {side}_present")])
+            .collect();
+        format!(
+            "(SELECT {} FROM {table} {side} WHERE {}) {side}",
+            columns.join(", "),
+            rows_of(member, side)
+        )
+    };
+    let on = |left: &dyn Fn(&str) -> String, prefix: &str| {
+        if member.rest.is_empty() {
+            return "TRUE".to_owned();
+        }
+        member
+            .rest
+            .iter()
+            .map(|column| {
+                format!(
+                    "{} = {}",
+                    left(column),
+                    ident(&format!("{prefix}_{column}"))
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(" AND ")
+    };
+    let of_base = |column: &str| ident(&format!("b_{column}"));
+    let of_either = |column: &str| {
+        format!(
+            "coalesce({}, {})",
+            ident(&format!("b_{column}")),
+            ident(&format!("t_{column}"))
+        )
+    };
+    format!(
+        "compared_{position} AS (
+    SELECT * FROM {}
+    FULL JOIN {} ON {}
+    FULL JOIN {} ON {}
+  )",
+        side("base", "b"),
+        side("theirs", "t"),
+        on(&of_base, "t"),
+        side("ours", "o"),
+        on(&of_either, "o"),
+    )
+}
+
+/// Whether two sides of a compared row hold different values in a data column.
+fn cells(member: &Member, left: &str, right: &str) -> Option<String> {
+    let side = |prefix: &str| {
+        member
+            .data
+            .iter()
+            .map(|column| ident(&format!("{prefix}_{}", column.name)))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    has_conflicts(member).then(|| format!("({}) {DIFFERS} ({})", side(left), side(right)))
+}
+
+/// Any of `conditions`, after `first`.
+fn or(first: &str, conditions: impl IntoIterator<Item = String>) -> String {
+    let mut joined = first.to_owned();
+    for condition in conditions {
+        joined.push_str(" OR ");
+        joined.push_str(&condition);
+    }
+    joined
+}
+
+/// The value ours holds in a column once merged.
+fn merged(member: &Member, column: &str) -> String {
+    let name = |prefix: &str| ident(&format!("{prefix}_{column}"));
+    if member.data.iter().any(|data| data.name == column) {
+        format!(
+            "CASE WHEN held.base_present AND held.theirs_present AND held.{1} IS DISTINCT FROM held.{0} AND held.{2} IS NOT DISTINCT FROM held.{0} THEN held.{1} ELSE held.{2} END",
+            name("b"),
+            name("t"),
+            name("o")
+        )
+    } else {
+        format!("held.{}", name("o"))
+    }
+}
+
+fn divergences(out: &mut String, request: &Request<'_>) {
+    let root = request.root;
+    let function = request.function("divergences_");
+    push!(
+        out,
+        "\n-- The rows and cells a merge leaves as ours holds them, a row without a column. A row diverges when one side deleted
+-- it and the other changed it or a row under it.
+CREATE FUNCTION {function}({SIDES}) RETURNS TABLE (table_name TEXT, row_key TEXT[], column_name TEXT)
+LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$"
+    );
+    let mut items = Vec::new();
+    // A follower comes after the table it follows, so in reverse each table finds its followers decided.
+    for (position, member) in root.members.iter().enumerate().rev() {
+        items.push(compared(root, position));
+        let followed: Vec<String> = followers(root, member)
+            .map(|(other, follower, pairs)| {
+                let pairs: Vec<String> = pairs
+                    .iter()
+                    .filter(|(host, _)| !follower.root_key.contains(host))
+                    .map(|(host, target)| {
+                        format!(
+                            "{} = compared.{}",
+                            merged(follower, host),
+                            ident(&format!("o_{target}"))
+                        )
+                    })
+                    .collect();
+                format!(
+                    "EXISTS (SELECT 1 FROM decided_{other} held WHERE held.stays{})",
+                    pairs
+                        .iter()
+                        .map(|pair| format!(" AND {pair}"))
+                        .collect::<Vec<_>>()
+                        .concat()
+                )
+            })
+            .collect();
+        let stays = or(
+            "base_present IS NULL OR theirs_present IS TRUE",
+            cells(member, "o", "b").into_iter().chain(followed),
+        );
+        let wanted: Vec<String> = followers(root, member)
+            .map(|(other, follower, pairs)| {
+                let pairs = pairs
+                    .iter()
+                    .filter(|(host, _)| !follower.root_key.contains(host))
+                    .map(|(host, target)| {
+                        format!(
+                            " AND held.{} = compared.{}",
+                            ident(&format!("t_{host}")),
+                            ident(&format!("t_{target}"))
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .concat();
+                format!(
+                    "EXISTS (SELECT 1 FROM compared_{other} held WHERE held.theirs_present AND ({}){pairs})",
+                    or("held.base_present IS NULL", cells(follower, "t", "b"))
+                )
+            })
+            .collect();
+        let wanted: Vec<String> = cells(member, "t", "b").into_iter().chain(wanted).collect();
+        let wanted = if wanted.is_empty() {
+            String::new()
+        } else {
+            format!(",\n      {} AS wanted", wanted.join(" OR "))
+        };
+        items.push(format!(
+            "decided_{position} AS (
+    SELECT compared.*, ours_present IS TRUE AND ({stays}) AS stays{wanted}
+    FROM compared_{position} compared
+  )"
+        ));
+    }
+    let answers: Vec<String> = root
+        .members
+        .iter()
+        .enumerate()
+        .filter(|(_, member)| member.role != Role::Root || has_conflicts(member))
+        .map(|(position, member)| answer(root, position, member))
+        .collect();
+    push!(
+        out,
+        "  WITH {}\n{}\n$$;",
+        items.join(",\n  "),
+        answers.join("\n  UNION ALL\n")
+    );
+    grant(
+        out,
+        request,
+        &format!("{function}(UUID, UUID, UUID, UUID, UUID, UUID)"),
+    );
+}
+
+/// The diverging rows and cells of one table.
+fn answer(root: &RootModel, position: usize, member: &Member) -> String {
+    let key = if member.rest.is_empty() {
+        "'{}'::TEXT[]".to_owned()
+    } else {
+        format!(
+            "ARRAY[{}]",
+            member
+                .rest
+                .iter()
+                .map(|column| {
+                    let name = |prefix: &str| ident(&format!("{prefix}_{column}"));
+                    format!(
+                        "coalesce({}, {}, {})::TEXT",
+                        name("o"),
+                        name("t"),
+                        name("b")
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    };
+    let table = literal(&member.name.1);
+    let mut answers = Vec::new();
+    if member.role != Role::Root {
+        let wanted = has_conflicts(member) || followers(root, member).next().is_some();
+        let dropped = "theirs_present IS NULL AND stays";
+        let diverges = if wanted {
+            format!("(({dropped}) OR (ours_present IS NULL AND theirs_present AND wanted))")
+        } else {
+            dropped.to_owned()
+        };
+        answers.push(format!(
+            "  SELECT {table}, {key}, NULL::TEXT FROM decided_{position}\n  WHERE base_present AND {diverges}"
+        ));
+    }
+    if has_conflicts(member) {
+        let values: Vec<String> = member
+            .data
+            .iter()
+            .map(|column| {
+                let name = |prefix: &str| ident(&format!("{prefix}_{}", column.name));
+                format!(
+                    "({}, {theirs} IS DISTINCT FROM {ours} AND (base_present IS NULL OR ({theirs} IS DISTINCT FROM {base} AND {ours} IS DISTINCT FROM {base})))",
+                    literal(&column.name),
+                    base = name("b"),
+                    theirs = name("t"),
+                    ours = name("o"),
+                )
+            })
+            .collect();
+        answers.push(format!(
+            "  SELECT {table}, {key}, cell.column_name FROM decided_{position}
+  CROSS JOIN LATERAL (VALUES {}) cell (column_name, diverges)
+  WHERE theirs_present AND ours_present AND cell.diverges",
+            values.join(",\n    ")
+        ));
+    }
+    answers.join("\n  UNION ALL\n")
+}
+
+/// Locks the rows of ours a caller may change, the root first so that merges
+/// into one row run one after another.
+fn lock(request: &Request<'_>, namespace: &str, id: &str) -> String {
+    let root = request.root;
+    std::iter::once(root.root())
+        .chain(
+            root.members
+                .iter()
+                .filter(|member| member.role != Role::Root),
+        )
+        .filter(|member| !member.callers.update.is_empty())
+        .map(|member| {
+            format!(
+                "  PERFORM 1 FROM {} ours WHERE ours.{} = {namespace} AND ours.{} = {id} FOR UPDATE;",
+                relation(&member.name),
+                ident(&member.root_key[0]),
+                ident(&member.root_key[1])
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn accept(out: &mut String, request: &Request<'_>) {
+    let name = &request.root.name.1;
+    let live = request.root.live.each_ref().map(|column| ident(column));
+    let open = request.function("open_acceptance_");
+    push!(
+        out,
+        "\n-- Locks the newest proposal of {name} the caller received, and answers the live row and the base it is merged with.
+CREATE FUNCTION {open}(proposal_namespace_id UUID, proposal_id UUID)
+RETURNS TABLE (live_namespace_id UUID, live_id UUID, base_namespace_id UUID, base_id UUID)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  proposal public.proposals := authz_private.lock_proposal(proposal_namespace_id, proposal_id, FALSE);
+BEGIN
+{scopes}
+{row}
+  RETURN QUERY SELECT root.{}, root.{}, proposal.savepoint_namespace_id, proposal.savepoint_id
+  FROM {} root WHERE root.{} = proposal.namespace_id AND root.{} = proposal.id;
+END
+$$;",
+        live[0],
+        live[1],
+        request.table,
+        request.key[0],
+        request.key[1],
+        scopes = request.require_scopes(&["read"]),
+        row = request.require_row("proposal.namespace_id", "proposal.id", "proposal"),
+    );
+    request.own(out, &open, "UUID, UUID");
+
+    let close = request.function("close_acceptance_");
+    push!(
+        out,
+        "\n-- Closes the submission of a proposal of {name} its recipient merged.
+CREATE FUNCTION {close}(proposal_namespace_id UUID, proposal_id UUID) RETURNS VOID
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  proposal public.proposals := authz_private.lock_proposal(proposal_namespace_id, proposal_id, FALSE);
+BEGIN
+{row}
+  PERFORM authz_private.close_submission(proposal, 'accepted'::authz.submission_outcome);
+END
+$$;",
+        row = request.require_row("proposal.namespace_id", "proposal.id", "proposal"),
+    );
+    request.own(out, &close, "UUID, UUID");
+
+    let function = request.function("accept_");
+    push!(
+        out,
+        "\n-- Merges a proposal of {name} into its live row as the caller and closes its submission. When both changed a cell
+-- or a row it writes nothing and answers what diverges.
+CREATE FUNCTION {function}(proposal_namespace_id UUID, proposal_id UUID) RETURNS TABLE (table_name TEXT, row_key TEXT[], column_name TEXT)
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  review RECORD;
+BEGIN
+  PERFORM authz.refuse_repeatable_read();
+  SELECT * INTO STRICT review FROM {open}(proposal_namespace_id, proposal_id);
+  IF NOT EXISTS (SELECT 1 FROM {writable}() written
+    WHERE written.namespace_id = review.live_namespace_id AND written.id = review.live_id) THEN
+    RAISE EXCEPTION 'accepting a proposal asks for the role writer on %', review.live_id USING ERRCODE = 'insufficient_privilege';
+  END IF;
+{lock}
+  RETURN QUERY SELECT * FROM {divergences}(review.live_namespace_id, review.live_id, proposal_namespace_id, proposal_id,
+    review.base_namespace_id, review.base_id);
+  IF FOUND THEN
+    RETURN;
+  END IF;
+  PERFORM {merge}(review.live_namespace_id, review.live_id, proposal_namespace_id, proposal_id,
+    review.base_namespace_id, review.base_id, 'ownable'::authz.resource_kind);
+  PERFORM {close}(proposal_namespace_id, proposal_id);
+END
+$$;",
+        writable = request.function("writable_"),
+        lock = lock(request, "review.live_namespace_id", "review.live_id"),
+        divergences = request.function("divergences_"),
+        merge = request.function("merge_"),
+    );
+    grant(out, request, &format!("{function}(UUID, UUID)"));
+}
+
+/// Whether the newest savepoint added or changed a row of `follower` under the
+/// row `theirs` holds.
+fn added_under(follower: &Member, pairs: &[(String, String)]) -> String {
+    let table = relation(&follower.name);
+    let key = follower.root_key.each_ref().map(|column| ident(column));
+    let of = |side: &str, savepoint: &str| {
+        format!(
+            "{side}.{} = {savepoint}.namespace_id AND {side}.{} = {savepoint}.id",
+            key[0], key[1]
+        )
+    };
+    let pairs = pairs
+        .iter()
+        .map(|(host, target)| format!(" AND added.{} = theirs.{}", ident(host), ident(target)))
+        .collect::<Vec<_>>()
+        .concat();
+    let mut same = vec![of("kept", "earlier")];
+    same.extend(matching(follower, "kept", "added"));
+    same.extend(compare(follower, "kept", EQUALS, "added"));
+    format!(
+        "EXISTS (SELECT 1 FROM {table} added WHERE {}{pairs}
+        AND NOT EXISTS (SELECT 1 FROM {table} kept WHERE {}))",
+        of("added", "base_now"),
+        same.join(" AND ")
+    )
+}
+
+/// The rows of one table in the savepoint before the newest, the newest one and
+/// the fork, joined as `base`, `theirs` and `ours`.
+fn joined_sides(member: &Member) -> String {
+    let table = relation(&member.name);
+    let on = |left: &str, right: &str| {
+        let pairs = matching(member, left, right);
+        if pairs.is_empty() {
+            "TRUE".to_owned()
+        } else {
+            pairs.join(" AND ")
+        }
+    };
+    let side = |side: &str, parameter: &str| {
+        format!(
+            "(SELECT * FROM {table} held WHERE held.{} = {parameter}.namespace_id AND held.{} = {parameter}.id) {side}",
+            ident(&member.root_key[0]),
+            ident(&member.root_key[1])
+        )
+    };
+    let either = |column: &str| {
+        let column = ident(column);
+        format!("coalesce(base.{column}, theirs.{column})")
+    };
+    let last = if member.rest.is_empty() {
+        "TRUE".to_owned()
+    } else {
+        member
+            .rest
+            .iter()
+            .map(|column| format!("{} = ours.{}", either(column), ident(column)))
+            .collect::<Vec<_>>()
+            .join(" AND ")
+    };
+    format!(
+        "FROM {}\n  FULL JOIN {} ON {}\n  FULL JOIN {} ON {last}",
+        side("base", "earlier"),
+        side("theirs", "base_now"),
+        on("base", "theirs"),
+        side("ours", "fork"),
+    )
+}
+
+/// Records the rows of one table a refresh left diverging.
+fn record(root: &RootModel, member: &Member) -> String {
+    // A row absent from a side holds NULL in its organization, which no present row does.
+    let present = |side: &str| format!("{side}.{} IS NOT NULL", ORGANIZATION[0]);
+    let absent = |side: &str| format!("{side}.{} IS NULL", ORGANIZATION[0]);
+    let of_any = |column: &str| {
+        let column = ident(column);
+        format!("coalesce(ours.{column}, theirs.{column}, base.{column})")
+    };
+    let sides = [("base", "base"), ("live", "theirs"), ("fork", "ours")];
+    let mut columns: Vec<String> = member
+        .root_key
+        .iter()
+        .chain(&member.rest)
+        .cloned()
+        .chain(ORGANIZATION.map(str::to_owned))
+        .collect();
+    let mut values = vec!["fork.namespace_id".to_owned(), "fork.id".to_owned()];
+    values.extend(member.rest.iter().map(|column| of_any(column)));
+    values.extend(ORGANIZATION.map(of_any));
+    for (side, alias) in sides {
+        columns.push(format!("{side}_present"));
+        values.push(present(alias));
+    }
+    for (side, alias) in sides {
+        for column in &member.data {
+            columns.push(format!("{side}_{}", column.name));
+            values.push(format!("{alias}.{}", ident(&column.name)));
+        }
+    }
+    let cells: Vec<String> = member
+        .data
+        .iter()
+        .map(|column| {
+            let column = ident(&column.name);
+            format!(
+                "(theirs.{column} IS DISTINCT FROM ours.{column} AND ({} OR (theirs.{column} IS DISTINCT FROM base.{column} AND ours.{column} IS DISTINCT FROM base.{column})))",
+                absent("base")
+            )
+        })
+        .collect();
+    let sources = joined_sides(member);
+    let mut rows = format!(
+        "({} AND {} AND {})",
+        present("base"),
+        absent("theirs"),
+        present("ours")
+    );
+    let wanted: Vec<String> = compare(member, "theirs", DIFFERS, "base")
+        .into_iter()
+        .chain(followers(root, member).map(|(_, follower, pairs)| added_under(follower, pairs)))
+        .collect();
+    if !wanted.is_empty() {
+        write!(
+            rows,
+            "\n    OR ({} AND {} AND {} AND ({}))",
+            present("base"),
+            present("theirs"),
+            absent("ours"),
+            wanted.join("\n      OR ")
+        )
+        .expect("writing a string succeeds");
+    }
+    if has_conflicts(member) {
+        format!(
+            "  INSERT INTO {} ({})
+  SELECT {}
+  {sources}
+  WHERE {rows}
+    OR ({} AND {} AND ({}));",
+            object(&member.name, "", "_conflicts"),
+            list(&columns),
+            values.join(", "),
+            present("theirs"),
+            present("ours"),
+            cells.join("\n      OR ")
+        )
+    } else {
+        format!(
+            "  IF EXISTS (SELECT 1 {sources}
+  WHERE {rows}) THEN
+    RAISE EXCEPTION 'fork % and its live row disagree on a row of %, which holds no conflict', fork.id, {} USING ERRCODE = 'object_not_in_prerequisite_state';
+  END IF;",
+            literal(&member.name.1)
+        )
+    }
+}
+
+fn refresh(out: &mut String, request: &Request<'_>) {
+    let name = &request.root.name.1;
+    let live = request.root.live.each_ref().map(|column| ident(column));
+    let copy = request.function("copy_");
+    let open = request.function("open_refresh_");
+    let scopes = request.require_scopes(&["read", "propose"]);
+    let row = request.require_row("fork.namespace_id", "fork.id", "fork");
+    push!(
+        out,
+        "\n-- Locks a fork of {name} the caller writes, freezes its live row into a new savepoint, and answers that savepoint
+-- and the one before it.
+CREATE FUNCTION {open}(fork_namespace_id UUID, fork_id UUID)
+RETURNS TABLE (theirs_namespace_id UUID, theirs_id UUID, base_namespace_id UUID, base_id UUID)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  fork public.resources := authz_private.lock_resource(fork_namespace_id, fork_id, 'fork'::authz.resource_kind, 'writer'::authz.role, FALSE);
+  live RECORD;
+  created public.resources;
+BEGIN
+{scopes}
+{row}{conflicts}
+  SELECT root.{} AS namespace_id, root.{} AS id INTO STRICT live
+  FROM {} root WHERE root.{} = fork.namespace_id AND root.{} = fork.id;
+  created := authz_private.create_savepoint(fork);
+  PERFORM {copy}(live.namespace_id, live.id, created.namespace_id, created.id, created.kind, FALSE);
+  RETURN QUERY SELECT created.namespace_id, created.id, earlier.namespace_id, earlier.id FROM public.savepoints earlier
+  WHERE earlier.fork_namespace_id = fork.namespace_id AND earlier.fork_id = fork.id
+    AND (earlier.namespace_id, earlier.id) <> (created.namespace_id, created.id)
+  ORDER BY earlier.number DESC LIMIT 1;
+END
+$$;",
+        live[0],
+        live[1],
+        request.table,
+        request.key[0],
+        request.key[1],
+        conflicts = request.refuse_conflicts(),
+    );
+    request.own(out, &open, "UUID, UUID");
+
+    let close = request.function("close_refresh_");
+    let recorded: Vec<String> = request
+        .root
+        .members
+        .iter()
+        .filter(|member| member.role != Role::Root || has_conflicts(member))
+        .map(|member| record(request.root, member))
+        .collect();
+    push!(
+        out,
+        "\n-- Records what diverges between a fork of {name} and its newest savepoint since the one before it, and deletes the
+-- savepoints no proposal names.
+CREATE FUNCTION {close}(fork_namespace_id UUID, fork_id UUID) RETURNS VOID
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  fork public.resources := authz_private.lock_resource(fork_namespace_id, fork_id, 'fork'::authz.resource_kind, 'writer'::authz.role, FALSE);
+  base_now public.savepoints;
+  earlier public.savepoints;
+BEGIN
+{row}
+  SELECT * INTO STRICT base_now FROM public.savepoints held
+  WHERE held.fork_namespace_id = fork.namespace_id AND held.fork_id = fork.id ORDER BY held.number DESC LIMIT 1;
+  SELECT * INTO STRICT earlier FROM public.savepoints held
+  WHERE held.fork_namespace_id = fork.namespace_id AND held.fork_id = fork.id AND held.number < base_now.number
+  ORDER BY held.number DESC LIMIT 1;
+{}
+  PERFORM authz_private.delete_unused_savepoints(fork.namespace_id, fork.id);
+END
+$$;",
+        recorded.join("\n"),
+    );
+    request.own(out, &close, "UUID, UUID");
+
+    let function = request.function("refresh_");
+    push!(
+        out,
+        "\n-- Merges the live row of a fork of {name} into the fork as the caller, and answers the savepoint it is now based on.
+-- What both changed stays as the fork holds it and becomes a conflict.
+CREATE FUNCTION {function}(fork_namespace_id UUID, fork_id UUID) RETURNS TABLE (namespace_id UUID, id UUID)
+LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  opened RECORD;
+BEGIN
+  PERFORM authz.refuse_repeatable_read();
+  SELECT * INTO STRICT opened FROM {open}(fork_namespace_id, fork_id);
+{lock}
+  PERFORM {merge}(fork_namespace_id, fork_id, opened.theirs_namespace_id, opened.theirs_id,
+    opened.base_namespace_id, opened.base_id, 'fork'::authz.resource_kind);
+  PERFORM {close}(fork_namespace_id, fork_id);
+  RETURN QUERY SELECT opened.theirs_namespace_id, opened.theirs_id;
+END
+$$;",
+        lock = lock(request, "fork_namespace_id", "fork_id"),
+        merge = request.function("merge_"),
+    );
+    grant(out, request, &format!("{function}(UUID, UUID)"));
+}
+
+pub(super) fn write(out: &mut String, request: &Request<'_>) {
+    merge(out, request);
+    divergences(out, request);
+    accept(out, request);
+    refresh(out, request);
+}

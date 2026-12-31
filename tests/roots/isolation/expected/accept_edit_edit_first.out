@@ -1,0 +1,30 @@
+Parsed test spec with 4 sessions
+
+starting permutation: propose edit_begin edit accept edit_commit held
+step propose: 
+  UPDATE recipes SET name = 'broth' WHERE id = '60000000-0000-7000-8000-000000000001';
+  SELECT count(*) FROM submit_recipes(specs.namespace(), '60000000-0000-7000-8000-000000000001', ARRAY[]::uuid[], ARRAY[]::uuid[], ARRAY[]::uuid[]);
+
+count
+-----
+    1
+(1 row)
+
+step edit_begin: BEGIN;
+step edit: UPDATE recipes SET name = 'stew' WHERE id = '50000000-0000-7000-8000-000000000001';
+step accept: SELECT accepted.* FROM specs.newest_proposal() proposal, accept_recipes(proposal.namespace_id, proposal.id) accepted; <waiting ...>
+step edit_commit: COMMIT;
+step accept: <... completed>
+table_name|row_key|column_name
+----------+-------+-----------
+recipes   |{}     |name       
+(1 row)
+
+step held: 
+  SELECT name, (SELECT count(*) FROM submission_decisions) AS decisions FROM recipes WHERE id = '50000000-0000-7000-8000-000000000001';
+
+name|decisions
+----+---------
+stew|        0
+(1 row)
+

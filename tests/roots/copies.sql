@@ -2,7 +2,7 @@
 SET search_path = public, test_tools;
 BEGIN;
 \ir setup/recipes.sql
-SELECT plan(7);
+SELECT plan(8);
 
 -- The rows of a root in every table, without the columns a copy is written under.
 CREATE FUNCTION pg_temp.content(root UUID) RETURNS TABLE (table_name TEXT, content JSONB) LANGUAGE sql AS $$
@@ -19,6 +19,24 @@ SELECT bag_eq(format('SELECT * FROM pg_temp.content(%L)', :'fork'), format('SELE
 SELECT results_eq(format($query$SELECT kind::TEXT, live_id FROM recipes WHERE id IN (%L, %L, %L) ORDER BY id$query$, :'fork', :'savepoint', :'proposal'),
   format($expected$VALUES ('fork', %1$L::uuid), ('savepoint', %1$L), ('proposal', %1$L)$expected$, :'soup'),
   'a copy of a copy names the live row');
+
+-- A change between the writes of two tables, which a copy of one snapshot never shows.
+\set later_fork '60000000-0000-7000-8000-000000000004'
+CREATE FUNCTION pg_temp.change_source() RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER AS $$
+BEGIN
+  UPDATE public.recipe_step_recipes SET factor = factor + 1 WHERE root_kind = 'ownable';
+  RETURN NEW;
+END
+$$;
+CREATE TRIGGER change_source BEFORE INSERT ON recipe_steps FOR EACH ROW EXECUTE FUNCTION pg_temp.change_source();
+INSERT INTO resources (namespace_id, id, kind, organization_namespace_id, organization_id, parent_namespace_id, parent_id, parent_kind, created_by_id)
+VALUES (:'namespace', :'later_fork', 'fork', :'namespace', :'organization', :'namespace', :'soup', 'ownable', :'author');
+SET ROLE authz_freezer;
+SELECT copy_recipes(:'namespace', :'soup', :'namespace', :'later_fork', 'fork', FALSE);
+RESET ROLE;
+DROP TRIGGER change_source ON recipe_steps;
+SELECT bag_eq(format('SELECT * FROM pg_temp.content(%L)', :'later_fork'), format('SELECT * FROM pg_temp.content(%L)', :'savepoint'),
+  'a copy reads every table of its source at one moment');
 
 -- Freeze check.
 \set empty '50000000-0000-7000-8000-000000000005'

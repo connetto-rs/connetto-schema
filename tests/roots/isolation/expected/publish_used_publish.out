@@ -1,0 +1,31 @@
+Parsed test spec with 3 sessions
+
+starting permutation: first_begin first_publish second_publish first_commit revisions used
+step first_begin: BEGIN;
+step first_publish: SELECT count(*) FROM connetto_publish('recipes', specs.namespace(), '50000000-0000-7000-8000-000000000002');
+count
+-----
+    1
+(1 row)
+
+step second_publish: SELECT count(*) FROM connetto_publish('recipes', specs.namespace(), '50000000-0000-7000-8000-000000000001'); <waiting ...>
+step first_commit: COMMIT;
+step second_publish: <... completed>
+count
+-----
+    1
+(1 row)
+
+step revisions: SELECT live.name, count(*) AS revisions FROM revisions JOIN recipes live ON live.id = revisions.root_id GROUP BY live.name ORDER BY live.name;
+name|revisions
+----+---------
+rye |        2
+soup|        1
+(2 rows)
+
+step used: SELECT count(*) AS newest FROM recipe_step_recipes used JOIN revisions ON revisions.id = used.used_recipe_id WHERE used.recipe_id = '50000000-0000-7000-8000-000000000001' AND revisions.number = 2;
+newest
+------
+     1
+(1 row)
+

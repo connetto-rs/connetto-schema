@@ -105,6 +105,12 @@ pub enum Finding {
         /// The declared table.
         root: String,
     },
+    /// Two roots of different schemas hold the same table name, which the
+    /// requests and the scopes of an installation cannot tell apart.
+    SameName {
+        /// The name.
+        name: String,
+    },
     /// The root lacks one of the keys every root holds.
     IncompleteRoot {
         /// The root table.
@@ -183,6 +189,23 @@ pub enum Finding {
         /// The foreign key.
         foreign_key: String,
     },
+    /// A foreign key deletes or changes a row with a row of the same table or
+    /// of a table that references it, so a merge would lose rows unseen.
+    DeleteActionWithinTable {
+        /// The table.
+        table: String,
+        /// The foreign key.
+        foreign_key: String,
+    },
+    /// A foreign key references a row that names a revision in its primary key,
+    /// or in a column no caller updates, so publication writes that row again
+    /// under another key.
+    MovedTarget {
+        /// The table.
+        table: String,
+        /// The foreign key.
+        foreign_key: String,
+    },
     /// Foreign keys checked immediately form a cycle, so no order of tables
     /// copies the root.
     Cycle {
@@ -200,6 +223,7 @@ impl fmt::Display for Finding {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::MissingRoot { root } => write!(formatter, "the root {root} is no table"),
+            Self::SameName { name } => write!(formatter, "several roots are named {name}"),
             Self::IncompleteRoot { root, missing } => {
                 write!(formatter, "the root {root} lacks {missing}")
             }
@@ -246,6 +270,14 @@ impl fmt::Display for Finding {
                 formatter,
                 "the foreign key {foreign_key} of {table} leaves its root, so its delete action must be RESTRICT or NO ACTION"
             ),
+            Self::DeleteActionWithinTable { table, foreign_key } => write!(
+                formatter,
+                "the foreign key {foreign_key} of {table} deletes rows with a row of its own table or of one referencing it, so its delete action must be RESTRICT or NO ACTION"
+            ),
+            Self::MovedTarget { table, foreign_key } => write!(
+                formatter,
+                "the foreign key {foreign_key} of {table} references a row whose key changes when publication moves the revision it names"
+            ),
             Self::Cycle { tables } => write!(
                 formatter,
                 "immediate foreign keys between {} form a cycle",
@@ -281,9 +313,30 @@ pub fn check(
     database: &PgDieselDatabase,
     declarations: &Declarations,
 ) -> Result<Vec<Finding>, Error> {
+    Ok(read(database, declarations)?.1)
+}
+
+/// The roots `declarations` names, and every finding on them.
+fn read(
+    database: &PgDieselDatabase,
+    declarations: &Declarations,
+) -> Result<(Vec<model::RootModel>, Vec<Finding>), Error> {
     let (roots, mut findings) = model::read(database, declarations)?;
     findings.extend(sql::long_names(&roots));
-    Ok(findings)
+    let mut names: Vec<&str> = declarations
+        .roots
+        .iter()
+        .map(|root| root.table.as_str())
+        .collect();
+    names.sort_unstable();
+    for same in names.chunk_by(|left, right| left == right) {
+        if same.len() > 1 {
+            findings.push(Finding::SameName {
+                name: same[0].to_owned(),
+            });
+        }
+    }
+    Ok((roots, findings))
 }
 
 /// The SQL slice versioning the roots `declarations` names in `database`, to
@@ -294,13 +347,18 @@ pub fn check(
 /// `writable_r()` within `readable_r()`, and `writable_r_forks()` of a root
 /// with typed tables within `writable_r()`.
 ///
+/// `connetto-server` calls the requests through `connetto_fork`,
+/// `connetto_refresh`, `connetto_submit`, `connetto_accept`,
+/// `connetto_dismiss`, `connetto_withdraw` and `connetto_publish`, which take
+/// the root's table by its unqualified name. `connetto_publication` lists what
+/// a publication would freeze.
+///
 /// # Errors
 ///
 /// Returns [`Error::Findings`] with what [`check()`] reports, or
 /// [`Error::Lookup`] when the read does not resolve one of its own objects.
 pub fn generate(database: &PgDieselDatabase, declarations: &Declarations) -> Result<String, Error> {
-    let (roots, mut findings) = model::read(database, declarations)?;
-    findings.extend(sql::long_names(&roots));
+    let (roots, findings) = read(database, declarations)?;
     if findings.is_empty() {
         Ok(sql::write(&roots))
     } else {

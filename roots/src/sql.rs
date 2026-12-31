@@ -206,7 +206,30 @@ pub(crate) fn long_names(roots: &[RootModel]) -> Vec<Finding> {
     let mut names = BTreeSet::new();
     for root in roots {
         let table = &root.name.1;
-        names.extend(["readable", "writable", "copy"].map(|prefix| format!("{prefix}_{table}")));
+        names.extend(
+            [
+                "readable",
+                "writable",
+                "copy",
+                "fork",
+                "propose",
+                "submit",
+                "dismiss",
+                "merge",
+                "divergences",
+                "accept",
+                "refresh",
+                "open_acceptance",
+                "close_acceptance",
+                "open_refresh",
+                "close_refresh",
+                "withdraw",
+                "changed",
+                "move",
+                "freeze",
+            ]
+            .map(|prefix| format!("{prefix}_{table}")),
+        );
         if has_extensions(root) {
             names.insert(format!("record_{table}_extension_audit_event"));
             names.insert(format!("record_{table}_extension_deletes"));
@@ -240,6 +263,10 @@ macro_rules! push {
         writeln!($out, $($argument)*).expect("writing a string succeeds")
     };
 }
+
+mod merge;
+mod publish;
+mod requests;
 
 /// The slice of `roots`.
 pub(crate) fn write(roots: &[RootModel]) -> String {
@@ -287,7 +314,9 @@ pub(crate) fn write(roots: &[RootModel]) -> String {
             extension_deletes(&mut out, root);
         }
         copy(&mut out, root);
+        requests::write(&mut out, root);
     }
+    requests::forward(&mut out, roots);
     out
 }
 
@@ -347,20 +376,28 @@ fn granted(root: &RootModel, role: &str, alias: &str) -> String {
     )
 }
 
+/// Whether `caller` holds a privilege on a table of `root`.
+fn reaches(root: &RootModel, caller: &str) -> bool {
+    root.members.iter().any(|member| {
+        let held = &member.callers;
+        [&held.select, &held.insert, &held.update, &held.delete]
+            .iter()
+            .any(|held| held.contains(&caller))
+    })
+}
+
+/// Every caller that reaches a table of one of `roots`.
+fn reaching(roots: &[RootModel]) -> String {
+    crate::model::CALLERS
+        .into_iter()
+        .filter(|caller| roots.iter().any(|root| reaches(root, caller)))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// Every caller that reaches a table of `root`.
 fn reached_by(root: &RootModel) -> String {
-    let mut callers: Vec<&str> = Vec::new();
-    for caller in crate::model::CALLERS {
-        if root.members.iter().any(|member| {
-            let held = &member.callers;
-            [&held.select, &held.insert, &held.update, &held.delete]
-                .iter()
-                .any(|held| held.contains(&caller))
-        }) {
-            callers.push(caller);
-        }
-    }
-    callers.join(", ")
+    reaching(std::slice::from_ref(root))
 }
 
 /// Closes a function owned by `owner` that only `callers` execute.
@@ -730,7 +767,7 @@ fn known(out: &mut String, root: &RootModel, member: &Member, logical: &crate::m
     let live = root.live.each_ref().map(|column| ident(column));
     push!(
         out,
-        "\n-- Whether a proposal or revision of the same live row that the caller reads holds the logical key.
+        "\n-- Whether a copy the caller reads holds the logical key, a proposal or revision of the same live row or a savepoint of the row itself.
 CREATE FUNCTION {function}(root_namespace_id UUID, root_id UUID, row_namespace_id UUID, row_id UUID) RETURNS BOOLEAN
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT EXISTS (
@@ -741,7 +778,11 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
       AND kept.{organization_namespace} = written.{organization_namespace} AND kept.{organization} = written.{organization}
       AND kept.{organization_namespace} = frozen.{organization_namespace} AND kept.{organization} = frozen.{organization}
     WHERE written.{namespace} = $1 AND written.{id} = $2
-      AND frozen.{kind} IN ('proposal'::authz.resource_kind, 'revision'::authz.resource_kind)
+      AND (frozen.{kind} IN ('proposal'::authz.resource_kind, 'revision'::authz.resource_kind)
+        OR (frozen.{kind} = 'savepoint'::authz.resource_kind AND EXISTS (
+          SELECT 1 FROM public.resources base
+          WHERE base.namespace_id = frozen.{namespace} AND base.id = frozen.{id} AND base.parent_namespace_id = $1 AND base.parent_id = $2
+        )))
       AND kept.{} = $3 AND kept.{} = $4
   )
 $$;",
@@ -1194,7 +1235,9 @@ LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 BEGIN",
         root.name.1
     );
-    for member in &root.members {
+    // One statement reads every table from one snapshot, so no concurrent edit shows in only some of them.
+    let last = root.members.len() - 1;
+    for (position, member) in root.members.iter().enumerate() {
         let written: Vec<&Column> = member
             .columns
             .iter()
@@ -1217,11 +1260,22 @@ BEGIN",
                 }
             })
             .collect();
+        let (opening, closing) = if position == last {
+            ("  ".to_owned(), ";")
+        } else {
+            let with = if position == 0 { "WITH " } else { "" };
+            let separator = if position + 1 == last {
+                "\n  )"
+            } else {
+                "\n  ),"
+            };
+            (format!("  {with}copied_{position} AS (\n  "), separator)
+        };
         push!(
             out,
-            "  INSERT INTO {} ({})
+            "{opening}INSERT INTO {} ({})
   SELECT {}
-  FROM {} source WHERE source.{} = source_namespace_id AND source.{} = source_id;",
+  FROM {} source WHERE source.{} = source_namespace_id AND source.{} = source_id{closing}",
             relation(&member.name),
             list(written.iter().map(|column| &column.name)),
             values.join(", "),

@@ -14,6 +14,8 @@ const CALLER_HELPERS: &[&str] = &[
     "invited_organizations",
     "is_platform_operator",
     "member_organizations",
+    "newest_revision_of",
+    "newest_revisions",
     "organization_kinds_with",
     "organization_resources_with",
     "organizations_reaching",

@@ -701,7 +701,7 @@ fn a_session_helper_unwrapped_in_a_row_filter_fails_and_passes_wrapped() {
       DECLARE
         wrapped CONSTANT TEXT := '(SELECT authz.acting_installation_id()) IS NULL';
         kinds TEXT := pg_get_functiondef('authz_private.organization_kinds_with(text, authz.role)'::regprocedure);
-        residual TEXT := pg_get_functiondef('authz_private.residual_read_resources(text, authz.role, boolean)'::regprocedure);
+        residual TEXT := pg_get_functiondef('authz_private.residual_live_resources(text, authz.role, boolean)'::regprocedure);
       BEGIN
         ASSERT strpos(kinds, wrapped) > 0 AND strpos(residual, wrapped) > 0, 'the fixture must unwrap a session helper';
         EXECUTE replace(kinds, wrapped, 'authz.acting_installation_id() IS NULL');

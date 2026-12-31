@@ -1270,7 +1270,12 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog
         OR (fork.parent_namespace_id, fork.parent_id) IN (SELECT * FROM live))
   )
   SELECT resource.namespace_id, resource.id FROM public.resources resource
-  WHERE ((resource.namespace_id, resource.id) IN (SELECT * FROM forks) OR (resource.namespace_id, resource.id) IN (SELECT * FROM submissions))
+  WHERE (resource.namespace_id, resource.id) IN (SELECT * FROM forks)
+    AND ((SELECT authz.acting_installation_id()) IS NULL
+      OR (resource.organization_namespace_id, resource.organization_id, resource.kind) IN (SELECT * FROM capped))
+  UNION
+  SELECT resource.namespace_id, resource.id FROM public.resources resource
+  WHERE (resource.namespace_id, resource.id) IN (SELECT * FROM submissions)
     AND ((SELECT authz.acting_installation_id()) IS NULL
       OR (resource.organization_namespace_id, resource.organization_id, resource.kind) IN (SELECT * FROM capped))
   UNION

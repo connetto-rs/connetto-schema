@@ -29,6 +29,10 @@ CREATE TABLE "Menus"."order" (
   season extensions.word,
   aliases extensions.citext[],
   location extensions.geography,
+  -- Named as variables of the function that plans a publication.
+  place TEXT,
+  namespaces TEXT,
+  ids TEXT,
   PRIMARY KEY (namespace_id, "Id"),
   UNIQUE (namespace_id, "Id", kind, organization_namespace_id, organization_id),
   FOREIGN KEY (organization_namespace_id, organization_id, namespace_id, "Id", kind)

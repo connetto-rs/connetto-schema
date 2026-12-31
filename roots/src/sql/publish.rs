@@ -496,6 +496,7 @@ fn plan(out: &mut String, roots: &[RootModel], callers: &str) {
 CREATE FUNCTION {PLAN}(published_table TEXT, published_namespace_id UUID, published_id UUID)
 RETURNS TABLE (root_table TEXT, namespace_id UUID, id UUID)
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+#variable_conflict use_variable
 DECLARE
   tables TEXT[] := ARRAY[published_table];
   namespaces UUID[] := ARRAY[published_namespace_id];

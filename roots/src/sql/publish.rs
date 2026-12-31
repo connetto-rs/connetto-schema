@@ -4,7 +4,7 @@
 use std::fmt::Write as _;
 
 use super::{
-    ident, list, literal, object, owned_function, reaching, relation,
+    ident, list, literal, object, owned_function, reaching, referenced, relation,
     requests::{Request, granted_to},
     scope,
 };
@@ -126,12 +126,10 @@ fn moved(member: &Member, column: &str) -> String {
 fn update_references(member: &Member, rows: &str, stale: &str) -> String {
     let table = relation(&member.name);
     let joined = newest(member);
-    let key: Vec<String> = member
-        .root_key
-        .iter()
-        .chain(&member.rest)
-        .map(|column| ident(column))
-        .collect();
+    let key = member.root_key.iter().chain(&member.rest).map(|column| {
+        let of = |side: &str| member.comparable(column, format!("{side}.{}", ident(column)));
+        format!("{} = {}", of("written"), of("ours"))
+    });
     let references: Vec<&String> = member
         .pinned
         .iter()
@@ -146,10 +144,7 @@ fn update_references(member: &Member, rows: &str, stale: &str) -> String {
             .map(|column| format!("{} = {}", ident(column), moved(member, column)))
             .collect::<Vec<_>>()
             .join(", "),
-        key.iter()
-            .map(|column| format!("written.{column} = ours.{column}"))
-            .collect::<Vec<_>>()
-            .join(" AND ")
+        key.collect::<Vec<_>>().join(" AND ")
     )
 }
 
@@ -227,7 +222,14 @@ fn refuse_missing(out: &mut String, member: &Member, inside: &Inside) {
     let matched: Vec<String> = inside
         .pairs
         .iter()
-        .map(|(host, referenced)| format!("target.{} = {}", ident(referenced), value(host)))
+        .map(|(host, target)| {
+            referenced(
+                &inside.own_equality,
+                host,
+                &format!("target.{}", ident(target)),
+                &value(host),
+            )
+        })
         .collect();
     let key = if member.rest.is_empty() {
         member.root_key.as_slice()

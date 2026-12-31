@@ -28,6 +28,8 @@ pub(crate) struct Column {
     pub(crate) collation: Option<String>,
     pub(crate) nullable: bool,
     pub(crate) generated: bool,
+    /// Whether the `=` of its type is outside `pg_catalog`.
+    own_equality: bool,
     /// The literal a constant generated column holds.
     constant: Option<String>,
     /// The check constraints reading this column alone.
@@ -57,6 +59,9 @@ pub(crate) struct ForeignKey {
     pub(crate) target: Name,
     /// The host columns beside the columns they reference.
     pub(crate) pairs: Vec<(String, String)>,
+    /// The host columns sharing with the column they reference a type whose
+    /// `=` is outside `pg_catalog`.
+    own_equality: BTreeSet<String>,
     immediate: bool,
     /// Whether a deleted target deletes or changes the referencing row.
     changes_on_delete: bool,
@@ -173,6 +178,8 @@ pub(crate) struct Inside {
     pub(crate) revision: [String; 2],
     /// The host columns beside the columns they reference.
     pub(crate) pairs: Vec<(String, String)>,
+    /// The host columns [`ForeignKey::own_equality`] holds.
+    pub(crate) own_equality: BTreeSet<String>,
 }
 
 /// A foreign key whose row keeps the row it references from being merged away.
@@ -181,6 +188,8 @@ pub(crate) struct Follows {
     pub(crate) target: Name,
     /// The host columns beside the columns they reference.
     pub(crate) pairs: Vec<(String, String)>,
+    /// The host columns [`ForeignKey::own_equality`] holds.
+    pub(crate) own_equality: BTreeSet<String>,
 }
 
 /// A table copied with its root, the root included.
@@ -222,6 +231,20 @@ pub(crate) struct Member {
 }
 
 impl Member {
+    /// `value` of `column` as the generated comparisons take it, in an array
+    /// when only the array's own `=` finds the one of its type.
+    pub(crate) fn comparable(&self, column: &str, value: String) -> String {
+        if self
+            .columns
+            .iter()
+            .any(|held| held.name == column && held.own_equality)
+        {
+            format!("ARRAY[{value}]")
+        } else {
+            value
+        }
+    }
+
     /// The data columns a merge takes from the same side as `column`, itself
     /// among them.
     pub(crate) fn taken_with<'member>(&'member self, column: &'member str) -> Vec<&'member str> {
@@ -268,6 +291,14 @@ fn shown((schema, table): &Name) -> String {
     format!("{schema}.{table}")
 }
 
+/// Whether the `=` of a type is outside `pg_catalog`, where a function whose
+/// `search_path` is `pg_catalog` compares a cast of its values instead.
+/// `pg_catalog` compares arrays by the `=` of their elements.
+fn own_equality<Type: DataTypeLike>(data_type: &Type, database: &Type::DB) -> bool {
+    let compared = data_type.base_type(database).unwrap_or(data_type);
+    compared.array_element(database).is_none() && compared.hashes_equality(database).is_none()
+}
+
 /// The foreign keys `table` holds.
 fn foreign_keys(
     table: &<PgDieselDatabase as DatabaseLike>::Table,
@@ -276,7 +307,18 @@ fn foreign_keys(
     let mut foreign_keys = Vec::new();
     for key in table.foreign_keys(database)? {
         let target = key.referenced_table(database)?;
+        let own_equality = key
+            .host_columns(database)?
+            .zip(key.referenced_columns(database)?)
+            .filter(|(host, referenced)| {
+                let host = host.data_type(database);
+                own_equality(host, database)
+                    && host.name(database) == referenced.data_type(database).name(database)
+            })
+            .map(|(host, _)| host.stored_column_name().into_owned())
+            .collect();
         foreign_keys.push(ForeignKey {
+            own_equality,
             name: key
                 .constraint_name(database)?
                 .map_or_else(String::new, std::borrow::Cow::into_owned),
@@ -333,6 +375,7 @@ fn tables(database: &PgDieselDatabase) -> Result<BTreeMap<Name, Table>, LookupEr
                     }
                     _ => None,
                 },
+                own_equality: own_equality(column.data_type(database), database),
                 nullable: column.is_nullable(database)?,
                 generated: column.generation_expression().is_some(),
                 constant: column.generated_constant().map(ToString::to_string),
@@ -937,6 +980,7 @@ fn name_rows_inside(models: &mut [RootModel], tables: &BTreeMap<Name, Table>) {
                         target: key.target.clone(),
                         revision: revision.clone(),
                         pairs: key.pairs.clone(),
+                        own_equality: key.own_equality.clone(),
                     });
                 }
             }
@@ -1214,6 +1258,7 @@ fn member(
         .map(|key| Follows {
             target: key.target.clone(),
             pairs: key.pairs.clone(),
+            own_equality: key.own_equality.clone(),
         })
         .collect();
     Member {

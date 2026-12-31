@@ -119,6 +119,8 @@ fn allow(constrainer: &mut DefaultConstrainer<PgDieselDatabase>) {
         "unused_cte",
         table("copy_recipes").with_schema("public", false),
     );
+    // Choices without a rank stand beside one another.
+    constrainer.allow_table("nullable_unique_column", table("parameter_choices"));
     // A live row is pinned as `ownable` in a key onto its own table.
     constrainer.allow_column("homogeneous_column", table("recipes"), "live_kind");
     // Only the key of a resource, a parameter's owner or a kitchen of the writer's organization is told.

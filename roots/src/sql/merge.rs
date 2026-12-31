@@ -156,18 +156,44 @@ fn counted(out: &mut String, member: &Member, rows: &str, statement: &str) {
     );
 }
 
-fn update(out: &mut String, member: &Member) {
+/// Whether ours takes `column` from theirs, with the columns taken together
+/// with it and onto rows ours holds.
+fn taken(member: &Member, references: &[Reference<'_>], column: &str) -> String {
+    let together = member.taken_with(column);
+    let mut conditions = vec![
+        compare_taken(member, column, &of("theirs"), DIFFERS, &of("base")),
+        compare_taken(member, column, &of("ours"), EQUALS, &of("base")),
+    ];
+    conditions.extend(
+        references
+            .iter()
+            .filter(|reference| {
+                reference
+                    .follows
+                    .pairs
+                    .iter()
+                    .any(|(host, _)| together.contains(&host.as_str()))
+            })
+            .map(|reference| format!("({})", reference.found)),
+    );
+    format!("({})", conditions.join(" AND "))
+}
+
+fn update(out: &mut String, root: &RootModel, member: &Member) {
     if member.data.is_empty() {
         return;
     }
     let table = relation(&member.name);
-    let taken = |column: &str| {
-        format!(
-            "({} AND {})",
-            compare_taken(member, column, &of("theirs"), DIFFERS, &of("base")),
-            compare_taken(member, column, &of("ours"), EQUALS, &of("base"))
-        )
-    };
+    // A reference onto a row ours deleted stays as ours holds it, and that row diverges.
+    let references: Vec<_> = member
+        .follows
+        .iter()
+        .filter_map(|follows| {
+            let target = written_before(root, member, follows)?;
+            Some(reference_taken(member, target, follows))
+        })
+        .collect();
+    let taken = |column: &str| taken(member, &references, column);
     // Each written column beside the data column that decides whether it is taken.
     let (writable, fixed): (Vec<_>, Vec<_>) = member
         .data
@@ -221,8 +247,13 @@ fn update(out: &mut String, member: &Member) {
         .iter()
         .map(|(column, decides)| {
             let name = ident(column);
+            let value = references
+                .iter()
+                .flat_map(|reference| &reference.repeated)
+                .find(|(host, _)| host == column)
+                .map_or_else(|| format!("theirs.{name}"), |(_, held)| held.clone());
             format!(
-                "{name} = CASE WHEN {} THEN theirs.{name} ELSE ours.{name} END",
+                "{name} = CASE WHEN {} THEN {value} ELSE ours.{name} END",
                 taken(decides)
             )
         })
@@ -245,13 +276,33 @@ fn update(out: &mut String, member: &Member) {
     );
 }
 
-/// Whether ours holds the row a row theirs added references in `target`, and
-/// the values the added row then takes for the columns repeating data of it.
-fn referenced_by_added<'member>(
+/// The table `follows` names, when a merge writes it before `member`.
+fn written_before<'root>(
+    root: &'root RootModel,
+    member: &Member,
+    follows: &Follows,
+) -> Option<&'root Member> {
+    root.members
+        .iter()
+        .take_while(|other| other.name != member.name)
+        .find(|other| other.name == follows.target)
+}
+
+/// A reference of theirs as ours takes it.
+struct Reference<'member> {
+    follows: &'member Follows,
+    /// Whether ours holds the referenced row.
+    found: String,
+    /// The columns repeating data of that row, with the values ours holds there.
+    repeated: Vec<(&'member str, String)>,
+}
+
+/// The reference `follows` of a row of theirs onto `target`.
+fn reference_taken<'member>(
     member: &Member,
     target: &Member,
     follows: &'member Follows,
-) -> (String, Vec<(&'member str, String)>) {
+) -> Reference<'member> {
     let is_data =
         |member: &Member, name: &str| member.data.iter().any(|column| column.name == name);
     let repeated: Vec<&(String, String)> = follows
@@ -303,7 +354,7 @@ fn referenced_by_added<'member>(
         conditions.extend(matching(target, "followed", named));
     }
     let found = format!("FROM {tables} WHERE {}", conditions.join(" AND "));
-    let held = repeated
+    let repeated = repeated
         .into_iter()
         .map(|(host, column)| {
             let held = format!("(SELECT followed.{} {found})", ident(column));
@@ -320,7 +371,11 @@ fn referenced_by_added<'member>(
         })
         .collect();
     absent.push(format!("EXISTS (SELECT 1 {found})"));
-    (absent.join(" OR "), held)
+    Reference {
+        follows,
+        found: absent.join(" OR "),
+        repeated,
+    }
 }
 
 fn insert(out: &mut String, root: &RootModel, member: &Member) {
@@ -356,17 +411,12 @@ fn insert(out: &mut String, root: &RootModel, member: &Member) {
     );
     // A row whose referenced row ours deleted waits for that row, which diverges.
     for follows in &member.follows {
-        let Some(target) = root
-            .members
-            .iter()
-            .take_while(|other| other.name != member.name)
-            .find(|other| other.name == follows.target)
-        else {
+        let Some(target) = written_before(root, member, follows) else {
             continue;
         };
-        let (found, held) = referenced_by_added(member, target, follows);
-        write!(added, "\n    AND ({found})").expect("writing a string succeeds");
-        for (host, value) in held {
+        let reference = reference_taken(member, target, follows);
+        write!(added, "\n    AND ({})", reference.found).expect("writing a string succeeds");
+        for (host, value) in reference.repeated {
             for (_, written) in columns.iter_mut().filter(|(name, _)| *name == host) {
                 written.clone_from(&value);
             }
@@ -451,7 +501,7 @@ BEGIN"
     );
     for member in &request.root.members {
         insert(out, request.root, member);
-        update(out, member);
+        update(out, request.root, member);
     }
     for member in request.root.members.iter().rev() {
         delete(out, request.root, member);

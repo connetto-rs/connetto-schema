@@ -122,7 +122,7 @@ CREATE INDEX parameter_choices_parameter_idx
   ON parameter_choices (owner_namespace_id, owner_id, parameter_namespace_id, parameter_id, organization_namespace_id, organization_id);
 ALTER TABLE parameter_choices ENABLE ROW LEVEL SECURITY;
 ALTER TABLE parameter_choices FORCE ROW LEVEL SECURITY;
-GRANT SELECT, INSERT, UPDATE (choice), DELETE ON parameter_choices TO authenticated, bot_installation, delegated;
+GRANT SELECT, INSERT, UPDATE (choice, parameter_namespace_id, parameter_id), DELETE ON parameter_choices TO authenticated, bot_installation, delegated;
 
 CREATE TABLE recipe_parameters (
   recipe_namespace_id UUID NOT NULL,

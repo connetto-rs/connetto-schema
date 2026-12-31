@@ -597,8 +597,9 @@ fn insert(out: &mut String, root: &RootModel, member: &Member) -> Option<String>
         rows_of(member, "theirs"),
         lookup(member, "ours", "theirs")
     );
-    let new = format!("NOT EXISTS ({})", lookup(member, "base", "theirs"));
-    let mut added = new.clone();
+    let known = format!("EXISTS ({})", lookup(member, "base", "theirs"));
+    let mut added = format!("{absent}\n    AND NOT {known}");
+    let mut stays_out = Vec::new();
     // A row whose referenced row ours deleted waits for that row, which diverges.
     for follows in &member.follows {
         let Some(target) = written_before(root, member, follows) else {
@@ -606,6 +607,7 @@ fn insert(out: &mut String, root: &RootModel, member: &Member) -> Option<String>
         };
         let reference = reference_taken(member, target, follows);
         write!(added, "\n    AND ({})", reference.found).expect("writing a string succeeds");
+        stays_out.push(format!("NOT ({})", reference.found));
         for (host, value) in reference.repeated {
             for (_, written) in columns.iter_mut().filter(|(name, _)| *name == host) {
                 written.clone_from(&value);
@@ -623,14 +625,14 @@ fn insert(out: &mut String, root: &RootModel, member: &Member) -> Option<String>
                 .map_or_else(|| of("theirs")(column), |(_, value)| value.clone())
         },
     );
-    if let Some(held) = &held {
+    let takes_unique = held.is_some();
+    if let Some(held) = held {
         write!(added, "\n    AND NOT {held}").expect("writing a string succeeds");
+        stays_out.push(held);
     }
-    let waiting = added;
-    let mut added = format!("{absent}\n    AND {waiting}");
     // A row under one that stays out stays out with it.
     if !member.within.is_empty() {
-        let out_of_ours = format!("{absent}\n    AND NOT ({waiting})");
+        let out_of_ours = format!("{absent}\n    AND ({})", or(&known, stays_out));
         let under = |follows: &Follows| {
             format!(
                 "{} AND NOT EXISTS ({})",
@@ -657,7 +659,8 @@ fn insert(out: &mut String, root: &RootModel, member: &Member) -> Option<String>
                 .join(", ")
         ),
     );
-    held.map(|_| format!("SELECT 1 FROM {table} theirs WHERE {absent}\n    AND {new}"))
+    takes_unique
+        .then(|| format!("SELECT 1 FROM {table} theirs WHERE {absent}\n    AND NOT {known}"))
 }
 
 fn delete(out: &mut String, root: &RootModel, member: &Member) {

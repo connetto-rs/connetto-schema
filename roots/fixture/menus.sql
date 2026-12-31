@@ -63,6 +63,7 @@ CREATE TABLE "Menus".tags (
   organization_id UUID NOT NULL,
   color TEXT NOT NULL,
   PRIMARY KEY (menu_namespace_id, menu_id, word),
+  UNIQUE (menu_namespace_id, menu_id, word, color),
   FOREIGN KEY (menu_namespace_id, menu_id, root_kind, organization_namespace_id, organization_id)
     REFERENCES "Menus"."order" (namespace_id, "Id", kind, organization_namespace_id, organization_id) ON DELETE CASCADE
 );
@@ -77,10 +78,12 @@ CREATE TABLE "Menus".tag_notes (
   organization_namespace_id UUID NOT NULL,
   organization_id UUID NOT NULL,
   word extensions.citext,
+  color TEXT,
   PRIMARY KEY (menu_namespace_id, menu_id, namespace_id, id),
   FOREIGN KEY (menu_namespace_id, menu_id, root_kind, organization_namespace_id, organization_id)
     REFERENCES "Menus"."order" (namespace_id, "Id", kind, organization_namespace_id, organization_id) ON DELETE CASCADE,
-  FOREIGN KEY (menu_namespace_id, menu_id, word) REFERENCES "Menus".tags (menu_namespace_id, menu_id, word)
+  FOREIGN KEY (menu_namespace_id, menu_id, word) REFERENCES "Menus".tags (menu_namespace_id, menu_id, word),
+  FOREIGN KEY (menu_namespace_id, menu_id, word, color) REFERENCES "Menus".tags (menu_namespace_id, menu_id, word, color) ON UPDATE CASCADE
 );
 ALTER TABLE "Menus".tag_notes ENABLE ROW LEVEL SECURITY;
 GRANT SELECT, INSERT, UPDATE (word), DELETE ON "Menus".tag_notes TO authenticated;

@@ -14,6 +14,8 @@
 \set bread_revision '64000000-0000-7000-8000-000000000001'
 \set kitchen '70000000-0000-7000-8000-000000000001'
 \set salt 'a0000000-0000-7000-8000-000000000001'
+\set fine 'a1000000-0000-7000-8000-000000000001'
+\set coarse 'a1000000-0000-7000-8000-000000000002'
 \set boil 'b0000000-0000-7000-8000-000000000001'
 \set season 'b0000000-0000-7000-8000-000000000002'
 SELECT pg_temp.provision(:'admin', :'author', :'reader', :'stranger');
@@ -54,6 +56,10 @@ INSERT INTO baking_recipes (namespace_id, id, organization_namespace_id, organiz
 VALUES (:'namespace', :'soup', :'namespace', :'organization', 180), (:'namespace', :'bread', :'namespace', :'organization', 230);
 INSERT INTO parameters (owner_namespace_id, owner_id, namespace_id, id, organization_namespace_id, organization_id, unit)
 VALUES (:'namespace', :'soup', :'namespace', :'salt', :'namespace', :'organization', 'gram');
+INSERT INTO parameter_choices (owner_namespace_id, owner_id, namespace_id, id, parameter_namespace_id, parameter_id,
+  organization_namespace_id, organization_id, choice)
+VALUES (:'namespace', :'soup', :'namespace', :'fine', :'namespace', :'salt', :'namespace', :'organization', 'fine'),
+  (:'namespace', :'soup', :'namespace', :'coarse', :'namespace', :'salt', :'namespace', :'organization', 'coarse');
 INSERT INTO recipe_parameters (recipe_namespace_id, recipe_id, namespace_id, id, organization_namespace_id, organization_id, label)
 VALUES (:'namespace', :'soup', :'namespace', :'salt', :'namespace', :'organization', 'salt');
 INSERT INTO recipe_steps (recipe_namespace_id, recipe_id, namespace_id, id, organization_namespace_id, organization_id, instruction, duration,
@@ -92,6 +98,7 @@ CREATE TEMP VIEW visible_roots WITH (security_invoker = true) AS
 SELECT 'recipes' AS table_name, id AS root_id FROM recipes
 UNION SELECT 'baking_recipes', id FROM baking_recipes
 UNION SELECT 'parameters', owner_id FROM parameters
+UNION SELECT 'parameter_choices', owner_id FROM parameter_choices
 UNION SELECT 'recipe_parameters', recipe_id FROM recipe_parameters
 UNION SELECT 'recipe_steps', recipe_id FROM recipe_steps
 UNION SELECT 'recipe_step_orders', recipe_id FROM recipe_step_orders
@@ -100,7 +107,7 @@ GRANT SELECT ON visible_roots TO authenticated, bot_installation;
 -- One table and root for each table holding rows of a soup, and for the tables bread fills.
 CREATE FUNCTION pg_temp.soup_tables(VARIADIC roots UUID[]) RETURNS TABLE (table_name TEXT, root_id UUID) LANGUAGE sql AS $$
   SELECT named.table_name, root.id FROM unnest(roots) root (id) CROSS JOIN (VALUES ('recipes'), ('baking_recipes'), ('parameters'),
-    ('recipe_parameters'), ('recipe_steps'), ('recipe_step_orders'), ('recipe_step_recipes')) named (table_name)
+    ('parameter_choices'), ('recipe_parameters'), ('recipe_steps'), ('recipe_step_orders'), ('recipe_step_recipes')) named (table_name)
 $$;
 CREATE FUNCTION pg_temp.bread_tables(VARIADIC roots UUID[]) RETURNS TABLE (table_name TEXT, root_id UUID) LANGUAGE sql AS $$
   SELECT named.table_name, root.id FROM unnest(roots) root (id)

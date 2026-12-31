@@ -9,6 +9,7 @@ CREATE FUNCTION pg_temp.content(root UUID) RETURNS TABLE (table_name TEXT, conte
   SELECT 'recipes', to_jsonb(held) - '{id,kind}'::TEXT[] FROM recipes held WHERE id = root
   UNION ALL SELECT 'baking_recipes', to_jsonb(held) - 'id' FROM baking_recipes held WHERE id = root
   UNION ALL SELECT 'parameters', to_jsonb(held) - '{owner_id,owner_kind}'::TEXT[] FROM parameters held WHERE owner_id = root
+  UNION ALL SELECT 'parameter_choices', to_jsonb(held) - '{owner_id,owner_kind}'::TEXT[] FROM parameter_choices held WHERE owner_id = root
   UNION ALL SELECT 'recipe_parameters', to_jsonb(held) - '{recipe_id,root_kind}'::TEXT[] FROM recipe_parameters held WHERE recipe_id = root
   UNION ALL SELECT 'recipe_steps', to_jsonb(held) - '{recipe_id,root_kind}'::TEXT[] FROM recipe_steps held WHERE recipe_id = root
   UNION ALL SELECT 'recipe_step_orders', to_jsonb(held) - '{recipe_id,root_kind}'::TEXT[] FROM recipe_step_orders held WHERE recipe_id = root

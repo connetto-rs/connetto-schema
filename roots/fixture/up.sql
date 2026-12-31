@@ -97,6 +97,33 @@ ALTER TABLE parameters ENABLE ROW LEVEL SECURITY;
 ALTER TABLE parameters FORCE ROW LEVEL SECURITY;
 GRANT SELECT, INSERT, UPDATE (unit), DELETE ON parameters TO authenticated, bot_installation, delegated;
 
+-- The values a parameter offers, copied with it.
+CREATE TABLE parameter_choices (
+  owner_namespace_id UUID NOT NULL,
+  owner_id UUID NOT NULL,
+  namespace_id UUID NOT NULL,
+  id UUID NOT NULL,
+  owner_kind authz.resource_kind NOT NULL DEFAULT 'ownable',
+  parameter_namespace_id UUID NOT NULL,
+  parameter_id UUID NOT NULL,
+  organization_namespace_id UUID NOT NULL,
+  organization_id UUID NOT NULL,
+  choice TEXT NOT NULL CHECK (choice <> '' AND length(choice) <= 255),
+  PRIMARY KEY (owner_namespace_id, owner_id, namespace_id, id),
+  CONSTRAINT parameter_choices_owner_fkey
+    FOREIGN KEY (organization_namespace_id, organization_id, owner_namespace_id, owner_id, owner_kind)
+    REFERENCES resources (organization_namespace_id, organization_id, namespace_id, id, kind) ON DELETE CASCADE,
+  CONSTRAINT parameter_choices_parameter_fkey
+    FOREIGN KEY (owner_namespace_id, owner_id, parameter_namespace_id, parameter_id, organization_namespace_id, organization_id)
+    REFERENCES parameters (owner_namespace_id, owner_id, namespace_id, id, organization_namespace_id, organization_id) ON DELETE CASCADE
+);
+-- Supports the parameter's foreign key.
+CREATE INDEX parameter_choices_parameter_idx
+  ON parameter_choices (owner_namespace_id, owner_id, parameter_namespace_id, parameter_id, organization_namespace_id, organization_id);
+ALTER TABLE parameter_choices ENABLE ROW LEVEL SECURITY;
+ALTER TABLE parameter_choices FORCE ROW LEVEL SECURITY;
+GRANT SELECT, INSERT, UPDATE (choice), DELETE ON parameter_choices TO authenticated, bot_installation, delegated;
+
 CREATE TABLE recipe_parameters (
   recipe_namespace_id UUID NOT NULL,
   recipe_id UUID NOT NULL,

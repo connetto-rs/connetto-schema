@@ -19,7 +19,7 @@ SELECT results_eq(format($query$SELECT table_name::TEXT, resource_kind::TEXT, ol
   'a change of an owned or typed row is recorded on its root with the root''s kind');
 SELECT results_eq(format($query$SELECT table_name::TEXT, resource_kind::TEXT, count(*) FROM audit_events
   WHERE resource_id = %L AND table_name NOT IN ('resources', 'user_grants') AND operation = 'INSERT' GROUP BY 1, 2 ORDER BY table_name COLLATE "C"$query$, :'fork'),
-  $$VALUES ('baking_recipes', 'fork', 1::bigint), ('parameters', 'fork', 1), ('recipe_parameters', 'fork', 1), ('recipe_step_orders', 'fork', 1),
+  $$VALUES ('baking_recipes', 'fork', 1::bigint), ('parameter_choices', 'fork', 2), ('parameters', 'fork', 1), ('recipe_parameters', 'fork', 1), ('recipe_step_orders', 'fork', 1),
     ('recipe_step_recipes', 'fork', 1), ('recipe_steps', 'fork', 2), ('recipes', 'fork', 1)$$,
   'the rows of a copy are recorded once each');
 
@@ -32,7 +32,7 @@ SET ROLE authenticated;
 SELECT is(pg_temp.affected_rows(format('DELETE FROM resources WHERE id = %L', :'fork')), 1::bigint, 'a fork''s creator deletes it');
 RESET ROLE;
 SELECT results_eq(format('SELECT * FROM pg_temp.deletions(%L)', :'fork'),
-  $$VALUES ('baking_recipes', 'fork', 1::bigint), ('parameters', 'fork', 1), ('recipe_parameters', 'fork', 1), ('recipe_step_orders', 'fork', 1),
+  $$VALUES ('baking_recipes', 'fork', 1::bigint), ('parameter_choices', 'fork', 2), ('parameters', 'fork', 1), ('recipe_parameters', 'fork', 1), ('recipe_step_orders', 'fork', 1),
     ('recipe_step_recipes', 'fork', 1), ('recipe_steps', 'fork', 2), ('recipes', 'fork', 1)$$,
   'every row a deleted fork takes is recorded once, its typed row while the root still names its kind');
 SELECT results_eq(format('SELECT * FROM pg_temp.deletions(%L) WHERE table_name = %L', :'proposal', 'baking_recipes'),

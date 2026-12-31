@@ -7,8 +7,10 @@
 //! [`Root`]'s freeze check. [`generate()`] writes the policies, freeze guards,
 //! scope policies, audit triggers, live views, conflict tables and copy
 //! functions as one SQL slice, which the application commits. [`check()`]
-//! reports the keys the generator cannot build on.
+//! reports the keys the generator cannot build on, and [`LintFacts`] holds
+//! what a `SQLippy` run over the applied slice needs.
 
+mod lint;
 mod model;
 mod sql;
 
@@ -16,6 +18,8 @@ use std::fmt;
 
 use pg_diesel::PgDieselDatabase;
 use sql_traits::errors::LookupError;
+
+pub use lint::LintFacts;
 
 /// A table holding one row per live resource and per copy of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -392,9 +396,8 @@ fn read(
 /// apply after the slices that create their tables.
 ///
 /// For each root `r` the slice holds `readable_r()` and `writable_r()`, the
-/// keys the caller reads and writes. An application linting the slice declares
-/// `writable_r()` within `readable_r()`, and `writable_r_forks()` of a root
-/// with typed tables within `writable_r()`.
+/// keys the caller reads and writes. An application linting the slice takes
+/// what it holds from [`LintFacts`].
 ///
 /// `connetto-server` calls the requests through `connetto_fork`,
 /// `connetto_refresh`, `connetto_submit`, `connetto_accept`,
@@ -411,9 +414,17 @@ fn read(
 /// Returns [`Error::Findings`] with what [`check()`] reports, or
 /// [`Error::Lookup`] when the read does not resolve one of its own objects.
 pub fn generate(database: &PgDieselDatabase, declarations: &Declarations) -> Result<String, Error> {
+    Ok(sql::write(&checked(database, declarations)?))
+}
+
+/// The roots `declarations` names, once they pass [`check()`].
+fn checked(
+    database: &PgDieselDatabase,
+    declarations: &Declarations,
+) -> Result<model::Model, Error> {
     let (model, findings) = read(database, declarations)?;
     if findings.is_empty() {
-        Ok(sql::write(&model))
+        Ok(model)
     } else {
         Err(Error::Findings(findings))
     }

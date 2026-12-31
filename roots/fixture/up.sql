@@ -88,6 +88,9 @@ CREATE TABLE parameters (
   organization_namespace_id UUID NOT NULL,
   organization_id UUID NOT NULL,
   unit TEXT NOT NULL CHECK (unit <> '' AND length(unit) <= 63),
+  minimum INTEGER,
+  maximum INTEGER,
+  CHECK (minimum <= maximum),
   PRIMARY KEY (owner_namespace_id, owner_id, namespace_id, id),
   UNIQUE (owner_namespace_id, owner_id, namespace_id, id, organization_namespace_id, organization_id),
   UNIQUE (owner_namespace_id, owner_id, namespace_id, id, unit, organization_namespace_id, organization_id),
@@ -96,7 +99,7 @@ CREATE TABLE parameters (
 );
 ALTER TABLE parameters ENABLE ROW LEVEL SECURITY;
 ALTER TABLE parameters FORCE ROW LEVEL SECURITY;
-GRANT SELECT, INSERT, UPDATE (unit), DELETE ON parameters TO authenticated, bot_installation, delegated;
+GRANT SELECT, INSERT, UPDATE (unit, minimum, maximum), DELETE ON parameters TO authenticated, bot_installation, delegated;
 
 -- The values a parameter offers, copied with it.
 CREATE TABLE parameter_choices (

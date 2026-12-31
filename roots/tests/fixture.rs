@@ -521,6 +521,18 @@ fn each_unusable_key_is_reported() -> Result<(), Box<dyn Error>> {
             "{change}"
         );
     }
+    // The order of another recipe's steps closes no cycle with the steps of this one.
+    let onto_another_root = "ALTER TABLE recipe_steps
+        ADD COLUMN other_recipe_namespace_id UUID, ADD COLUMN other_recipe_id UUID,
+        ADD COLUMN other_earlier_namespace_id UUID, ADD COLUMN other_earlier_id UUID,
+        ADD COLUMN other_later_namespace_id UUID, ADD COLUMN other_later_id UUID,
+        ADD CONSTRAINT recipe_steps_other_order_fkey FOREIGN KEY (other_recipe_namespace_id, other_recipe_id,
+          other_earlier_namespace_id, other_earlier_id, other_later_namespace_id, other_later_id)
+        REFERENCES recipe_step_orders";
+    assert_eq!(
+        findings_after(&lease, &fixture, onto_another_root, &declarations())?,
+        []
+    );
     let undeclared = Declarations::default().with_root(Root::new("public", "menus"));
     assert_eq!(
         check(&fixture.read(SCHEMAS)?, &undeclared)?,

@@ -36,7 +36,13 @@ BEGIN
   INSERT INTO recipe_step_recipes (recipe_namespace_id, recipe_id, step_namespace_id, step_id, used_recipe_namespace_id, used_recipe_id, root_kind,
     organization_namespace_id, organization_id)
   VALUES (namespace, soup_revision, namespace, step, namespace, bread_revision, 'revision', namespace, organization);
+  INSERT INTO parameters (owner_namespace_id, owner_id, namespace_id, id, owner_kind, organization_namespace_id, organization_id, unit)
+  VALUES (namespace, bread_revision, pg_temp.namespace_of(reader), step, 'revision', namespace, organization, 'gram');
   SET LOCAL ROLE authenticated;
+  -- The admin names a parameter the reader minted.
+  INSERT INTO recipe_used_parameters (recipe_namespace_id, recipe_id, parameter_namespace_id, parameter_id, used_recipe_namespace_id, used_recipe_id,
+    organization_namespace_id, organization_id)
+  VALUES (namespace, soup, pg_temp.namespace_of(reader), step, namespace, bread_revision, namespace, organization);
   INSERT INTO "Menus"."order" (namespace_id, "Id", organization_namespace_id, organization_id, live_namespace_id, live_id, "Title")
   VALUES (namespace, menu, namespace, organization, namespace, menu, 'dinner');
   INSERT INTO "Menus".courses (menu_namespace_id, menu_id, namespace_id, id, organization_namespace_id, organization_id, recipe_namespace_id, recipe_id)

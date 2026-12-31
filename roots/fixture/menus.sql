@@ -40,3 +40,22 @@ CREATE TABLE "Menus".courses (
 );
 ALTER TABLE "Menus".courses ENABLE ROW LEVEL SECURITY;
 GRANT SELECT, INSERT, DELETE ON "Menus".courses TO authenticated;
+-- The parameters of other recipes a recipe reads, each a row of another root under the key it was minted with.
+CREATE TABLE recipe_used_parameters (
+  recipe_namespace_id UUID NOT NULL,
+  recipe_id UUID NOT NULL,
+  parameter_namespace_id UUID NOT NULL,
+  parameter_id UUID NOT NULL,
+  used_recipe_namespace_id UUID NOT NULL,
+  used_recipe_id UUID NOT NULL,
+  root_kind authz.resource_kind NOT NULL DEFAULT 'ownable',
+  organization_namespace_id UUID NOT NULL,
+  organization_id UUID NOT NULL,
+  PRIMARY KEY (recipe_namespace_id, recipe_id, parameter_namespace_id, parameter_id),
+  FOREIGN KEY (recipe_namespace_id, recipe_id, root_kind, organization_namespace_id, organization_id)
+    REFERENCES recipes (namespace_id, id, kind, organization_namespace_id, organization_id) ON DELETE CASCADE,
+  FOREIGN KEY (used_recipe_namespace_id, used_recipe_id, parameter_namespace_id, parameter_id)
+    REFERENCES parameters (owner_namespace_id, owner_id, namespace_id, id)
+);
+ALTER TABLE recipe_used_parameters ENABLE ROW LEVEL SECURITY;
+GRANT SELECT, INSERT, DELETE ON recipe_used_parameters TO authenticated;

@@ -254,9 +254,10 @@ fn the_fixture_slice_is_generated_and_lints_clean() -> Result<(), Box<dyn Error>
 }
 
 /// Read carries from a root of one schema through a revision of another root to
-/// the revision that one names.
+/// the revision that one names, and a writer names a row of another root that
+/// someone else minted.
 #[test]
-fn read_carries_across_roots() -> Result<(), Box<dyn Error>> {
+fn references_reach_across_roots() -> Result<(), Box<dyn Error>> {
     let pool = pool();
     let lease = pool.lease()?;
     lease

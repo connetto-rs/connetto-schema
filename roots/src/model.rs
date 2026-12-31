@@ -1015,7 +1015,7 @@ fn member(
         .filter(|(host, _)| archive.contains(host))
         .map(|(host, _)| host.clone())
         .collect();
-    // The pair names another row when a foreign key holds it, unless that row is the shared one it extends.
+    // The pair names another row when a foreign key holds it, unless that row is the shared one of its root it extends.
     let logical = match rest.as_slice() {
         [namespace, id]
             if !table.foreign_keys.iter().any(|key| {
@@ -1023,7 +1023,9 @@ fn member(
                     && key.has_host(id)
                     && kept
                         .get(&key.target)
-                        .is_none_or(|(role, ..)| *role != Role::Shared)
+                        .is_none_or(|(role, target_root_key, _)| {
+                            *role != Role::Shared || !key.stays_in_root(&root_key, target_root_key)
+                        })
             }) =>
         {
             Some(LogicalKey {

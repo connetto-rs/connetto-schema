@@ -155,10 +155,12 @@ CREATE TABLE recipe_steps (
   organization_id UUID NOT NULL,
   instruction TEXT NOT NULL CHECK (instruction <> '' AND length(instruction) <= 8192),
   duration INTEGER CHECK (duration > 0),
+  position INTEGER NOT NULL DEFAULT 0 CHECK (position >= 0),
   kitchen_namespace_id UUID,
   kitchen_id UUID,
   archived BOOLEAN NOT NULL DEFAULT FALSE,
   PRIMARY KEY (recipe_namespace_id, recipe_id, namespace_id, id),
+  UNIQUE (recipe_namespace_id, recipe_id, namespace_id, id, position),
   CHECK ((kitchen_namespace_id IS NULL) = (kitchen_id IS NULL)),
   CONSTRAINT recipe_steps_root_fkey
     FOREIGN KEY (recipe_namespace_id, recipe_id, root_kind, organization_namespace_id, organization_id)
@@ -175,7 +177,7 @@ CREATE TABLE recipe_steps (
 CREATE INDEX recipe_steps_kitchen_idx ON recipe_steps (kitchen_namespace_id, kitchen_id, organization_namespace_id, organization_id);
 ALTER TABLE recipe_steps ENABLE ROW LEVEL SECURITY;
 ALTER TABLE recipe_steps FORCE ROW LEVEL SECURITY;
-GRANT SELECT, INSERT, UPDATE (instruction, duration, kitchen_namespace_id, kitchen_id), DELETE
+GRANT SELECT, INSERT, UPDATE (instruction, duration, position, kitchen_namespace_id, kitchen_id), DELETE
   ON recipe_steps TO authenticated, bot_installation, delegated;
 
 -- An order between two steps of one recipe, a row without data columns.
@@ -218,6 +220,8 @@ CREATE TABLE recipe_step_recipes (
   organization_namespace_id UUID NOT NULL,
   organization_id UUID NOT NULL,
   factor INTEGER NOT NULL DEFAULT 1 CHECK (factor > 0),
+  -- Repeats the position of the step, which callers change.
+  step_position INTEGER NOT NULL DEFAULT 0,
   used_step_namespace_id UUID,
   used_step_id UUID,
   PRIMARY KEY (recipe_namespace_id, recipe_id, step_namespace_id, step_id, used_recipe_namespace_id, used_recipe_id),
@@ -227,6 +231,10 @@ CREATE TABLE recipe_step_recipes (
     REFERENCES recipes (namespace_id, id, kind, organization_namespace_id, organization_id) ON DELETE CASCADE,
   FOREIGN KEY (recipe_namespace_id, recipe_id, step_namespace_id, step_id)
     REFERENCES recipe_steps (recipe_namespace_id, recipe_id, namespace_id, id) ON DELETE CASCADE,
+  CONSTRAINT recipe_step_recipes_position_fkey
+    FOREIGN KEY (recipe_namespace_id, recipe_id, step_namespace_id, step_id, step_position)
+    REFERENCES recipe_steps (recipe_namespace_id, recipe_id, namespace_id, id, position)
+    ON UPDATE CASCADE ON DELETE NO ACTION DEFERRABLE INITIALLY DEFERRED,
   CONSTRAINT recipe_step_recipes_used_recipe_fkey
     FOREIGN KEY (used_recipe_namespace_id, used_recipe_id, used_recipe_kind, organization_namespace_id, organization_id)
     REFERENCES recipes (namespace_id, id, kind, organization_namespace_id, organization_id) ON DELETE RESTRICT,
@@ -241,7 +249,7 @@ CREATE INDEX recipe_step_recipes_used_idx
 ALTER TABLE recipe_step_recipes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE recipe_step_recipes FORCE ROW LEVEL SECURITY;
 GRANT SELECT, INSERT (recipe_namespace_id, recipe_id, step_namespace_id, step_id, used_recipe_namespace_id, used_recipe_id, root_kind,
-    organization_namespace_id, organization_id, factor, used_step_namespace_id, used_step_id),
+    organization_namespace_id, organization_id, factor, step_position, used_step_namespace_id, used_step_id),
   UPDATE (factor, used_step_namespace_id, used_step_id), DELETE ON recipe_step_recipes TO authenticated, bot_installation, delegated;
 
 -- Refuses to freeze a recipe without a step.

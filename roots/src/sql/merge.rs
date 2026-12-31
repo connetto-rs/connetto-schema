@@ -239,12 +239,90 @@ fn update(out: &mut String, member: &Member) {
     );
 }
 
+/// Whether ours holds the row a row theirs added references in `target`, and
+/// the values the added row then takes for the columns repeating data of it.
+fn referenced_by_added<'member>(
+    member: &Member,
+    target: &Member,
+    follows: &'member Follows,
+) -> (String, Vec<(&'member str, String)>) {
+    let is_data =
+        |member: &Member, name: &str| member.data.iter().any(|column| column.name == name);
+    let repeated: Vec<&(String, String)> = follows
+        .pairs
+        .iter()
+        .filter(|(host, column)| is_data(member, host) && is_data(target, column))
+        .collect();
+    // Ours may hold another value in a column the key repeats, so the row is found as theirs names it.
+    let (named, side) = if repeated.is_empty() {
+        ("followed", "ours")
+    } else {
+        ("named", "theirs")
+    };
+    let mut absent = Vec::new();
+    let mut conditions = Vec::new();
+    for (host, column) in &follows.pairs {
+        let value = if *host == member.root_key[0] {
+            format!("{side}_namespace_id")
+        } else if *host == member.root_key[1] {
+            format!("{side}_id")
+        } else {
+            let value = format!("theirs.{}", ident(host));
+            if member
+                .columns
+                .iter()
+                .any(|column| column.name == *host && column.nullable)
+            {
+                absent.push(format!("{value} IS NULL"));
+            }
+            value
+        };
+        conditions.push(referenced(
+            &follows.own_equality,
+            host,
+            &of(named)(column),
+            &value,
+        ));
+    }
+    let table = relation(&follows.target);
+    let mut tables = format!("{table} {named}");
+    if !repeated.is_empty() {
+        write!(tables, ", {table} followed").expect("writing a string succeeds");
+        conditions.push(rows_under(
+            target,
+            "followed",
+            "ours_namespace_id",
+            "ours_id",
+        ));
+        conditions.extend(matching(target, "followed", named));
+    }
+    let found = format!("FROM {tables} WHERE {}", conditions.join(" AND "));
+    let held = repeated
+        .into_iter()
+        .map(|(host, column)| {
+            let held = format!("(SELECT followed.{} {found})", ident(column));
+            let value = if absent.is_empty() {
+                held
+            } else {
+                format!(
+                    "CASE WHEN {} THEN theirs.{} ELSE {held} END",
+                    absent.join(" OR "),
+                    ident(host)
+                )
+            };
+            (host.as_str(), value)
+        })
+        .collect();
+    absent.push(format!("EXISTS (SELECT 1 {found})"));
+    (absent.join(" OR "), held)
+}
+
 fn insert(out: &mut String, root: &RootModel, member: &Member) {
     if member.role == Role::Root {
         return;
     }
     let table = relation(&member.name);
-    let columns: Vec<(&str, String)> = member
+    let mut columns: Vec<(&str, String)> = member
         .columns
         .iter()
         .filter(|column| !column.generated && !member.own_archive.contains(&column.name))
@@ -272,47 +350,21 @@ fn insert(out: &mut String, root: &RootModel, member: &Member) {
     );
     // A row whose referenced row ours deleted waits for that row, which diverges.
     for follows in &member.follows {
-        if !root
+        let Some(target) = root
             .members
             .iter()
             .take_while(|other| other.name != member.name)
-            .any(|other| other.name == follows.target)
-        {
+            .find(|other| other.name == follows.target)
+        else {
             continue;
+        };
+        let (found, held) = referenced_by_added(member, target, follows);
+        write!(added, "\n    AND ({found})").expect("writing a string succeeds");
+        for (host, value) in held {
+            for (_, written) in columns.iter_mut().filter(|(name, _)| *name == host) {
+                written.clone_from(&value);
+            }
         }
-        let mut absent = Vec::new();
-        let mut pairs = Vec::new();
-        for (host, target) in &follows.pairs {
-            let value = if *host == member.root_key[0] {
-                "ours_namespace_id".to_owned()
-            } else if *host == member.root_key[1] {
-                "ours_id".to_owned()
-            } else {
-                let value = format!("theirs.{}", ident(host));
-                if member
-                    .columns
-                    .iter()
-                    .any(|column| column.name == *host && column.nullable)
-                {
-                    absent.push(format!("{value} IS NULL OR "));
-                }
-                value
-            };
-            pairs.push(referenced(
-                &follows.own_equality,
-                host,
-                &of("followed")(target),
-                &value,
-            ));
-        }
-        write!(
-            added,
-            "\n    AND ({}EXISTS (SELECT 1 FROM {} followed WHERE {}))",
-            absent.concat(),
-            relation(&follows.target),
-            pairs.join(" AND ")
-        )
-        .expect("writing a string succeeds");
     }
     counted(
         out,
@@ -676,22 +728,23 @@ fn answer(root: &RootModel, position: usize, member: &Member) -> String {
             "  SELECT {table}, {key}, NULL::TEXT FROM decided_{position}\n  WHERE base_present AND {diverges}"
         ));
     }
-    if has_conflicts(member) {
-        let values: Vec<String> = member
-            .data
-            .iter()
-            .map(|column| {
-                let side =
-                    |prefix: &'static str| move |column: &str| ident(&format!("{prefix}_{column}"));
-                format!(
-                    "({}, {} AND (base_present IS NULL OR ({} AND {})))",
-                    literal(&column.name),
-                    differs(member, &column.name, &side("t"), &side("o")),
-                    compare_taken(member, &column.name, &side("t"), DIFFERS, &side("b")),
-                    compare_taken(member, &column.name, &side("o"), DIFFERS, &side("b")),
-                )
-            })
-            .collect();
+    let values: Vec<String> = member
+        .data
+        .iter()
+        .filter(|column| !root.repeats(member, &column.name))
+        .map(|column| {
+            let side =
+                |prefix: &'static str| move |column: &str| ident(&format!("{prefix}_{column}"));
+            format!(
+                "({}, {} AND (base_present IS NULL OR ({} AND {})))",
+                literal(&column.name),
+                differs(member, &column.name, &side("t"), &side("o")),
+                compare_taken(member, &column.name, &side("t"), DIFFERS, &side("b")),
+                compare_taken(member, &column.name, &side("o"), DIFFERS, &side("b")),
+            )
+        })
+        .collect();
+    if !values.is_empty() {
         answers.push(format!(
             "  SELECT {table}, {key}, cell.column_name FROM decided_{position}
   CROSS JOIN LATERAL (VALUES {}) cell (column_name, diverges)
@@ -923,6 +976,7 @@ fn record(root: &RootModel, member: &Member) -> String {
     let cells: Vec<String> = member
         .data
         .iter()
+        .filter(|column| !root.repeats(member, &column.name))
         .map(|column| {
             format!(
                 "({} AND ({} OR ({} AND {})))",
@@ -955,19 +1009,25 @@ fn record(root: &RootModel, member: &Member) -> String {
         )
         .expect("writing a string succeeds");
     }
+    if !cells.is_empty() {
+        write!(
+            rows,
+            "\n    OR ({} AND {} AND ({}))",
+            present("theirs"),
+            present("ours"),
+            cells.join("\n      OR ")
+        )
+        .expect("writing a string succeeds");
+    }
     if has_conflicts(member) {
         format!(
             "  INSERT INTO {} ({})
   SELECT {}
   {sources}
-  WHERE {rows}
-    OR ({} AND {} AND ({}));",
+  WHERE {rows};",
             object(&member.name, "", "_conflicts"),
             list(&columns),
-            values.join(", "),
-            present("theirs"),
-            present("ours"),
-            cells.join("\n      OR ")
+            values.join(", ")
         )
     } else {
         format!(

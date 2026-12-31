@@ -285,6 +285,22 @@ impl RootModel {
             .find(|member| member.role == Role::Root)
             .expect("a root is copied with itself")
     }
+
+    /// Whether `column` of `member` repeats a data column of the row a foreign
+    /// key names by its whole primary key, so that this row decides its value.
+    pub(crate) fn repeats(&self, member: &Member, column: &str) -> bool {
+        member.follows.iter().any(|follows| {
+            let names = |column: &String| follows.pairs.iter().any(|(_, target)| target == column);
+            self.members
+                .iter()
+                .filter(|other| other.name == follows.target && other.rest.iter().all(names))
+                .any(|target| {
+                    follows.pairs.iter().any(|(host, named)| {
+                        host == column && target.data.iter().any(|held| held.name == *named)
+                    })
+                })
+        })
+    }
 }
 
 fn shown((schema, table): &Name) -> String {

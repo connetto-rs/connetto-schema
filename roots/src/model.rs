@@ -39,8 +39,8 @@ pub(crate) struct Column {
     own_equality: bool,
     /// The literal a constant generated column holds.
     constant: Option<String>,
-    /// The check constraints reading this column alone, and those its values
-    /// pass through a foreign key.
+    /// The checks reading this column alone that every stored value passes,
+    /// its own and those a foreign key holds it to.
     checks: Vec<Expr>,
 }
 
@@ -504,12 +504,7 @@ fn tables(database: &PgDieselDatabase) -> Result<BTreeMap<Name, Table>, LookupEr
         );
         let mut columns = Vec::new();
         for column in table.columns(database)? {
-            let mut checks = Vec::new();
-            for check in column.check_constraints(database)? {
-                if check.number_of_columns(database)? == 1 {
-                    checks.push(check.expression().clone());
-                }
-            }
+            let mut checks = keyed_checks::own_checks(column, database)?;
             keyed_checks::add_keyed_checks(table, column, &mut checks, database)?;
             columns.push(Column {
                 name: column.stored_column_name().into_owned(),

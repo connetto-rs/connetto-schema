@@ -347,7 +347,36 @@ const KEYED_COLUMNS: &str = r#"
       ADD COLUMN caseless TEXT COLLATE caseless REFERENCES caseless_units (id),
       ADD COLUMN unchecked TEXT REFERENCES unchecked_units (id),
       ADD COLUMN unvalidated TEXT,
-      ADD FOREIGN KEY (unvalidated) REFERENCES units (id) NOT VALID;"#;
+      ADD FOREIGN KEY (unvalidated) REFERENCES units (id) NOT VALID,
+      ADD COLUMN own_unvalidated TEXT,
+      ADD CONSTRAINT own_unvalidated_check CHECK (own_unvalidated <> '') NOT VALID,
+      ADD COLUMN own_unenforced TEXT CHECK (own_unenforced <> '') NOT ENFORCED,
+      ADD COLUMN own_unvalidated_unit TEXT REFERENCES units (id),
+      ADD CONSTRAINT own_unvalidated_unit_check CHECK (own_unvalidated_unit <> '' AND length(own_unvalidated_unit) <= 63) NOT VALID;
+    CREATE TABLE parameter_tags (
+      owner_namespace_id UUID NOT NULL,
+      owner_id UUID NOT NULL,
+      tag TEXT COLLATE "C" NOT NULL CHECK (tag <> ''),
+      owner_kind authz.resource_kind NOT NULL DEFAULT 'ownable',
+      organization_namespace_id UUID NOT NULL,
+      organization_id UUID NOT NULL,
+      parameter_namespace_id UUID NOT NULL,
+      parameter_id UUID NOT NULL,
+      PRIMARY KEY (owner_namespace_id, owner_id, tag),
+      FOREIGN KEY (organization_namespace_id, organization_id, owner_namespace_id, owner_id, owner_kind)
+        REFERENCES resources (organization_namespace_id, organization_id, namespace_id, id, kind) ON DELETE CASCADE,
+      FOREIGN KEY (owner_namespace_id, owner_id, parameter_namespace_id, parameter_id) REFERENCES parameters ON DELETE CASCADE);"#;
+
+/// The type, collation and constraints `generated` declares for `column` of
+/// `table`.
+fn declaration<'a>(generated: &'a str, table: &str, column: &str) -> Option<&'a str> {
+    let (_, rest) = generated.split_once(&format!("CREATE TABLE public.{table} ("))?;
+    let (columns, _) = rest.split_once("\n);")?;
+    columns
+        .lines()
+        .find_map(|line| line.trim().strip_prefix(column)?.strip_prefix(' '))
+        .map(|declared| declared.trim_end_matches(','))
+}
 
 /// A conflict column takes the checks its values pass through foreign keys,
 /// and none a stored value can break.
@@ -364,15 +393,9 @@ fn conflict_columns_keep_the_checks_of_their_keys() -> Result<(), Box<dyn Error>
     database.apply(&generated)?;
     for side in ["base", "live", "fork"] {
         let declared = |column: &str| {
-            let table = generated
-                .split_once("CREATE TABLE public.parameters_conflicts (")
-                .and_then(|(_, rest)| rest.split_once("\n);"))
-                .map(|(table, _)| table)
-                .expect("parameters hold data columns");
-            table
-                .lines()
-                .find_map(|line| line.trim().strip_prefix(&format!("{column} TEXT")))
-                .map(|checks| checks.trim_end_matches(',').trim().to_owned())
+            declaration(&generated, "parameters_conflicts", column)
+                .and_then(|declared| declared.strip_prefix("TEXT"))
+                .map(|checks| checks.trim().to_owned())
         };
         let bounded = |column: &str, length: u32| {
             format!("CHECK ((({column} <> ''::TEXT) AND (length({column}) <= {length})))")
@@ -382,6 +405,7 @@ fn conflict_columns_keep_the_checks_of_their_keys() -> Result<(), Box<dyn Error>
             ("shorter", 31),
             ("paired", 63),
             ("full_match", 63),
+            ("own_unvalidated_unit", 63),
         ] {
             let column = format!("{side}_{column}");
             assert_eq!(declared(&column), Some(bounded(&column, length)));
@@ -406,12 +430,23 @@ fn conflict_columns_keep_the_checks_of_their_keys() -> Result<(), Box<dyn Error>
                 "CHECK ({derived} <> '') CHECK (length({derived}) <= 20)"
             ))
         );
-        for column in ["loose", "loose_code", "unchecked", "unvalidated"] {
+        for column in [
+            "loose",
+            "loose_code",
+            "unchecked",
+            "unvalidated",
+            "own_unvalidated",
+            "own_unenforced",
+        ] {
             assert_eq!(declared(&format!("{side}_{column}")), Some(String::new()));
         }
         let caseless = declared(&format!("{side}_caseless")).expect("a data column");
         assert!(!caseless.contains("CHECK"), "{caseless}");
     }
+    assert_eq!(
+        declaration(&generated, "parameter_tags_conflicts", "tag"),
+        Some(r#"TEXT COLLATE "pg_catalog"."C" NOT NULL CHECK ((tag <> ''::TEXT))"#)
+    );
     lease.close()?;
     Ok(())
 }

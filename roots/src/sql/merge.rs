@@ -31,11 +31,19 @@ fn rows_under(member: &Member, side: &str, namespace: &str, id: &str) -> String 
 
 /// Whether two sides hold the same row beside their root, in one organization.
 fn matching(member: &Member, left: &str, right: &str) -> Vec<String> {
-    member
-        .rest
-        .iter()
-        .map(String::as_str)
-        .chain(ORGANIZATION)
+    let rest = member.rest.iter().map(String::as_str);
+    same(member, rest.chain(ORGANIZATION), left, right)
+}
+
+/// Each of `columns` compared between two sides.
+fn same<'column>(
+    member: &Member,
+    columns: impl IntoIterator<Item = &'column str>,
+    left: &str,
+    right: &str,
+) -> Vec<String> {
+    columns
+        .into_iter()
         .map(|column| {
             let side = |side| member.comparable(column, of(side)(column));
             format!("{} = {}", side(left), side(right))
@@ -138,6 +146,74 @@ fn followers<'root>(
         .filter(|(_, _, follows)| follows.target == member.name)
 }
 
+/// The key `follows` of `row` onto `target_row`.
+fn names(follows: &Follows, row: &str, target_row: &str) -> String {
+    follows
+        .pairs
+        .iter()
+        .map(|(host, target)| {
+            referenced(
+                &follows.own_equality,
+                host,
+                &of(row)(host),
+                &of(target_row)(target),
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" AND ")
+}
+
+/// Whether the row `matched` is outside the rows of `side` that `seed` selects
+/// and those a key within the table leads to from them, one after another.
+/// `step` joins a row `reached` to the row `next` a key leads to.
+fn outside(
+    member: &Member,
+    side: &str,
+    seed: &str,
+    step: impl Fn(&Follows) -> String,
+    matched: &str,
+) -> String {
+    let table = relation(&member.name);
+    let key = |alias: &str| {
+        member
+            .rest
+            .iter()
+            .map(|column| of(alias)(column))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let rest = || member.rest.iter().map(String::as_str);
+    let rows_of_side = |alias: &str| {
+        rows_under(
+            member,
+            alias,
+            &format!("{side}_namespace_id"),
+            &format!("{side}_id"),
+        )
+    };
+    let steps = member
+        .within
+        .iter()
+        .map(|follows| format!("({})", step(follows)))
+        .collect::<Vec<_>>()
+        .join(" OR ");
+    format!(
+        "NOT EXISTS (SELECT 1 FROM (WITH RECURSIVE reach ({}) AS (
+      SELECT {} FROM {table} {side} WHERE {seed}
+      UNION SELECT {} FROM reach, {table} next WHERE {} AND EXISTS (
+        SELECT 1 FROM {table} reached WHERE {} AND {} AND {} AND ({steps}))
+    ) SELECT * FROM reach) held WHERE {})",
+        list(&member.rest),
+        key(side),
+        key("next"),
+        rows_of_side("next"),
+        rows_of_side("reached"),
+        same(member, rest(), "reached", "reach").join(" AND "),
+        same(member, ORGANIZATION, "reached", "next").join(" AND "),
+        same(member, rest(), "held", matched).join(" AND "),
+    )
+}
+
 /// Writes one statement of the merge, run only when it has rows to write, since
 /// a caller may lack the privilege it never needs. Row security that hides a
 /// row from the write leaves the count short.
@@ -192,6 +268,12 @@ fn update(out: &mut String, root: &RootModel, member: &Member) {
             let target = written_before(root, member, follows)?;
             Some(reference_taken(member, target, follows))
         })
+        .chain(
+            member
+                .within
+                .iter()
+                .map(|follows| reference_taken(member, member, follows)),
+        )
         .collect();
     let taken = |column: &str| taken(member, &references, column);
     // Each written column beside the data column that decides whether it is taken.
@@ -316,7 +398,7 @@ fn reference_taken<'member>(
     } else {
         ("named", "theirs")
     };
-    let mut absent = Vec::new();
+    let mut nullable = Vec::new();
     let mut conditions = Vec::new();
     for (host, column) in &follows.pairs {
         let value = if *host == member.root_key[0] {
@@ -330,7 +412,7 @@ fn reference_taken<'member>(
                 .iter()
                 .any(|column| column.name == *host && column.nullable)
             {
-                absent.push(format!("{value} IS NULL"));
+                nullable.push(value.clone());
             }
             value
         };
@@ -341,6 +423,12 @@ fn reference_taken<'member>(
             &value,
         ));
     }
+    // A key with a column holding nothing references no row.
+    let absent = match nullable.as_slice() {
+        [] => None,
+        [column] => Some(format!("{column} IS NULL")),
+        columns => Some(format!("num_nulls({}) > 0", columns.join(", "))),
+    };
     let table = relation(&follows.target);
     let mut tables = format!("{table} {named}");
     if !repeated.is_empty() {
@@ -358,22 +446,20 @@ fn reference_taken<'member>(
         .into_iter()
         .map(|(host, column)| {
             let held = format!("(SELECT followed.{} {found})", ident(column));
-            let value = if absent.is_empty() {
-                held
-            } else {
-                format!(
-                    "CASE WHEN {} THEN theirs.{} ELSE {held} END",
-                    absent.join(" OR "),
+            let value = match &absent {
+                None => held,
+                Some(absent) => format!(
+                    "CASE WHEN {absent} THEN theirs.{} ELSE {held} END",
                     ident(host)
-                )
+                ),
             };
             (host.as_str(), value)
         })
         .collect();
-    absent.push(format!("EXISTS (SELECT 1 {found})"));
+    let exists = format!("EXISTS (SELECT 1 {found})");
     Reference {
         follows,
-        found: absent.join(" OR "),
+        found: absent.map_or_else(|| exists.clone(), |absent| format!("{absent} OR {exists}")),
         repeated,
     }
 }
@@ -401,14 +487,12 @@ fn insert(out: &mut String, root: &RootModel, member: &Member) {
             (name, value)
         })
         .collect();
-    let mut added = format!(
-        "FROM {table} theirs WHERE {}
-    AND NOT EXISTS ({})
-    AND NOT EXISTS ({})",
+    let absent = format!(
+        "{}\n    AND NOT EXISTS ({})",
         rows_of(member, "theirs"),
-        lookup(member, "base", "theirs"),
         lookup(member, "ours", "theirs")
     );
+    let mut added = format!("NOT EXISTS ({})", lookup(member, "base", "theirs"));
     // A row whose referenced row ours deleted waits for that row, which diverges.
     for follows in &member.follows {
         let Some(target) = written_before(root, member, follows) else {
@@ -422,6 +506,22 @@ fn insert(out: &mut String, root: &RootModel, member: &Member) {
             }
         }
     }
+    let waiting = added;
+    let mut added = format!("{absent}\n    AND {waiting}");
+    // A row under one that stays out stays out with it.
+    if !member.within.is_empty() {
+        let out_of_ours = format!("{absent}\n    AND NOT ({waiting})");
+        let under = |follows: &Follows| {
+            format!(
+                "{} AND NOT EXISTS ({})",
+                names(follows, "next", "reached"),
+                lookup(member, "ours", "next")
+            )
+        };
+        let placed = outside(member, "theirs", &out_of_ours, under, "theirs");
+        write!(added, "\n    AND {placed}").expect("writing a string succeeds");
+    }
+    let added = format!("FROM {table} theirs WHERE {added}");
     counted(
         out,
         member,
@@ -456,25 +556,23 @@ fn delete(out: &mut String, root: &RootModel, member: &Member) {
         write!(conditions, "\n    AND {unchanged}").expect("writing a string succeeds");
     }
     for (_, follower, follows) in followers(root, member) {
-        let pairs: Vec<String> = follows
-            .pairs
-            .iter()
-            .map(|(host, target)| {
-                referenced(
-                    &follows.own_equality,
-                    host,
-                    &of("follower")(host),
-                    &of("ours")(target),
-                )
-            })
-            .collect();
         write!(
             conditions,
             "\n    AND NOT EXISTS (SELECT 1 FROM {} follower WHERE {})",
             relation(&follower.name),
-            pairs.join(" AND ")
+            names(follows, "follower", "ours")
         )
         .expect("writing a string succeeds");
+    }
+    // A row under a kept one of its own table keeps the row it names.
+    if !member.within.is_empty() {
+        let kept = format!(
+            "{} AND NOT EXISTS (SELECT 1 FROM {table} base WHERE {conditions})",
+            rows_of(member, "ours")
+        );
+        let above = |follows: &Follows| names(follows, "reached", "next");
+        let released = outside(member, "ours", &kept, above, "ours");
+        write!(conditions, "\n    AND {released}").expect("writing a string succeeds");
     }
     counted(
         out,
@@ -537,10 +635,13 @@ fn compared(root: &RootModel, position: usize) -> String {
         .collect();
     // A row and the rows under it are matched by columns that may be outside their keys.
     let followed = followers(root, member)
-        .flat_map(|(_, _, follows)| follows.pairs.iter().map(|(_, target)| target));
+        .map(|(_, _, follows)| follows)
+        .chain(&member.within)
+        .flat_map(|follows| follows.pairs.iter().map(|(_, target)| target));
     let referencing = member
         .follows
         .iter()
+        .chain(&member.within)
         .flat_map(|follows| follows.pairs.iter().map(|(host, _)| host));
     for column in followed.chain(referencing) {
         if !read.contains(&column.as_str()) && !member.root_key.contains(column) {
@@ -620,6 +721,16 @@ fn cells(root: &RootModel, member: &Member, left: &str, right: &str) -> Option<S
     own.then(|| format!("({}) {DIFFERS} ({})", side(left), side(right)))
 }
 
+/// All of `conditions`, after `first`.
+fn all(first: &str, conditions: impl IntoIterator<Item = String>) -> String {
+    let mut joined = first.to_owned();
+    for condition in conditions {
+        joined.push_str(" AND ");
+        joined.push_str(&condition);
+    }
+    joined
+}
+
 /// Any of `conditions`, after `first`.
 fn or(first: &str, conditions: impl IntoIterator<Item = String>) -> String {
     let mut joined = first.to_owned();
@@ -648,6 +759,142 @@ fn merged(member: &Member, column: &str) -> String {
     }
 }
 
+/// The columns of `follows` beside the root, compared as `host_value` and
+/// `target_value` write them.
+fn follows_beside_root(
+    member: &Member,
+    follows: &Follows,
+    host_value: impl Fn(&str) -> String,
+    target_value: impl Fn(&str) -> String,
+) -> Vec<String> {
+    follows
+        .pairs
+        .iter()
+        .filter(|(host, _)| !member.root_key.contains(host))
+        .map(|(host, target)| {
+            referenced(
+                &follows.own_equality,
+                host,
+                &host_value(host),
+                &target_value(target),
+            )
+        })
+        .collect()
+}
+
+/// The rows of one table with whether they stay in ours, and whether theirs
+/// wants the ones ours deleted.
+fn decided(root: &RootModel, position: usize) -> Vec<String> {
+    let member = &root.members[position];
+    let of_ours = |column: &str| of("compared")(&format!("o_{column}"));
+    let followed = followers(root, member).map(|(other, follower, follows)| {
+        format!(
+            "EXISTS (SELECT 1 FROM decided_{other} held WHERE {})",
+            all(
+                "held.stays",
+                follows_beside_root(follower, follows, |host| merged(follower, host), of_ours)
+            )
+        )
+    });
+    let stays = or(
+        "base_present IS NULL OR theirs_present IS TRUE",
+        cells(root, member, "o", "b").into_iter().chain(followed),
+    );
+    let under = followers(root, member).chain(
+        member
+            .within
+            .iter()
+            .map(|follows| (position, member, follows)),
+    );
+    let wanted: Vec<String> = cells(root, member, "t", "b")
+        .into_iter()
+        .chain(under.map(|(other, follower, follows)| {
+            format!(
+                "EXISTS (SELECT 1 FROM compared_{other} held WHERE {})",
+                all(
+                    &format!(
+                        "held.theirs_present AND ({})",
+                        or("held.base_present IS NULL", cells(root, follower, "t", "b"))
+                    ),
+                    follows_beside_root(
+                        follower,
+                        follows,
+                        |host| of("held")(&format!("t_{host}")),
+                        |target| of("compared")(&format!("t_{target}")),
+                    )
+                )
+            )
+        }))
+        .collect();
+    let wanted = if wanted.is_empty() {
+        String::new()
+    } else {
+        format!(",\n      {} AS wanted", wanted.join(" OR "))
+    };
+    if member.within.is_empty() {
+        return vec![format!(
+            "decided_{position} AS (
+    SELECT compared.*, ours_present IS TRUE AND ({stays}) AS stays{wanted}
+    FROM compared_{position} compared
+  )"
+        )];
+    }
+    kept_within(member, position, &stays, &wanted)
+}
+
+/// The decided rows of a table with keys onto itself. A row that stays keeps
+/// the row it names there, and that one the next.
+fn kept_within(member: &Member, position: usize, stays: &str, wanted: &str) -> Vec<String> {
+    let of_ours = |column: &str| of("compared")(&format!("o_{column}"));
+    let key = |alias: &str| {
+        member
+            .rest
+            .iter()
+            .map(|column| of(alias)(&format!("o_{column}")))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let matched = |left: &str, right: &str| {
+        member
+            .rest
+            .iter()
+            .map(|column| {
+                let side = |side: &str| member.comparable(column, of(side)(&format!("o_{column}")));
+                format!("{} = {}", side(left), side(right))
+            })
+            .collect::<Vec<_>>()
+            .join(" AND ")
+    };
+    let steps = member
+        .within
+        .iter()
+        .map(|follows| {
+            let pairs = follows_beside_root(member, follows, |host| merged(member, host), of_ours);
+            format!("({})", pairs.join(" AND "))
+        })
+        .collect::<Vec<_>>()
+        .join(" OR ");
+    vec![
+        format!(
+            "kept_{position} AS (
+    SELECT {} FROM compared_{position} compared WHERE ours_present AND ({stays})
+    UNION SELECT {} FROM kept_{position} kept, compared_{position} held, compared_{position} compared
+    WHERE {} AND compared.ours_present AND ({steps})
+  )",
+            key("compared"),
+            key("compared"),
+            matched("held", "kept"),
+        ),
+        format!(
+            "decided_{position} AS (
+    SELECT compared.*, EXISTS (SELECT 1 FROM kept_{position} kept WHERE {}) AS stays{wanted}
+    FROM compared_{position} compared
+  )",
+            matched("kept", "compared"),
+        ),
+    ]
+}
+
 fn divergences(out: &mut String, request: &Request<'_>) {
     let root = request.root;
     let function = request.function("divergences_");
@@ -660,75 +907,9 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$"
     );
     let mut items = Vec::new();
     // A follower comes after the table it follows, so in reverse each table finds its followers decided.
-    for (position, member) in root.members.iter().enumerate().rev() {
+    for position in (0..root.members.len()).rev() {
         items.push(compared(root, position));
-        let followed: Vec<String> = followers(root, member)
-            .map(|(other, follower, follows)| {
-                let pairs: Vec<String> = follows
-                    .pairs
-                    .iter()
-                    .filter(|(host, _)| !follower.root_key.contains(host))
-                    .map(|(host, target)| {
-                        referenced(
-                            &follows.own_equality,
-                            host,
-                            &merged(follower, host),
-                            &of("compared")(&format!("o_{target}")),
-                        )
-                    })
-                    .collect();
-                format!(
-                    "EXISTS (SELECT 1 FROM decided_{other} held WHERE held.stays{})",
-                    pairs
-                        .iter()
-                        .map(|pair| format!(" AND {pair}"))
-                        .collect::<Vec<_>>()
-                        .concat()
-                )
-            })
-            .collect();
-        let stays = or(
-            "base_present IS NULL OR theirs_present IS TRUE",
-            cells(root, member, "o", "b").into_iter().chain(followed),
-        );
-        let wanted: Vec<String> = followers(root, member)
-            .map(|(other, follower, follows)| {
-                let pairs = follows
-                    .pairs
-                    .iter()
-                    .filter(|(host, _)| !follower.root_key.contains(host))
-                    .map(|(host, target)| {
-                        let pair = referenced(
-                            &follows.own_equality,
-                            host,
-                            &of("held")(&format!("t_{host}")),
-                            &of("compared")(&format!("t_{target}")),
-                        );
-                        format!(" AND {pair}")
-                    })
-                    .collect::<Vec<_>>()
-                    .concat();
-                format!(
-                    "EXISTS (SELECT 1 FROM compared_{other} held WHERE held.theirs_present AND ({}){pairs})",
-                    or("held.base_present IS NULL", cells(root, follower, "t", "b"))
-                )
-            })
-            .collect();
-        let wanted: Vec<String> = cells(root, member, "t", "b")
-            .into_iter()
-            .chain(wanted)
-            .collect();
-        let wanted = if wanted.is_empty() {
-            String::new()
-        } else {
-            format!(",\n      {} AS wanted", wanted.join(" OR "))
-        };
-        items.push(format!(
-            "decided_{position} AS (
-    SELECT compared.*, ours_present IS TRUE AND ({stays}) AS stays{wanted}
-    FROM compared_{position} compared
-  )"
-        ));
+        items.extend(decided(root, position));
     }
     let answers: Vec<String> = root
         .members
@@ -739,7 +920,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$"
         .collect();
     push!(
         out,
-        "  WITH {}\n{}\n$$;",
+        "  WITH RECURSIVE {}\n{}\n$$;",
         items.join(",\n  "),
         answers.join("\n  UNION ALL\n")
     );
@@ -776,8 +957,9 @@ fn answer(root: &RootModel, position: usize, member: &Member) -> String {
     let table = literal(&member.name.1);
     let mut answers = Vec::new();
     if member.role != Role::Root {
-        let wanted =
-            root.own_data(member).next().is_some() || followers(root, member).next().is_some();
+        let wanted = root.own_data(member).next().is_some()
+            || followers(root, member).next().is_some()
+            || !member.within.is_empty();
         let dropped = "theirs_present IS NULL AND stays";
         let diverges = if wanted {
             format!("(({dropped}) OR (ours_present IS NULL AND theirs_present AND wanted))")
@@ -1055,6 +1237,12 @@ fn record(root: &RootModel, member: &Member) -> String {
         .chain(
             followers(root, member)
                 .map(|(_, follower, follows)| added_under(root, follower, follows)),
+        )
+        .chain(
+            member
+                .within
+                .iter()
+                .map(|follows| added_under(root, member, follows)),
         )
         .collect();
     if !wanted.is_empty() {

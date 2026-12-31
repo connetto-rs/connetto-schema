@@ -228,6 +228,8 @@ pub(crate) struct Member {
     /// The foreign keys onto rows of the same root in other copied tables, the
     /// root aside.
     pub(crate) follows: Vec<Follows>,
+    /// The foreign keys onto rows of the same root in the table itself.
+    pub(crate) within: Vec<Follows>,
 }
 
 impl Member {
@@ -1271,11 +1273,11 @@ fn member(
         .collect();
     let references = references(table, &data);
     let referenced_archive = referenced_archive(table, archive.difference(&own_archive), &data);
-    let follows = table
+    let (within, follows) = table
         .foreign_keys
         .iter()
         .filter(|key| {
-            key.target != table.name
+            (key.target != table.name || !rest.is_empty())
                 && kept
                     .get(&key.target)
                     .is_some_and(|(role, target_root_key, _)| {
@@ -1287,7 +1289,7 @@ fn member(
             pairs: key.pairs.clone(),
             own_equality: key.own_equality.clone(),
         })
-        .collect();
+        .partition(|follows| follows.target == table.name);
     Member {
         name: table.name.clone(),
         role,
@@ -1311,5 +1313,6 @@ fn member(
         update_targets: table.update_targets.clone(),
         updatable: table.updatable.clone(),
         follows,
+        within,
     }
 }

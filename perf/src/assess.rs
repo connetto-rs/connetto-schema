@@ -35,6 +35,9 @@ pub enum Assertion {
     /// No nested statement rescans a transition table once per row of the
     /// other side of a nested loop.
     NoTransitionLoop,
+    /// The median round trip of a known query stays within the limit its file
+    /// sets.
+    WithinLimit,
 }
 
 impl Assertion {
@@ -50,6 +53,7 @@ impl Assertion {
             Self::RefusalNoDearer => "2b",
             Self::NoArrayWalk => "6",
             Self::NoTransitionLoop => "7",
+            Self::WithinLimit => "8",
         }
     }
 }

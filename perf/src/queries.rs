@@ -10,15 +10,24 @@
 //! A `-- warm:` line names a statement the persona runs first in the same
 //! transaction, uncounted and with the reachable anchors, so the plans
 //! PL/pgSQL caches from it carry over to the measured statement.
+//!
+//! A `-- limit: 250 ms` line bounds the median round trip of the statement,
+//! the checks deferred to its commit included, in every variant on every
+//! database.
 
 use std::{
     fs,
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 use serde::Serialize;
 
-use crate::{database::literal, error::Error, generate::Anchor};
+use crate::{
+    database::literal,
+    error::{Error, QueryFileError},
+    generate::Anchor,
+};
 
 /// What a known query does, which decides how its cost may grow.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -92,6 +101,15 @@ pub struct Query {
     pub template: String,
     /// The statement run uncounted before the measured one.
     pub warm: Option<String>,
+    /// The longest median round trip the statement may take.
+    pub limit: Option<Duration>,
+}
+
+fn parse_limit(text: &str) -> Result<Duration, QueryFileError> {
+    text.strip_suffix("ms")
+        .and_then(|number| number.trim().parse().ok())
+        .map(Duration::from_millis)
+        .ok_or_else(|| QueryFileError::Limit(text.to_owned()))
 }
 
 impl Query {
@@ -110,13 +128,14 @@ impl Query {
             .and_then(|stem| stem.to_str())
             .unwrap_or_default()
             .to_owned();
-        Self::parse(&name, &text).map_err(|message| Error::QueryFile {
+        Self::parse(&name, &text).map_err(|source| Error::QueryFile {
             path: path.to_owned(),
-            message,
+            source,
         })
     }
 
-    fn parse(name: &str, text: &str) -> Result<Self, String> {
+    fn parse(name: &str, text: &str) -> Result<Self, QueryFileError> {
+        let mut limit = None;
         let mut persona = None;
         let mut class = None;
         let mut warm = None;
@@ -127,8 +146,10 @@ impl Query {
             } else if let Some(value) = line.strip_prefix("-- class:") {
                 class = Some(
                     Class::parse(value.trim())
-                        .ok_or_else(|| format!("unknown class {}", value.trim()))?,
+                        .ok_or_else(|| QueryFileError::UnknownClass(value.trim().to_owned()))?,
                 );
+            } else if let Some(value) = line.strip_prefix("-- limit:") {
+                limit = Some(parse_limit(value.trim())?);
             } else if let Some(value) = line.strip_prefix("-- warm:") {
                 warm = Some(value.trim().trim_end_matches(';').trim().to_owned());
             } else {
@@ -142,14 +163,15 @@ impl Query {
             .trim()
             .to_owned();
         if template.is_empty() {
-            return Err("no statement".to_owned());
+            return Err(QueryFileError::NoStatement);
         }
         Ok(Self {
             name: name.to_owned(),
-            persona: persona.ok_or("no `-- persona:` line")?,
-            class: class.ok_or("no `-- class:` line")?,
+            persona: persona.ok_or(QueryFileError::NoPersona)?,
+            class: class.ok_or(QueryFileError::NoClass)?,
             template,
             warm,
+            limit,
         })
     }
 
@@ -201,7 +223,7 @@ impl Query {
                 .map(|end| start + end)
                 .ok_or_else(|| Error::QueryFile {
                     path: PathBuf::from(&self.name),
-                    message: "unclosed placeholder".to_owned(),
+                    source: QueryFileError::UnclosedPlaceholder,
                 })?;
             let name = &rest[start + 1..end];
             let anchor = anchors
@@ -254,8 +276,10 @@ pub fn read_all(directories: &[PathBuf]) -> Result<Vec<Query>, Error> {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::{Class, Query, Variant};
-    use crate::generate::Anchor;
+    use crate::{error::QueryFileError, generate::Anchor};
 
     #[test]
     fn placeholders_become_quoted_anchor_values_per_variant() {
@@ -293,6 +317,24 @@ mod tests {
             "SELECT * FROM resources\nWHERE namespace_id = 'other' AND id = 'b''c'"
         );
         assert!(query.statement(Variant::Reachable, &[]).is_err());
+    }
+
+    #[test]
+    fn a_limit_is_read_in_milliseconds_and_refused_in_anything_else() {
+        let limited = |limit: &str| {
+            Query::parse(
+                "x",
+                &format!("-- persona: a\n-- class: reach read\n-- limit: {limit}\nSELECT 1"),
+            )
+            .map(|query| query.limit)
+        };
+        assert_eq!(limited("250 ms"), Ok(Some(Duration::from_millis(250))));
+        for refused in ["250", "1 s", "ms", "-1 ms"] {
+            assert_eq!(
+                limited(refused),
+                Err(QueryFileError::Limit(refused.to_owned()))
+            );
+        }
     }
 
     #[test]

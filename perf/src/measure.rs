@@ -4,7 +4,7 @@
 //! triggers touched, exactly.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fmt::Write as _,
     time::{Duration, Instant},
 };
@@ -31,10 +31,11 @@ pub struct Measurement {
     pub sequential_tuples: BTreeMap<String, u64>,
     /// Sequential scans per relation.
     pub sequential_scans: BTreeMap<String, u64>,
-    /// Calls per function of `authz`, `authz_private` and `authz_write`.
+    /// Calls per function of the helper schemas.
     pub calls: BTreeMap<String, u64>,
     /// The `EXPLAIN (ANALYZE, FORMAT JSON)` plan of the statement.
     pub plan: Option<serde_json::Value>,
+    /// The time of the statement and of the checks deferred to its commit.
     #[serde(skip)]
     pub elapsed: Duration,
 }
@@ -94,10 +95,14 @@ pub struct Run {
     pub nested: Vec<String>,
 }
 
+/// The helper schemas of connetto-schema.
+const HELPER_SCHEMAS: [&str; 3] = ["authz", "authz_private", "authz_write"];
+
 /// A connection measuring statements, with the wrapper definitions of its
 /// database prepared once.
 pub struct Session {
     pub connection: Connection,
+    helper_schemas: Vec<String>,
     wrappers: Option<String>,
 }
 
@@ -113,22 +118,32 @@ WHERE class.relkind IN ('r', 'p', 'm')
   AND namespace.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast', 'reach', 'perf')";
 
 const SNAPSHOT_CALLS: &str = "
-SELECT function.oid::regprocedure::text, coalesce(pg_stat_get_xact_function_calls(function.oid), 0)
+SELECT format('%I.%I(%s)', namespace.nspname, function.proname, replace(oidvectortypes(function.proargtypes), ', ', ',')),
+  coalesce(pg_stat_get_xact_function_calls(function.oid), 0)
 FROM pg_proc function JOIN pg_namespace namespace ON namespace.oid = function.pronamespace
-WHERE namespace.nspname IN ('authz', 'authz_private', 'authz_write')";
+WHERE namespace.nspname = ANY ($1)
+  AND NOT EXISTS (SELECT FROM pg_depend member
+    WHERE member.classid = 'pg_proc'::regclass AND member.objid = function.oid AND member.deptype = 'e')";
 
 type Snapshot = (BTreeMap<String, (u64, u64, u64)>, BTreeMap<String, u64>);
 
 impl Session {
-    /// A session on `connection`.
+    /// A session on `connection`, counting the calls and builds of the helpers
+    /// in the schemas of connetto-schema and in `further_schemas`.
     ///
     /// # Errors
     ///
     /// Returns the error loading `auto_explain`.
-    pub fn new(mut connection: Connection) -> Result<Self, Error> {
+    pub fn new(mut connection: Connection, further_schemas: &[String]) -> Result<Self, Error> {
         connection.client.batch_execute("LOAD 'auto_explain'")?;
+        let helper_schemas: BTreeSet<String> = HELPER_SCHEMAS
+            .into_iter()
+            .map(str::to_owned)
+            .chain(further_schemas.iter().cloned())
+            .collect();
         Ok(Self {
             connection,
+            helper_schemas: helper_schemas.into_iter().collect(),
             wrappers: None,
         })
     }
@@ -210,7 +225,7 @@ impl Session {
             transaction.batch_execute(warm)?;
             transaction.batch_execute("RESET ROLE")?;
         }
-        let before = snapshot(&mut transaction)?;
+        let before = snapshot(&mut transaction, &self.helper_schemas)?;
         transaction.batch_execute(persona.set_role_statement())?;
         transaction.batch_execute("SAVEPOINT measured")?;
         let started = Instant::now();
@@ -218,7 +233,6 @@ impl Session {
             &format!("EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) {statement}"),
             &[],
         );
-        let elapsed = started.elapsed();
         // Deferred constraints are checked after the statement, as a commit
         // checks them, so a grantee subtype finds the grantee row its own
         // trigger wrote.
@@ -227,6 +241,7 @@ impl Session {
                 .batch_execute("SET CONSTRAINTS ALL IMMEDIATE")
                 .map(|()| row)
         });
+        let elapsed = started.elapsed();
         let (plan, error) = match outcome {
             Ok(row) => (Some(row.get::<_, serde_json::Value>(0)), None),
             Err(error) => {
@@ -242,7 +257,7 @@ impl Session {
             }
         };
         transaction.batch_execute("RESET ROLE")?;
-        let after = snapshot(&mut transaction)?;
+        let after = snapshot(&mut transaction, &self.helper_schemas)?;
         transaction.rollback()?;
 
         let measurement = Measurement {
@@ -265,28 +280,35 @@ impl Session {
         Ok(run)
     }
 
-    /// Statements replacing every set-returning helper of `authz` and
-    /// `authz_private` with a wrapper that calls a copy of it and reports the
-    /// call, its arguments and the rows it returned.
+    /// Statements replacing every set-returning definer helper of the helper
+    /// schemas with a wrapper that calls a copy of it and reports the call,
+    /// its arguments and the rows it returned.
     fn prepare_wrappers(&mut self) -> Result<(), Error> {
         if self.wrappers.is_some() {
             return Ok(());
         }
         let rows = self.connection.client.query(
-            "SELECT function.pronamespace::regnamespace::text, function.proname, pg_get_functiondef(function.oid),
+            "SELECT quote_ident(namespace.nspname), quote_ident(function.proname), pg_get_functiondef(function.oid),
                pg_get_function_arguments(function.oid), pg_get_function_identity_arguments(function.oid),
                pg_get_function_result(function.oid), function.proisstrict, function.prorows::bigint,
-               function.pronargs::integer
-             FROM pg_proc function
-             WHERE function.pronamespace IN ('authz'::regnamespace, 'authz_private'::regnamespace)
-               AND function.proretset
-             ORDER BY 1, function.proname",
-            &[],
+               function.pronargs::integer, quote_ident(pg_get_userbyid(function.proowner)),
+               CASE function.provolatile WHEN 'i' THEN 'IMMUTABLE' WHEN 's' THEN 'STABLE' ELSE 'VOLATILE' END,
+               quote_ident('perf_' || namespace.nspname)
+             FROM pg_proc function JOIN pg_namespace namespace ON namespace.oid = function.pronamespace
+             WHERE namespace.nspname = ANY ($1) AND function.proretset AND function.prosecdef
+               AND NOT EXISTS (SELECT FROM pg_depend member
+                 WHERE member.classid = 'pg_proc'::regclass AND member.objid = function.oid AND member.deptype = 'e')
+             ORDER BY 1, function.proname, function.oid",
+            &[&self.helper_schemas],
         )?;
-        let mut wrappers = String::from(
-            "CREATE SCHEMA perf_authz; GRANT USAGE ON SCHEMA perf_authz TO PUBLIC;
-CREATE SCHEMA perf_authz_private; GRANT USAGE ON SCHEMA perf_authz_private TO PUBLIC;\n",
-        );
+        let mut wrappers = String::new();
+        for schema in &self.helper_schemas {
+            let _ = writeln!(
+                wrappers,
+                "CREATE SCHEMA {copies}; GRANT USAGE ON SCHEMA {copies} TO PUBLIC;",
+                copies = quote(&format!("perf_{schema}"))
+            );
+        }
         for row in &rows {
             let schema: String = row.get(0);
             let name: String = row.get(1);
@@ -297,13 +319,14 @@ CREATE SCHEMA perf_authz_private; GRANT USAGE ON SCHEMA perf_authz_private TO PU
             let strict: bool = row.get(6);
             let estimate: i64 = row.get(7);
             let count: i32 = row.get(8);
-            let original = format!("perf_{schema}");
+            let owner: String = row.get(9);
+            let volatility: String = row.get(10);
+            let original: String = row.get(11);
             let copy = definition.replacen(
                 &format!("FUNCTION {schema}."),
                 &format!("FUNCTION {original}."),
                 1,
             );
-            let quoted = quote(&name);
             let reported_name = literal(&format!("{schema}.{name}"));
             let positions: Vec<String> =
                 (1..=count).map(|position| format!("${position}")).collect();
@@ -316,12 +339,12 @@ CREATE SCHEMA perf_authz_private; GRANT USAGE ON SCHEMA perf_authz_private TO PU
             let _ = write!(
                 wrappers,
                 "{copy};
-ALTER FUNCTION {original}.{quoted}({identity}) OWNER TO authz_owner;
-GRANT EXECUTE ON FUNCTION {original}.{quoted}({identity}) TO PUBLIC;
-CREATE OR REPLACE FUNCTION {schema}.{quoted}({arguments}) RETURNS {result} LANGUAGE plpgsql STABLE{strict} ROWS {estimate} AS $perf$
+ALTER FUNCTION {original}.{name}({identity}) OWNER TO {owner};
+GRANT EXECUTE ON FUNCTION {original}.{name}({identity}) TO PUBLIC;
+CREATE OR REPLACE FUNCTION {schema}.{name}({arguments}) RETURNS {result} LANGUAGE plpgsql {volatility}{strict} ROWS {estimate} AS $perf$
 DECLARE perf_rows bigint;
 BEGIN
-  RETURN QUERY SELECT * FROM {original}.{quoted}({passed});
+  RETURN QUERY SELECT * FROM {original}.{name}({passed});
   GET DIAGNOSTICS perf_rows = ROW_COUNT;
   RAISE NOTICE 'perf-build %', json_build_object('function', {reported_name}, 'arguments', json_build_array({reported}), 'rows', perf_rows);
 END
@@ -335,7 +358,10 @@ $perf$;
     }
 }
 
-fn snapshot(transaction: &mut postgres::Transaction<'_>) -> Result<Snapshot, Error> {
+fn snapshot(
+    transaction: &mut postgres::Transaction<'_>,
+    helper_schemas: &[String],
+) -> Result<Snapshot, Error> {
     let tuples = transaction
         .query(SNAPSHOT_TUPLES, &[])?
         .iter()
@@ -351,7 +377,7 @@ fn snapshot(transaction: &mut postgres::Transaction<'_>) -> Result<Snapshot, Err
         })
         .collect();
     let calls = transaction
-        .query(SNAPSHOT_CALLS, &[])?
+        .query(SNAPSHOT_CALLS, &[&helper_schemas])?
         .iter()
         .map(|row| (row.get::<_, String>(0), unsigned(row.get(1))))
         .collect();

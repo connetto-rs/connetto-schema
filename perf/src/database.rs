@@ -2,6 +2,8 @@
 //! since every statement is known only at run time.
 
 use std::{
+    borrow::Cow,
+    collections::{BTreeMap, btree_map::Entry},
     fmt::Write as _,
     io::Write as _,
     sync::Arc,
@@ -51,6 +53,15 @@ impl Connection {
     }
 }
 
+/// The schema revision a load writes to, against the one the generator was
+/// written for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Revision {
+    Current,
+    /// Generated tables and columns the schema lacks are left out.
+    Earlier,
+}
+
 /// The server a run uses and the prefix of every database it creates.
 #[derive(Clone, Debug)]
 pub struct Server {
@@ -66,10 +77,11 @@ impl Server {
         format!("{}_{}", self.prefix, pass.name())
     }
 
-    /// The name of the comparator database.
+    /// The name of the copy of the database of `pass` with every policy and
+    /// view in snapshot form.
     #[must_use]
-    pub fn comparator(&self) -> String {
-        format!("{}_comparator", self.prefix)
+    pub fn comparator(&self, pass: Pass) -> String {
+        format!("{}_comparator", self.database(pass))
     }
 
     /// Connects to `database`.
@@ -89,23 +101,6 @@ impl Server {
     pub fn create(&self, database: &str, template: &str) -> Result<(), Error> {
         let mut connection = self.connect("postgres")?;
         create(&mut connection.client, database, template)
-    }
-
-    /// Runs `measure` in a disposable physical copy of `template`.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error creating, measuring or removing the copy.
-    pub fn isolated<T>(
-        &self,
-        template: &str,
-        measure: impl FnOnce(Connection) -> Result<T, Error>,
-    ) -> Result<T, Error> {
-        let mut database =
-            self.measurement_copy(template, format!("{}_measurement", self.prefix))?;
-        let measured = measure(self.connect(database.name())?);
-        database.remove()?;
-        measured
     }
 
     /// Creates `name` as a physical copy of `template`, which is removed when
@@ -142,6 +137,7 @@ impl Server {
         sizes: crate::generate::Sizes,
         prepare: &str,
         extension: &dyn Extension,
+        revision: Revision,
     ) -> Result<(), Error> {
         let base = self.database(Pass::Base);
         progress::timed(format_args!("created {base}"), || {
@@ -169,7 +165,13 @@ impl Server {
                 })?;
             }
             let mut connection = self.connect(&database)?;
-            write(&mut connection.client, &generator, pass, extension)?;
+            write(
+                &mut connection.client,
+                &generator,
+                pass,
+                extension,
+                revision,
+            )?;
         }
         Ok(())
     }
@@ -273,17 +275,23 @@ fn audiences(client: &mut Client) -> Result<Audiences, Error> {
 
 /// Loads `pass` with the audit triggers off, records its personas and
 /// anchors, and freezes and analyzes the database.
+///
+/// Autovacuum is off, so the load analyzes what it wrote itself each time the
+/// number of batches doubles. The triggers otherwise keep the plans made for
+/// empty tables.
 fn write(
     client: &mut Client,
     generator: &Generator,
     pass: Pass,
     extension: &dyn Extension,
+    revision: Revision,
 ) -> Result<(), Error> {
     let triggers: Vec<(String, String)> = client
         .query(
             "SELECT trigger.tgrelid::regclass::text, quote_ident(trigger.tgname)
              FROM pg_trigger trigger JOIN pg_proc function ON function.oid = trigger.tgfoid
-             WHERE function.proname IN ('record_audit_event', 'record_resource_update_audit_events', 'record_platform_audit_event') AND NOT trigger.tgisinternal",
+             WHERE function.pronamespace = 'authz_write'::regnamespace
+               AND function.proname LIKE 'record\\_%audit\\_event%' AND NOT trigger.tgisinternal",
             &[],
         )?
         .iter()
@@ -298,9 +306,14 @@ fn write(
             })
     };
     client.batch_execute(&toggle("DISABLE"))?;
-    let (personas, anchors) = progress::timed(
+    let mut loader = Loader {
+        revision,
+        fits: BTreeMap::new(),
+        batches: 0,
+    };
+    let (mut personas, mut anchors) = progress::timed(
         format_args!("generated and loaded the {} data", pass.name()),
-        || generator.write(pass, extension, &mut |batch| copy(client, &batch)),
+        || generator.write(pass, extension, &mut |batch| loader.copy(client, &batch)),
     )?;
     let mut transaction = client.transaction()?;
     transaction.batch_execute(&format!(
@@ -317,6 +330,13 @@ fn write(
         past = literal(PAST),
     ))?;
     transaction.commit()?;
+    client.batch_execute("ANALYZE")?;
+    let (further_personas, further_anchors) =
+        progress::timed(format_args!("populated the {} data", pass.name()), || {
+            extension.populate(pass, generator, client)
+        })?;
+    personas.extend(further_personas);
+    anchors.extend(further_anchors);
     client.batch_execute(&toggle("ENABLE"))?;
     record(client, &personas, &anchors)?;
     progress::timed(
@@ -343,20 +363,116 @@ fn disable_maintenance(client: &mut Client) -> Result<(), Error> {
     Ok(())
 }
 
-fn copy(client: &mut Client, batch: &Batch) -> Result<(), Error> {
-    let mut transaction = client.transaction()?;
-    for (statement, rows, _) in batch.copies() {
-        let mut writer = transaction.copy_in(statement)?;
-        writer
-            .write_all(rows.as_bytes())
-            .map_err(|source| Error::Command {
-                command: statement.to_owned(),
-                source,
-            })?;
-        writer.finish()?;
+/// What of a `COPY` a schema has room for.
+enum Fit {
+    Whole,
+    Columns {
+        statement: String,
+        positions: Vec<usize>,
+    },
+    Nothing,
+}
+
+impl Fit {
+    /// Compares the columns `statement` lists with those of its table.
+    fn read(client: &mut Client, statement: &str) -> Result<Self, Error> {
+        let Some((table, columns)) = statement
+            .strip_prefix("COPY ")
+            .and_then(|rest| rest.split_once('('))
+            .and_then(|(table, rest)| Some((table.trim(), rest.split_once(')')?.0)))
+        else {
+            return Ok(Self::Whole);
+        };
+        let columns: Vec<&str> = columns.split(',').map(str::trim).collect();
+        let present: Vec<String> = client
+            .query(
+                "SELECT quote_ident(attname) FROM pg_attribute
+                 WHERE attrelid = to_regclass($1) AND attnum > 0 AND NOT attisdropped",
+                &[&table],
+            )?
+            .iter()
+            .map(|row| row.get(0))
+            .collect();
+        let positions: Vec<usize> = (0..columns.len())
+            .filter(|&position| present.iter().any(|column| column == columns[position]))
+            .collect();
+        if positions.is_empty() {
+            progress::line(format_args!("left out {table}, which the schema lacks"));
+            return Ok(Self::Nothing);
+        }
+        if positions.len() == columns.len() {
+            return Ok(Self::Whole);
+        }
+        let kept: Vec<&str> = positions
+            .iter()
+            .map(|&position| columns[position])
+            .collect();
+        progress::line(format_args!("loads only {} of {table}", kept.join(", ")));
+        Ok(Self::Columns {
+            statement: format!("COPY {table} ({}) FROM STDIN", kept.join(", ")),
+            positions,
+        })
     }
-    transaction.commit()?;
-    Ok(())
+}
+
+/// Copies the batches of one pass.
+struct Loader {
+    revision: Revision,
+    fits: BTreeMap<&'static str, Fit>,
+    batches: u32,
+}
+
+impl Loader {
+    fn copy(&mut self, client: &mut Client, batch: &Batch) -> Result<(), Error> {
+        if self.revision == Revision::Earlier {
+            for (statement, _, _) in batch.copies() {
+                if let Entry::Vacant(vacant) = self.fits.entry(statement) {
+                    vacant.insert(Fit::read(client, statement)?);
+                }
+            }
+        }
+        let mut transaction = client.transaction()?;
+        for (statement, rows, _) in batch.copies() {
+            let (statement, rows) = match self.fits.get(statement) {
+                None | Some(Fit::Whole) => (statement, Cow::Borrowed(rows)),
+                Some(Fit::Nothing) => continue,
+                Some(Fit::Columns {
+                    statement,
+                    positions,
+                }) => (statement.as_str(), Cow::Owned(columns(rows, positions))),
+            };
+            let mut writer = transaction.copy_in(statement)?;
+            writer
+                .write_all(rows.as_bytes())
+                .map_err(|source| Error::Command {
+                    command: statement.to_owned(),
+                    source,
+                })?;
+            writer.finish()?;
+        }
+        transaction.commit()?;
+        self.batches += 1;
+        if self.batches.is_power_of_two() {
+            client.batch_execute("ANALYZE")?;
+        }
+        Ok(())
+    }
+}
+
+/// The columns at `positions` of `COPY` text, whose values hold no bare tab.
+fn columns(rows: &str, positions: &[usize]) -> String {
+    let mut kept = String::with_capacity(rows.len());
+    for line in rows.lines() {
+        let values: Vec<&str> = line.split('\t').collect();
+        for (index, &position) in positions.iter().enumerate() {
+            if index > 0 {
+                kept.push('\t');
+            }
+            kept.push_str(values[position]);
+        }
+        kept.push('\n');
+    }
+    kept
 }
 
 fn record(client: &mut Client, personas: &[Persona], anchors: &[Anchor]) -> Result<(), Error> {

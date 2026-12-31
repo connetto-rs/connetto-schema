@@ -10,9 +10,9 @@ use std::{
 use serde::Serialize;
 
 use crate::{
-    assess::Failure,
+    assess::{Assertion, Failure},
     error::Error,
-    timing::{Latency, Outcome, Timing},
+    timing::{Latency, Timing},
 };
 
 /// One statement whose cost the check rejects.
@@ -65,6 +65,13 @@ pub struct KnownRun {
     pub failed: bool,
 }
 
+/// A known query that raised an error in one variant.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Broken {
+    pub source: String,
+    pub message: String,
+}
+
 /// Everything a run reports.
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct Report {
@@ -77,7 +84,7 @@ pub struct Report {
     pub notes: Vec<String>,
     pub known: Vec<KnownRun>,
     /// Known queries that raised an error, so the list needs fixing.
-    pub broken: Vec<String>,
+    pub broken: Vec<Broken>,
     pub smith: Vec<SmithRun>,
     /// The answer latency of each known query, variant and pass through
     /// row-level security.
@@ -92,6 +99,38 @@ impl Report {
             .join(format!("pg{}", self.major))
     }
 
+    /// Whether the run broke `failure` on `source`.
+    #[must_use]
+    pub fn breaks(&self, source: &str, failure: &Failure) -> bool {
+        self.findings
+            .iter()
+            .filter(|finding| finding.source == source)
+            .flat_map(|finding| &finding.failures)
+            .any(|broken| broken.matches(failure))
+    }
+
+    /// Whether `source` raised an error.
+    #[must_use]
+    pub fn is_broken(&self, source: &str) -> bool {
+        self.broken.iter().any(|broken| broken.source == source)
+    }
+
+    /// Adds the failures of `finding` to the finding of the same source, or
+    /// `finding` itself when the source has none.
+    pub fn fail(&mut self, finding: Finding) {
+        for run in &mut self.known {
+            run.failed |= run.source == finding.source;
+        }
+        match self
+            .findings
+            .iter_mut()
+            .find(|known| known.source == finding.source)
+        {
+            Some(known) => known.failures.extend(finding.failures),
+            None => self.findings.push(finding),
+        }
+    }
+
     /// Writes the report under `root` and returns its directory.
     ///
     /// # Errors
@@ -99,6 +138,16 @@ impl Report {
     /// Returns the first error writing a file.
     pub fn write(&self, root: &Path) -> Result<PathBuf, Error> {
         let directory = self.directory(root);
+        self.write_into(&directory)?;
+        Ok(directory)
+    }
+
+    /// Writes the report into `directory`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first error writing a file.
+    pub fn write_into(&self, directory: &Path) -> Result<(), Error> {
         for child in ["plans", "nested", "smith"] {
             create(&directory.join(child))?;
         }
@@ -136,7 +185,7 @@ impl Report {
                 &statements,
             )?;
         }
-        Ok(directory)
+        Ok(())
     }
 
     /// The findings as Markdown.
@@ -150,51 +199,12 @@ impl Report {
             self.findings.len()
         );
         for (index, finding) in self.findings.iter().enumerate() {
-            let _ = write!(
-                text,
-                "\n## {index}. {} as `{}`\n\n```sql\n{}\n```\n\n",
-                finding.source, finding.persona, finding.statement
-            );
-            for failure in &finding.failures {
-                let cleared = if failure.cleared_by.is_empty() {
-                    String::new()
-                } else {
-                    format!(" (cleared by {})", failure.cleared_by.join(", "))
-                };
-                let _ = writeln!(
-                    text,
-                    "- assertion {} on {}: {}{cleared}",
-                    failure.assertion.number(),
-                    failure.pass.name(),
-                    failure.detail
-                );
-            }
-            if let Some(comparison) = &finding.comparison {
-                let _ = writeln!(text, "- {comparison}");
-            }
-            let blamed = if finding.blamed.is_empty() {
-                "no single policy or view".to_owned()
-            } else {
-                finding.blamed.join(", ")
-            };
-            let _ = writeln!(text, "- blamed: {blamed}");
-            if let Some(helper) = &finding.helper {
-                let _ = writeln!(text, "- largest helper build: `{helper}`");
-            }
-            if let Some(node) = &finding.node {
-                let _ = writeln!(text, "- heaviest scan: {node}");
-            }
-            for note in &finding.notes {
-                let _ = writeln!(text, "- {note}");
-            }
-            if let Some(original) = &finding.original {
-                let _ = write!(text, "\nReduced from\n\n```sql\n{original}\n```\n");
-            }
+            section(&mut text, index, finding);
         }
         if !self.broken.is_empty() {
             text.push_str("\n## Broken known queries\n\n");
             for broken in &self.broken {
-                let _ = writeln!(text, "- {broken}");
+                let _ = writeln!(text, "- {}", broken.message);
             }
         }
         if !self.known.is_empty() {
@@ -240,19 +250,71 @@ impl Report {
     }
 }
 
+/// Appends the section of the finding at `index` to `text`.
+fn section(text: &mut String, index: usize, finding: &Finding) {
+    let _ = write!(
+        text,
+        "\n## {index}. {} as `{}`\n\n```sql\n{}\n```\n\n",
+        finding.source, finding.persona, finding.statement
+    );
+    for failure in &finding.failures {
+        let cleared = if failure.cleared_by.is_empty() {
+            String::new()
+        } else {
+            format!(" (cleared by {})", failure.cleared_by.join(", "))
+        };
+        let _ = writeln!(
+            text,
+            "- assertion {} on {}: {}{cleared}",
+            failure.assertion.number(),
+            failure.pass.name(),
+            failure.detail
+        );
+    }
+    if let Some(comparison) = &finding.comparison {
+        let _ = writeln!(text, "- {comparison}");
+    }
+    // A limit alone is never localized to a policy.
+    let localized = finding.failures.is_empty()
+        || finding
+            .failures
+            .iter()
+            .any(|failure| failure.assertion != Assertion::WithinLimit);
+    if localized {
+        let blamed = if finding.blamed.is_empty() {
+            "no single policy or view".to_owned()
+        } else {
+            finding.blamed.join(", ")
+        };
+        let _ = writeln!(text, "- blamed: {blamed}");
+    }
+    if let Some(helper) = &finding.helper {
+        let _ = writeln!(text, "- largest helper build: `{helper}`");
+    }
+    if let Some(node) = &finding.node {
+        let _ = writeln!(text, "- heaviest scan: {node}");
+    }
+    for note in &finding.notes {
+        let _ = writeln!(text, "- {note}");
+    }
+    if let Some(original) = &finding.original {
+        let _ = write!(text, "\nReduced from\n\n```sql\n{original}\n```\n");
+    }
+}
+
 /// Appends the table of `timings` to `text`, nothing when the run timed no
 /// answer.
 fn timings(text: &mut String, timings: &[Timing]) {
     if timings.is_empty() {
         return;
     }
-    text.push_str("\n## Answer latency\n\nMilliseconds per round trip over the timed samples.\n\n| query | pass | answer | RLS median | RLS p95 |\n|---|---|---|---|---|\n");
+    text.push_str("\n## Answer latency\n\nMilliseconds per round trip over the timed samples. A round trip includes the planning and the checks deferred to the commit.\n\n| query | pass | answer | RLS median | RLS p95 | planning median | deferred median |\n|---|---|---|---|---|---|---|\n");
     for timing in timings {
-        let answer = match &timing.outcome {
-            Outcome::Rows(rows) => format!("{rows} rows"),
-            Outcome::Refused(sqlstate) => format!("refused {sqlstate}"),
-            Outcome::TimedOut => "timed out".to_owned(),
+        let milliseconds = |figure: Option<f64>| {
+            figure.map_or_else(|| "-".to_owned(), |figure| format!("{figure:.2}"))
         };
+        let planning = milliseconds(timing.planning_ms);
+        let deferred = milliseconds(timing.deferred.as_ref().map(|latency| latency.median_ms));
         let (median, p95) = timing.rls.as_ref().map_or_else(
             || ("-".to_owned(), "-".to_owned()),
             |latency: &Latency| {
@@ -264,11 +326,12 @@ fn timings(text: &mut String, timings: &[Timing]) {
         );
         let _ = writeln!(
             text,
-            "| {} | {} | {answer} | {median} | {p95} |",
-            timing.source, timing.pass
+            "| {} | {} | {} | {median} | {p95} | {planning} | {deferred} |",
+            timing.source, timing.pass, timing.outcome
         );
     }
 }
+
 fn create(path: &Path) -> Result<(), Error> {
     fs::create_dir_all(path).map_err(|source| Error::File {
         path: path.to_owned(),
@@ -276,7 +339,7 @@ fn create(path: &Path) -> Result<(), Error> {
     })
 }
 
-fn write(path: &Path, contents: &str) -> Result<(), Error> {
+pub(crate) fn write(path: &Path, contents: &str) -> Result<(), Error> {
     fs::write(path, contents).map_err(|source| Error::File {
         path: path.to_owned(),
         source,

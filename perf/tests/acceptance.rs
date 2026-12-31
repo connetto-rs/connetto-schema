@@ -10,12 +10,20 @@ use std::{
 
 use connetto_schema_perf::{
     assess::{Assertion, TupleGrowth},
-    database::Server,
-    generate::{Core, Pass, Sizes},
+    database::{self, Revision, Server},
+    error::Error,
+    generate::{
+        Anchor, Core, Extension, Generator, Pass, Persona, Sizes,
+        copy::{Batch, Value},
+        organization::Organization,
+    },
+    measure::{Options, Session},
     report::{Finding, Report},
-    run::{Phase, Settings, run},
+    revision::{Base, Comparison},
+    run::{Phase, Settings, compare, run},
     smith::Smith,
 };
+use postgres::Client;
 
 /// Serializes loaders for the test's lifetime.
 fn loading() -> MutexGuard<'static, ()> {
@@ -36,21 +44,39 @@ fn check_large(
     queries: &[(&str, &str)],
     large_table_rows: f32,
 ) -> Report {
-    let url = std::env::var("PERF_DATABASE_URL")
-        .expect("PERF_DATABASE_URL names the server perf/run.sh test starts");
-    let directory = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(prefix);
+    let settings = Settings {
+        large_table_rows,
+        ..settings(prefix, prepare, queries)
+    };
+    run(&settings, &Core).expect("the check runs")
+}
+
+/// The server the tests share, with databases named after `prefix`.
+fn server(prefix: &str) -> Server {
+    Server {
+        url: std::env::var("PERF_DATABASE_URL")
+            .expect("PERF_DATABASE_URL names the server perf/run.sh test starts"),
+        prefix: prefix.to_owned(),
+        template: "schema_template".to_owned(),
+    }
+}
+
+/// Writes `queries` to a directory of their own named `name`.
+fn query_files(name: &str, queries: &[(&str, &str)]) -> PathBuf {
+    let directory = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
     let _ = fs::remove_dir_all(&directory);
     fs::create_dir_all(&directory).expect("the target directory is writable");
     for (name, text) in queries {
         fs::write(directory.join(format!("{name}.sql")), text)
             .expect("the target directory is writable");
     }
-    let settings = Settings {
-        server: Server {
-            url,
-            prefix: prefix.to_owned(),
-            template: "schema_template".to_owned(),
-        },
+    directory
+}
+
+/// A smoke-sized run of the known queries `queries` after `prepare`.
+fn settings(prefix: &str, prepare: &str, queries: &[(&str, &str)]) -> Settings {
+    Settings {
+        server: server(prefix),
         seed: 1,
         sizes: Sizes::smoke(),
         smith: Smith {
@@ -62,12 +88,12 @@ fn check_large(
         comparison_timeout: Duration::from_secs(1),
         known_timeout: Duration::from_secs(60),
         phase: Phase::Known,
-        queries: vec![directory],
-        large_table_rows,
+        queries: vec![query_files(prefix, queries)],
+        helper_schemas: Vec::new(),
+        large_table_rows: 10_000.0,
         reduce_budget: 0,
         prepare: prepare.to_owned(),
-    };
-    run(&settings, &Core).expect("the check runs")
+    }
 }
 
 fn finding<'a>(report: &'a Report, source: &str) -> Option<&'a Finding> {
@@ -101,18 +127,19 @@ const SHARE: &str = "-- persona: broad_admin\n-- class: single-row write\nUPDATE
 
 #[test]
 fn measurement_databases_are_removed_after_errors() {
-    let server = Server {
-        url: std::env::var("PERF_DATABASE_URL").expect("PERF_DATABASE_URL names the server"),
-        prefix: "perf_failed_measurement".to_owned(),
-        template: "schema_template".to_owned(),
-    };
-    let outcome = server.isolated(&server.template, |mut connection| {
+    let server = server("perf_failed_measurement");
+    let measure = || -> Result<(), Error> {
+        let copy = server.measurement_copy(
+            &server.template,
+            "perf_failed_measurement_measurement".to_owned(),
+        )?;
+        let mut connection = server.connect(copy.name())?;
         connection
             .client
             .batch_execute("SELECT missing_measurement_function()")?;
         Ok(())
-    });
-    assert!(outcome.is_err());
+    };
+    assert!(measure().is_err());
     let mut connection = server.connect("postgres").expect("database connects");
     let remains: bool = connection.client.query_one(
         "SELECT EXISTS (SELECT FROM pg_database WHERE datname = 'perf_failed_measurement_measurement')",
@@ -123,17 +150,17 @@ fn measurement_databases_are_removed_after_errors() {
 
 #[test]
 fn measurement_cleanup_reports_a_backend_exit_timeout() {
-    let server = Server {
-        url: std::env::var("PERF_DATABASE_URL").expect("PERF_DATABASE_URL names the server"),
-        prefix: "perf_retained_connection".to_owned(),
-        template: "schema_template".to_owned(),
-    };
-    let outcome = server.isolated(&server.template, Ok);
-    let failed = matches!(
-        outcome,
-        Err(connetto_schema_perf::error::Error::BackendExitTimeout { .. })
-    );
-    drop(outcome);
+    let server = server("perf_retained_connection");
+    let mut copy = server
+        .measurement_copy(
+            &server.template,
+            "perf_retained_connection_measurement".to_owned(),
+        )
+        .expect("the copy is created");
+    let retained = server.connect(copy.name()).expect("database connects");
+    let failed = matches!(copy.remove(), Err(Error::BackendExitTimeout { .. }));
+    drop(copy);
+    drop(retained);
     let mut administrator = server.connect("postgres").expect("database connects");
     let remains: bool = administrator
         .client
@@ -155,12 +182,8 @@ fn measurement_cleanup_reports_a_backend_exit_timeout() {
 fn loaded_tables_disable_background_maintenance() {
     let _loading = loading();
     let report = check("perf_maintenance", "", &[]);
-    assert_eq!(report.broken, [] as [String; 0]);
-    let server = Server {
-        url: std::env::var("PERF_DATABASE_URL").expect("PERF_DATABASE_URL names the server"),
-        prefix: "perf_maintenance".to_owned(),
-        template: "schema_template".to_owned(),
-    };
+    assert_eq!(report.broken, []);
+    let server = server("perf_maintenance");
     for pass in connetto_schema_perf::generate::Pass::ALL {
         let mut connection = server
             .connect(&server.database(pass))
@@ -201,15 +224,11 @@ fn reports_when_analyze_samples_instead_of_reading_every_row() {
 #[test]
 fn loaded_data_and_statistics_repeat_for_the_same_seed() {
     let _loading = loading();
-    let server = Server {
-        url: std::env::var("PERF_DATABASE_URL").expect("PERF_DATABASE_URL names the server"),
-        prefix: "perf_repeated_load".to_owned(),
-        template: "schema_template".to_owned(),
-    };
+    let server = server("perf_repeated_load");
     let mut previous = None;
     for _ in 0..2 {
         server
-            .load(7, Sizes::smoke(), "", &Core)
+            .load(7, Sizes::smoke(), "", &Core, Revision::Current)
             .expect("data loads");
         let mut state = Vec::new();
         for pass in connetto_schema_perf::generate::Pass::ALL {
@@ -244,6 +263,357 @@ fn loaded_data_and_statistics_repeat_for_the_same_seed() {
         }
         previous = Some(state);
     }
+}
+
+#[test]
+fn views_of_an_extension_are_left_out_and_keyless_views_of_the_schema_refused() {
+    let _loading = loading();
+    let extension = settings("perf_extension_views", "CREATE EXTENSION pgtap", &[]);
+    run(&extension, &Core).expect("the views pgTAP grants to everyone are left out");
+    let keyless = settings(
+        "perf_keyless_view",
+        "CREATE VIEW keyless AS SELECT kind FROM resources; GRANT SELECT ON keyless TO authenticated",
+        &[],
+    );
+    assert!(matches!(
+        run(&keyless, &Core),
+        Err(Error::NoKey { relation }) if relation == "public.keyless"
+    ));
+}
+
+#[test]
+fn a_public_helper_built_twice_fails_and_passes_built_once() {
+    const ONCE: &str =
+        "-- persona: broad_admin\n-- class: reach read\nSELECT count(*) FROM granted_rows() once\n";
+    const TWICE: &str = "-- persona: broad_admin\n-- class: reach read\nSELECT count(*) FROM granted_rows() once FULL JOIN granted_rows() twice USING (namespace_id, id)\n";
+    let _loading = loading();
+    // Only the helper's owner reads `helper_only`, so a copy owned by anyone else is refused.
+    let prepare = "CREATE EXTENSION pgtap;
+      DO $role$ BEGIN
+        IF to_regrole('perf_helper_owner') IS NULL THEN CREATE ROLE perf_helper_owner NOLOGIN BYPASSRLS; END IF;
+      END $role$;
+      CREATE TABLE helper_only (id INTEGER PRIMARY KEY);
+      INSERT INTO helper_only VALUES (1);
+      ALTER TABLE helper_only OWNER TO perf_helper_owner;
+      GRANT SELECT ON user_grants TO perf_helper_owner;
+      CREATE FUNCTION granted_rows() RETURNS TABLE (namespace_id UUID, id UUID)
+        LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+          SELECT resource_namespace_id, resource_id FROM public.user_grants
+          WHERE user_id = nullif(current_setting('app.user_id', true), '')::uuid
+            AND EXISTS (SELECT FROM public.helper_only)
+        $$;
+      ALTER FUNCTION granted_rows() OWNER TO perf_helper_owner;
+      GRANT EXECUTE ON FUNCTION granted_rows() TO authenticated";
+    let settings = Settings {
+        helper_schemas: vec!["public".to_owned()],
+        ..settings(
+            "perf_public_helper",
+            prepare,
+            &[("once", ONCE), ("twice", TWICE)],
+        )
+    };
+    let report = run(&settings, &Core).expect("the check runs");
+    assert_eq!(report.broken, []);
+    let repeated = |source: &str| {
+        broken(
+            finding(&report, source),
+            Assertion::NoRepeatedReachBuild,
+            "public.granted_rows()",
+        )
+    };
+    assert!(
+        repeated("known query twice (single)"),
+        "{:#?}",
+        report.findings
+    );
+    assert!(
+        !repeated("known query once (single)"),
+        "{:#?}",
+        report.findings
+    );
+
+    let misspelt = Settings {
+        helper_schemas: vec!["pubic".to_owned()],
+        ..settings
+    };
+    assert!(matches!(
+        run(&misspelt, &Core),
+        Err(Error::MissingSchema(name)) if name == "pubic"
+    ));
+}
+
+/// Makes an update of a resource sleep 50 ms in a check deferred to the commit.
+const SLOW_COMMIT: &str = "CREATE FUNCTION slow_check() RETURNS TRIGGER
+    LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+    BEGIN PERFORM pg_sleep(0.05); RETURN NULL; END $$;
+  CREATE CONSTRAINT TRIGGER slow_commit AFTER UPDATE ON resources
+    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION slow_check()";
+
+/// `query` with a limit of `milliseconds`.
+fn limited(query: &str, milliseconds: u32) -> String {
+    format!("-- limit: {milliseconds} ms\n{query}")
+}
+
+#[test]
+fn a_deferred_check_is_timed_and_counts_toward_the_limit() {
+    let _loading = loading();
+    let report = check(
+        "perf_deferred",
+        SLOW_COMMIT,
+        &[
+            ("over", &limited(SHARE, 20)),
+            ("under", &limited(SHARE, 60_000)),
+            ("unlimited", SHARE),
+        ],
+    );
+    assert_eq!(report.broken, []);
+    let timed: Vec<_> = report
+        .timings
+        .iter()
+        .filter(|timing| timing.source == "over (reachable)")
+        .collect();
+    assert_eq!(timed.len(), Pass::ALL.len());
+    for timing in timed {
+        let median = |latency: &Option<connetto_schema_perf::timing::Latency>| {
+            latency.as_ref().expect("the write finishes").median_ms
+        };
+        assert!(median(&timing.deferred) >= 50.0, "{timing:?}");
+        assert!(
+            median(&timing.rls) >= median(&timing.deferred),
+            "{timing:?}"
+        );
+        assert!(
+            timing
+                .planning_ms
+                .is_some_and(|planning| planning > 0.0 && planning < median(&timing.rls)),
+            "{timing:?}"
+        );
+    }
+    let over = finding(&report, "known query over (reachable)").expect("the limit is broken");
+    let exceeded: Vec<_> = over
+        .failures
+        .iter()
+        .filter(|failure| failure.assertion == Assertion::WithinLimit)
+        .collect();
+    assert_eq!(exceeded.len(), Pass::ALL.len(), "{over:#?}");
+    assert!(
+        exceeded.iter().all(|failure| {
+            failure.detail.contains("against a limit of 20 ms")
+                && failure.detail.contains("median planning time")
+        }),
+        "{exceeded:#?}"
+    );
+    for source in [
+        "known query under (reachable)",
+        "known query unlimited (reachable)",
+    ] {
+        assert!(!broken(
+            finding(&report, source),
+            Assertion::WithinLimit,
+            ""
+        ));
+    }
+
+    let server = server("perf_deferred");
+    let mut connection = server
+        .connect(&server.database(Pass::Base))
+        .expect("database connects");
+    let persona = database::personas(&mut connection.client)
+        .expect("personas load")
+        .into_iter()
+        .find(|persona| persona.name == "broad_admin")
+        .expect("a core persona");
+    let run = Session::new(connection, &[])
+        .expect("the session opens")
+        .run(&persona, &over.statement, &Options::default())
+        .expect("the statement runs");
+    assert!(run.measurement.elapsed >= Duration::from_millis(50));
+}
+
+/// Records what the database looks like when an extension populates it.
+struct Populating;
+
+impl Extension for Populating {
+    fn organizations(&self, _: Pass, _: &[Organization], _: &mut Batch) {}
+
+    fn finish(&self, _: Pass, _: &Generator, _: &mut Batch) -> (Vec<Persona>, Vec<Anchor>) {
+        (Vec::new(), Vec::new())
+    }
+
+    fn populate(
+        &self,
+        _: Pass,
+        _: &Generator,
+        client: &mut Client,
+    ) -> Result<(Vec<Persona>, Vec<Anchor>), Error> {
+        client.batch_execute("UPDATE resources SET writers_can_share = TRUE WHERE id = (SELECT id FROM resources WHERE kind = 'ownable' LIMIT 1)")?;
+        let row = client.query_one(
+            "SELECT reltuples = (SELECT count(*) FROM resources) FROM pg_class WHERE oid = 'resources'::regclass",
+            &[],
+        )?;
+        assert!(row.get::<_, bool>(0), "the loaded rows are analyzed");
+        let anchor = Anchor {
+            persona: "broad_admin".to_owned(),
+            name: "populated".to_owned(),
+            reachable: "here".to_owned(),
+            unreachable: "there".to_owned(),
+        };
+        Ok((Vec::new(), vec![anchor]))
+    }
+}
+
+#[test]
+fn an_extension_populates_loaded_rows_and_no_load_writes_audit_rows() {
+    let _loading = loading();
+    let server = server("perf_populated");
+    server
+        .load(1, Sizes::smoke(), "", &Populating, Revision::Current)
+        .expect("data loads");
+    for pass in Pass::ALL {
+        let mut client = server
+            .connect(&server.database(pass))
+            .expect("database connects")
+            .client;
+        let anchors = database::anchors(&mut client).expect("anchors load");
+        assert!(anchors.iter().any(|anchor| anchor.name == "populated"));
+        // The generator dates its own audit rows from the start of 2026.
+        let written: i64 = client
+            .query_one(
+                "SELECT count(*) FROM audit_events WHERE at >= now() - interval '1 day'",
+                &[],
+            )
+            .expect("audit rows load")
+            .get(0);
+        assert_eq!(written, 0, "{pass:?}");
+    }
+}
+
+/// Writes rows whose second column and second table only the new revision has.
+struct Growing;
+
+impl Extension for Growing {
+    fn organizations(&self, _: Pass, _: &[Organization], _: &mut Batch) {}
+
+    fn finish(&self, pass: Pass, _: &Generator, batch: &mut Batch) -> (Vec<Persona>, Vec<Anchor>) {
+        if pass == Pass::Base {
+            batch.push_extra(
+                "COPY public.growing (note, id) FROM STDIN",
+                &[Value::Text("a\tb"), "1".into()],
+            );
+            batch.push_extra("COPY public.fresh (id) FROM STDIN", &["1".into()]);
+        }
+        (Vec::new(), Vec::new())
+    }
+}
+
+/// Compares the template `revision` with `base` as [`Growing`] loads them.
+fn compared(
+    prefix: &str,
+    revision: &str,
+    queries: &[(&str, &str)],
+    base: &str,
+    base_queries: &[(&str, &str)],
+) -> Comparison {
+    let mut settings = settings(prefix, "", queries);
+    settings.server.template = revision.to_owned();
+    let base = Base {
+        template: base.to_owned(),
+        queries: vec![query_files(&format!("{prefix}_base"), base_queries)],
+        ratio: 1.2,
+        floor_ms: 5.0,
+    };
+    compare(&settings, &base, &Growing).expect("the comparison runs")
+}
+
+#[test]
+fn a_revision_is_compared_with_its_base_and_a_copy_of_it_adds_nothing() {
+    const GROWING: &str = "-- persona: broad_admin\n-- class: reach read\nSELECT id FROM growing\n";
+    const FRESH: &str = "-- persona: broad_admin\n-- class: reach read\nSELECT id FROM fresh\n";
+    let _loading = loading();
+    let server = server("perf_revisions");
+    let template = |name: &str, statements: &str| {
+        server
+            .create(name, "schema_template")
+            .expect("the template is created");
+        server
+            .connect(name)
+            .expect("database connects")
+            .client
+            .batch_execute(statements)
+            .expect("the template is prepared");
+    };
+    template(
+        "perf_revisions_old",
+        "CREATE TABLE growing (id INTEGER PRIMARY KEY); GRANT SELECT ON growing TO authenticated",
+    );
+    template(
+        "perf_revisions_new",
+        &format!(
+            "CREATE TABLE growing (id INTEGER PRIMARY KEY, note TEXT NOT NULL);
+             CREATE TABLE fresh (id INTEGER PRIMARY KEY);
+             GRANT SELECT ON growing, fresh TO authenticated;
+             CREATE POLICY teams_hidden ON teams AS RESTRICTIVE FOR SELECT TO authenticated USING (false);
+             {SLOW_COMMIT}"
+        ),
+    );
+    let share = limited(SHARE, 20);
+    let team = include_str!("../queries/broad_admin_team.sql");
+    let new = [
+        ("share", share.as_str()),
+        ("team", team),
+        ("growing", GROWING),
+        ("fresh", FRESH),
+    ];
+    let old = [("share", SHARE), ("team", team), ("growing", GROWING)];
+
+    let same = compared(
+        "perf_same",
+        "perf_revisions_new",
+        &new,
+        "perf_revisions_new",
+        &new,
+    );
+    assert!(same.is_clean(), "{}", same.markdown());
+    assert_eq!(same.alone, [] as [String; 0]);
+
+    let grown = compared(
+        "perf_grown",
+        "perf_revisions_new",
+        &new,
+        "perf_revisions_old",
+        &old,
+    );
+    let markdown = grown.markdown();
+    assert_eq!(grown.broken, [], "{markdown}");
+    assert!(
+        grown
+            .added
+            .iter()
+            .any(|finding| finding.source == "known query share (reachable)"
+                && broken(Some(finding), Assertion::WithinLimit, "20 ms")),
+        "{markdown}"
+    );
+    let slower: Vec<_> = grown
+        .slower
+        .iter()
+        .map(|slower| slower.source.as_str())
+        .collect();
+    assert_eq!(slower, ["share (reachable)"; 3], "{markdown}");
+    assert!(
+        grown
+            .changed
+            .iter()
+            .any(|changed| changed.source == "team (reachable)"),
+        "{markdown}"
+    );
+    assert!(
+        !grown
+            .changed
+            .iter()
+            .any(|changed| changed.source.starts_with("growing")),
+        "{markdown}"
+    );
+    assert_eq!(grown.alone, ["fresh (single)"]);
 }
 
 #[test]

@@ -9,19 +9,20 @@ use std::{
 };
 
 use crate::{
-    assess::{self, ArrayCheck, Failure, Limits, Observation},
+    assess::{self, ArrayCheck, Assertion, Failure, Limits, Observation},
     compare::{self, Outcome, Pair, Volatile},
-    database::{self, MeasurementDatabase, Server},
+    database::{self, MeasurementDatabase, Revision, Server},
     error::Error,
-    generate::{Extension, Pass, Persona, Sizes},
+    generate::{Anchor, Extension, Pass, Persona, Sizes},
     measure::{Build, CANCELLED, Measurement, Options, Run, Session},
     plan, progress,
     queries::{self, Class, Query, Variant},
     reach::{Catalog, Command as PolicyCommand, Unit},
-    report::{Finding, KnownRun, Report, SmithRun},
+    report::{Broken, Finding, KnownRun, Report, SmithRun},
+    revision::{Base, Comparison},
     smith::{self, Smith},
     sql,
-    timing::{self, Timing},
+    timing::{self, Answer, Cell, Timing},
 };
 
 /// Which halves of the check run.
@@ -43,6 +44,9 @@ pub struct Settings {
     pub known_timeout: Duration,
     pub phase: Phase,
     pub queries: Vec<PathBuf>,
+    /// The schemas a downstream schema keeps helpers in, besides those of
+    /// connetto-schema.
+    pub helper_schemas: Vec<String>,
     /// Relations with at least this many rows must not be scanned
     /// sequentially by point reads and writes.
     pub large_table_rows: f32,
@@ -53,17 +57,82 @@ pub struct Settings {
     pub prepare: String,
 }
 
-/// The frozen datasets, personas and reach snapshots of a run.
-struct Databases<'a> {
-    settings: &'a Settings,
-    personas: BTreeMap<Pass, Vec<Persona>>,
-    catalogs: BTreeMap<Pass, Catalog>,
-    /// The copy of each pass that measurements share until a write leaves
-    /// dead tuples in it, since every measurement rolls back.
-    copies: BTreeMap<Pass, MeasurementDatabase>,
+/// The form of a pass a statement runs on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Form {
+    Real,
+    /// Every policy and view reads its snapshot.
+    Comparator,
 }
 
-impl Databases<'_> {
+/// The frozen datasets, personas and reach snapshots of one schema revision.
+struct Databases<'a> {
+    settings: &'a Settings,
+    server: Server,
+    personas: BTreeMap<Pass, Vec<Persona>>,
+    anchors: Vec<Anchor>,
+    catalogs: BTreeMap<Pass, Catalog>,
+    comparators: BTreeSet<Pass>,
+    /// The copy of each pass and form that measurements share until a write
+    /// leaves dead tuples in it, since every measurement rolls back.
+    copies: BTreeMap<(Pass, Form), MeasurementDatabase>,
+}
+
+impl<'a> Databases<'a> {
+    /// Loads the databases of the template `server` names.
+    fn load(
+        settings: &'a Settings,
+        server: Server,
+        prepare: &str,
+        extension: &dyn Extension,
+        revision: Revision,
+    ) -> Result<Self, Error> {
+        server.load(settings.seed, settings.sizes, prepare, extension, revision)?;
+        let mut personas = BTreeMap::new();
+        for pass in Pass::ALL {
+            let mut connection = server.connect(&server.database(pass))?;
+            personas.insert(pass, database::personas(&mut connection.client)?);
+        }
+        let anchors = database::anchors(&mut server.connect(&server.database(Pass::Base))?.client)?;
+        Ok(Self {
+            settings,
+            server,
+            personas,
+            anchors,
+            catalogs: BTreeMap::new(),
+            comparators: BTreeSet::new(),
+            copies: BTreeMap::new(),
+        })
+    }
+
+    /// Fails on a further helper schema the revision lacks.
+    fn require_helper_schemas(&self) -> Result<(), Error> {
+        let mut connection = self.server.connect(&self.server.database(Pass::Base))?;
+        let missing = connection.client.query_opt(
+            "SELECT name FROM unnest($1::text[]) name
+             WHERE NOT EXISTS (SELECT FROM pg_namespace WHERE nspname = name) LIMIT 1",
+            &[&self.settings.helper_schemas],
+        )?;
+        missing.map_or(Ok(()), |row| Err(Error::MissingSchema(row.get(0))))
+    }
+
+    /// An empty report on the revision `commit` names.
+    fn report(&self, commit: String) -> Result<Report, Error> {
+        let mut connection = self.server.connect(&self.server.database(Pass::Base))?;
+        let major = connection
+            .client
+            .query_one(
+                "SELECT current_setting('server_version_num')::integer / 10000",
+                &[],
+            )?
+            .get(0);
+        Ok(Report {
+            commit,
+            seed: self.settings.seed,
+            major,
+            ..Report::default()
+        })
+    }
     fn persona(&self, pass: Pass, name: &str) -> Result<&Persona, Error> {
         self.personas[&pass]
             .iter()
@@ -75,7 +144,7 @@ impl Databases<'_> {
     fn catalog(&mut self, pass: Pass) -> Result<&Catalog, Error> {
         if !self.catalogs.contains_key(&pass) {
             let personas = &self.personas[&pass];
-            let server = &self.settings.server;
+            let server = &self.server;
             let database = server.database(pass);
             let catalog = progress::timed(
                 format_args!("snapshotted the reach of {database}"),
@@ -83,6 +152,8 @@ impl Databases<'_> {
                     let mut connection = server.connect(&database)?;
                     let client = &mut connection.client;
                     let catalog = Catalog::read(client)?;
+                    // A policy whose subplan outgrows a hash still has to finish here to be measured.
+                    client.batch_execute("SET work_mem = '512MB'")?;
                     catalog.snapshot(client, personas)?;
                     client.batch_execute("VACUUM (FREEZE, ANALYZE)")?;
                     client.batch_execute(&format!(
@@ -97,14 +168,44 @@ impl Databases<'_> {
         Ok(&self.catalogs[&pass])
     }
 
+    /// The database of `pass` in `form`, built on first use.
+    fn database(&mut self, pass: Pass, form: Form) -> Result<String, Error> {
+        self.catalog(pass)?;
+        let database = self.server.database(pass);
+        if form == Form::Real {
+            return Ok(database);
+        }
+        let comparator = self.server.comparator(pass);
+        if !self.comparators.contains(&pass) {
+            let catalog = &self.catalogs[&pass];
+            let server = &self.server;
+            progress::timed(
+                format_args!("built {comparator}"),
+                || -> Result<(), Error> {
+                    server.create(&comparator, &database)?;
+                    let mut connection = server.connect(&comparator)?;
+                    let mut transaction = connection.client.transaction()?;
+                    for statement in catalog.swap(&catalog.units()) {
+                        transaction.batch_execute(&statement)?;
+                    }
+                    transaction.commit()?;
+                    Ok(())
+                },
+            )?;
+            self.comparators.insert(pass);
+        }
+        Ok(comparator)
+    }
+
     fn measure(
         &mut self,
         pass: Pass,
+        form: Form,
         query: &Query,
         statement: &str,
         options: &Options<'_>,
     ) -> Result<Run, Error> {
-        self.isolated(pass, query, |session, persona| {
+        self.isolated(pass, form, query, |session, persona| {
             session.settled(persona, statement, options)
         })
     }
@@ -116,45 +217,48 @@ impl Databases<'_> {
         statement: &str,
         options: &Options<'_>,
     ) -> Result<Run, Error> {
-        self.isolated(pass, query, |session, persona| {
+        self.isolated(pass, Form::Real, query, |session, persona| {
             session.run(persona, statement, options)
         })
     }
 
-    /// Runs `measure` as the persona of `query` in the shared copy of `pass`,
-    /// which a write query then removes.
+    /// Runs `measure` as the persona of `query` in the shared copy of `pass`
+    /// in `form`, which a write query then removes.
     fn isolated(
         &mut self,
         pass: Pass,
+        form: Form,
         query: &Query,
         measure: impl FnOnce(&mut Session, &Persona) -> Result<Run, Error>,
     ) -> Result<Run, Error> {
-        self.catalog(pass)?;
-        let server = &self.settings.server;
+        let database = self.database(pass, form)?;
+        let server = &self.server;
         let copying = Instant::now();
-        let copy = match self.copies.entry(pass) {
+        let copy = match self.copies.entry((pass, form)) {
             Entry::Occupied(occupied) => occupied.into_mut(),
-            Entry::Vacant(vacant) => vacant.insert(server.measurement_copy(
-                &server.database(pass),
-                format!("{}_measurement_{}", server.prefix, pass.name()),
-            )?),
+            Entry::Vacant(vacant) => vacant
+                .insert(server.measurement_copy(&database, format!("{database}_measurement"))?),
         };
         let copied = copying.elapsed().as_secs_f64();
         let measuring = Instant::now();
         let connection = server.connect(copy.name())?;
-        let measured = Session::new(connection)
+        let measured = Session::new(connection, &self.settings.helper_schemas)
             .and_then(|mut session| measure(&mut session, self.persona(pass, &query.persona)?));
         let ran = measuring.elapsed().as_secs_f64();
         let dropping = Instant::now();
         if query.class.writes()
-            && let Some(mut copy) = self.copies.remove(&pass)
+            && let Some(mut copy) = self.copies.remove(&(pass, form))
         {
             copy.remove()?;
         }
         progress::line(format_args!(
-            "measured {} on {}: copy {copied:.2}s, measurement {ran:.2}s, drop {:.2}s",
+            "measured {} on {}{}: copy {copied:.2}s, measurement {ran:.2}s, drop {:.2}s",
             query.name,
             pass.name(),
+            match form {
+                Form::Real => "",
+                Form::Comparator => " in snapshot form",
+            },
             dropping.elapsed().as_secs_f64()
         ));
         measured
@@ -195,6 +299,7 @@ impl Databases<'_> {
             let setup = setups.get(pass).map_or(&[][..], Vec::as_slice);
             let counted = self.measure(
                 *pass,
+                Form::Real,
                 query,
                 statement,
                 &Options {
@@ -232,15 +337,12 @@ impl Databases<'_> {
                     .collect(),
             );
             if baseline {
-                let catalog = self.catalog(*pass)?;
-                let swapped = catalog.swap(&catalog.units());
                 let options = Options {
-                    setup: &swapped,
                     timeout,
                     warm,
                     ..Options::default()
                 };
-                let inherent = self.measure(*pass, query, statement, &options)?;
+                let inherent = self.measure(*pass, Form::Comparator, query, statement, &options)?;
                 refuse_errors(query, variant, *pass, &inherent.measurement, false)?;
                 observation.baselines.insert(*pass, inherent.measurement);
             }
@@ -290,73 +392,37 @@ fn refuse_errors(
 ///
 /// Returns an error of the check itself, never a finding.
 pub fn run(settings: &Settings, extension: &dyn Extension) -> Result<Report, Error> {
-    let server = &settings.server;
-    server.load(settings.seed, settings.sizes, &settings.prepare, extension)?;
-    let base = server.database(Pass::Base);
-    let mut report = Report {
-        commit: commit(),
-        seed: settings.seed,
-        ..Report::default()
-    };
-    let mut databases = Databases {
+    let queries = queries::read_all(&settings.queries)?;
+    let mut databases = Databases::load(
         settings,
-        personas: BTreeMap::new(),
-        catalogs: BTreeMap::new(),
-        copies: BTreeMap::new(),
+        settings.server.clone(),
+        &settings.prepare,
+        extension,
+        Revision::Current,
+    )?;
+    databases.require_helper_schemas()?;
+    let mut side = Side {
+        report: databases.report(commit())?,
+        queries,
+        databases: &mut databases,
     };
-    let comparator = server.comparator();
-    if settings.phase != Phase::Known {
-        progress::timed(
-            format_args!("built {comparator}"),
-            || -> Result<(), Error> {
-                // The comparator copies the base database, which no session may hold open meanwhile.
-                {
-                    let mut connection = server.connect(&base)?;
-                    let personas = database::personas(&mut connection.client)?;
-                    let catalog = Catalog::read(&mut connection.client)?;
-                    catalog.snapshot(&mut connection.client, &personas)?;
-                    databases.catalogs.insert(Pass::Base, catalog);
-                }
-                server.create(&comparator, &base)?;
-                let mut connection = server.connect(&comparator)?;
-                let mut transaction = connection.client.transaction()?;
-                let catalog = &databases.catalogs[&Pass::Base];
-                for statement in catalog.swap(&catalog.units()) {
-                    transaction.batch_execute(&statement)?;
-                }
-                transaction.commit()?;
-                Ok(())
-            },
-        )?;
-    }
-    for pass in Pass::ALL {
-        let mut connection = server.connect(&server.database(pass))?;
-        databases
-            .personas
-            .insert(pass, database::personas(&mut connection.client)?);
-        if pass == Pass::Base {
-            report.major = connection
-                .client
-                .query_one(
-                    "SELECT current_setting('server_version_num')::integer / 10000",
-                    &[],
-                )?
-                .get(0);
-        }
-    }
     if settings.phase != Phase::Smith {
         progress::timed("measured the known queries", || {
-            known(&mut databases, &mut report)
+            known(&mut side, &|_, _| true)
         })?;
-        databases.remove_copies()?;
         progress::timed("timed the known answers", || {
-            time_answers(&mut databases, &mut report)
+            time_answers(settings, std::slice::from_mut(&mut side))
         })?;
     }
+    let mut report = side.report;
     if settings.phase != Phase::Known {
+        let base = databases.database(Pass::Base, Form::Real)?;
+        let comparator = databases.database(Pass::Base, Form::Comparator)?;
+        let server = &databases.server;
+        let helpers = &settings.helper_schemas;
         let mut pair = Pair {
-            real: Session::new(server.connect(&base)?)?,
-            comparator: Session::new(server.connect(&comparator)?)?,
+            real: Session::new(server.connect(&base)?, helpers)?,
+            comparator: Session::new(server.connect(&comparator)?, helpers)?,
             timeout: settings.comparison_timeout,
         };
         random(
@@ -367,6 +433,89 @@ pub fn run(settings: &Settings, extension: &dyn Extension) -> Result<Report, Err
             &mut report,
         )?;
     }
+    note_sampling(&databases.server, &mut report)?;
+    Ok(report)
+}
+
+/// Runs the known queries on the revision and on `base`, and returns what the
+/// revision adds.
+///
+/// The SQLsmith half never runs, since the statements it generates follow the
+/// schema.
+///
+/// # Errors
+///
+/// Returns an error of the check itself, never a finding.
+pub fn compare(
+    settings: &Settings,
+    base: &Base,
+    extension: &dyn Extension,
+) -> Result<Comparison, Error> {
+    let queries = queries::read_all(&settings.queries)?;
+    let mut base_queries = queries::read_all(&base.queries)?;
+    let mut current = Databases::load(
+        settings,
+        settings.server.clone(),
+        &settings.prepare,
+        extension,
+        Revision::Current,
+    )?;
+    current.require_helper_schemas()?;
+    let server = Server {
+        prefix: format!("{}_compared", settings.server.prefix),
+        template: base.template.clone(),
+        url: settings.server.url.clone(),
+    };
+    let mut earlier = Databases::load(settings, server, "", extension, Revision::Earlier)?;
+    // The limits of the revision decide on both sides, so that a limit it
+    // introduces or tightens is one the base may already break.
+    base_queries.retain_mut(|before| {
+        let Some(query) = queries.iter().find(|query| query.name == before.name) else {
+            return false;
+        };
+        before.limit = query.limit;
+        draws_known_anchors(before, &earlier.anchors)
+    });
+    let mut revision = Side {
+        report: current.report(commit())?,
+        queries,
+        databases: &mut current,
+    };
+    let mut before = Side {
+        report: earlier.report(base.template.clone())?,
+        queries: base_queries,
+        databases: &mut earlier,
+    };
+    progress::timed("measured the known queries on the base revision", || {
+        known(&mut before, &|_, _| false)
+    })?;
+    progress::timed("measured the known queries", || {
+        known(&mut revision, &|source, failure| {
+            !before.report.breaks(source, failure)
+        })
+    })?;
+    let mut sides = [revision, before];
+    progress::timed("timed the known answers in turns", || {
+        time_answers(settings, &mut sides)
+    })?;
+    for side in &mut sides {
+        note_sampling(&side.databases.server, &mut side.report)?;
+    }
+    let [revision, before] = sides;
+    Ok(Comparison::new(revision.report, before.report, base))
+}
+
+/// Whether `query` names only anchors the generator writes.
+fn draws_known_anchors(query: &Query, anchors: &[Anchor]) -> bool {
+    query.warm_statement(anchors).is_ok()
+        && query
+            .variants()
+            .iter()
+            .all(|variant| query.statement(*variant, anchors).is_ok())
+}
+
+/// Notes in `report` whether `ANALYZE` sampled a table of the run.
+fn note_sampling(server: &Server, report: &mut Report) -> Result<(), Error> {
     for pass in Pass::ALL {
         let mut connection = server.connect(&server.database(pass))?;
         let sampled: bool = connection.client.query_one(
@@ -390,7 +539,7 @@ pub fn run(settings: &Settings, extension: &dyn Extension) -> Result<Report, Err
             break;
         }
     }
-    Ok(report)
+    Ok(())
 }
 
 fn commit() -> String {
@@ -405,81 +554,159 @@ fn commit() -> String {
         )
 }
 
-/// Times every known query in every variant on every pass, in one disposable
-/// copy of each pass's database, reads before writes so that the dead rows a
+/// One schema revision with the queries it answers and what they gave.
+struct Side<'a, 'b> {
+    databases: &'a mut Databases<'b>,
+    queries: Vec<Query>,
+    report: Report,
+}
+
+/// The name a report gives `query` in `variant`.
+fn source(query: &Query, variant: Variant) -> String {
+    format!("known query {} ({})", query.name, variant.name())
+}
+
+/// Times every known query of the first side in every variant on every pass,
+/// in turns with the sides that also answer it, each in one disposable copy
+/// of its database. Reads run before writes so that the dead rows a
 /// rolled-back write leaves cannot slow a read.
-fn time_answers(databases: &mut Databases<'_>, report: &mut Report) -> Result<(), Error> {
-    let settings = databases.settings;
-    let mut queries = queries::read_all(&settings.queries)?;
-    queries.sort_by_key(|query| query.class.writes());
-    let anchors = database::anchors(
-        &mut settings
-            .server
-            .connect(&settings.server.database(Pass::Base))?
-            .client,
-    )?;
+fn time_answers(settings: &Settings, sides: &mut [Side<'_, '_>]) -> Result<(), Error> {
+    let mut order: Vec<(String, bool)> = sides[0]
+        .queries
+        .iter()
+        .map(|query| (query.name.clone(), query.class.writes()))
+        .collect();
+    order.sort_by_key(|(_, writes)| *writes);
+    for side in &mut *sides {
+        side.databases.remove_copies()?;
+    }
     for pass in Pass::ALL {
-        databases.catalog(pass)?;
-        let personas = &databases.personas[&pass];
-        let server = &settings.server;
-        let timed = server.isolated(&server.database(pass), |mut connection| {
-            let mut timed = Vec::new();
-            for query in &queries {
-                let persona = personas
-                    .iter()
-                    .find(|persona| persona.name == query.persona)
-                    .ok_or_else(|| Error::MissingPersona(query.persona.clone()))?;
-                for variant in query.variants() {
-                    let statement = query.statement(*variant, &anchors)?;
-                    let (outcome, rls) = timing::rls(
-                        &mut connection.client,
-                        persona,
-                        &statement,
-                        settings.known_timeout,
-                    )?;
-                    timed.push(Timing {
-                        source: format!("{} ({})", query.name, variant.name()),
-                        persona: query.persona.clone(),
-                        class: query.class,
-                        pass: pass.name().to_owned(),
-                        outcome,
-                        rls,
-                    });
-                }
+        let mut copies = Vec::new();
+        let mut connections = Vec::new();
+        for side in &mut *sides {
+            let database = side.databases.database(pass, Form::Real)?;
+            let server = &side.databases.server;
+            let copy = server.measurement_copy(&database, format!("{database}_timing"))?;
+            connections.push(server.connect(copy.name())?);
+            copies.push(copy);
+        }
+        for (name, _) in &order {
+            for variant in [Variant::Reachable, Variant::Unreachable, Variant::Single] {
+                time_answer(settings, sides, &mut connections, pass, name, variant)?;
             }
-            Ok(timed)
-        })?;
-        report.timings.extend(timed);
+        }
+        drop(connections);
+        for mut copy in copies {
+            copy.remove()?;
+        }
     }
     Ok(())
 }
 
-/// Measures known queries against each database's table sizes.
-fn known(databases: &mut Databases<'_>, report: &mut Report) -> Result<(), Error> {
-    let settings = databases.settings;
-    let queries = queries::read_all(&settings.queries)?;
-    let mut large_by_pass = BTreeMap::new();
-    for pass in Pass::ALL {
-        let mut connection = settings.server.connect(&settings.server.database(pass))?;
-        let large: BTreeSet<String> = connection
-            .client
-            .query(
-                "SELECT format('%I.%I', namespace.nspname, class.relname) FROM pg_class class
-                   JOIN pg_namespace namespace ON namespace.oid = class.relnamespace
-                 WHERE class.relkind IN ('r', 'p') AND class.reltuples >= $1",
-                &[&settings.large_table_rows],
-            )?
-            .iter()
-            .map(|row| row.get(0))
-            .collect();
-        large_by_pass.insert(pass, large);
+/// Times the query `name` in `variant` on the sides that answer it, and adds
+/// the limit it breaks to their findings.
+fn time_answer(
+    settings: &Settings,
+    sides: &mut [Side<'_, '_>],
+    connections: &mut [database::Connection],
+    pass: Pass,
+    name: &str,
+    variant: Variant,
+) -> Result<(), Error> {
+    let mut answering = Vec::new();
+    let mut statements = Vec::new();
+    for (at, side) in sides.iter().enumerate() {
+        let Some(query) = side.queries.iter().find(|query| {
+            query.name == name
+                && query.variants().contains(&variant)
+                && !side.report.is_broken(&source(query, variant))
+        }) else {
+            continue;
+        };
+        answering.push((at, query));
+        statements.push(query.statement(variant, &side.databases.anchors)?);
     }
-    let anchors = {
-        let mut connection = settings
-            .server
-            .connect(&settings.server.database(Pass::Base))?;
-        database::anchors(&mut connection.client)?
+    let mut cells = Vec::new();
+    let mut free = connections.iter_mut().enumerate();
+    for ((at, query), statement) in answering.iter().zip(&statements) {
+        let (_, connection) = free
+            .find(|(position, _)| position == at)
+            .expect("every side has a connection");
+        cells.push(Cell {
+            client: &mut connection.client,
+            persona: sides[*at].databases.persona(pass, &query.persona)?,
+            statement,
+        });
+    }
+    let answers = timing::rls(&mut cells, settings.known_timeout)?;
+    let timed: Vec<_> = answering
+        .into_iter()
+        .zip(statements)
+        .zip(answers)
+        .map(|(((at, query), statement), answer)| {
+            let failed = limit_failure(query, pass, &answer).map(|failure| Finding {
+                source: source(query, variant),
+                persona: query.persona.clone(),
+                statement,
+                failures: vec![failure],
+                ..Finding::default()
+            });
+            let timing = Timing {
+                source: format!("{} ({})", query.name, variant.name()),
+                persona: query.persona.clone(),
+                class: query.class,
+                pass: pass.name().to_owned(),
+                outcome: answer.outcome,
+                rls: answer.rls,
+                deferred: answer.deferred,
+                planning_ms: answer.planning_ms,
+            };
+            (at, timing, failed)
+        })
+        .collect();
+    for (at, timing, failed) in timed {
+        let report = &mut sides[at].report;
+        report.timings.push(timing);
+        if let Some(finding) = failed {
+            report.fail(finding);
+        }
+    }
+    Ok(())
+}
+
+/// The failure of a query whose median round trip is above its limit.
+fn limit_failure(query: &Query, pass: Pass, answer: &Answer) -> Option<Failure> {
+    let limit = query.limit?;
+    let took = match &answer.rls {
+        Some(latency) if latency.median_ms <= limit.as_secs_f64() * 1000.0 => return None,
+        Some(latency) => format!("took a median of {:.2} ms", latency.median_ms),
+        None => "timed out".to_owned(),
     };
+    let planning = answer.planning_ms.map_or_else(String::new, |planning| {
+        format!(", with a median planning time of {planning:.2} ms")
+    });
+    Some(Failure::new(
+        Assertion::WithinLimit,
+        pass,
+        "round trip",
+        format!(
+            "the round trip {took} on {} against a limit of {} ms{planning}",
+            pass.name(),
+            limit.as_millis()
+        ),
+    ))
+}
+
+/// Measures the known queries of `side` against each database's table sizes,
+/// localizing the failures `localizes` accepts.
+fn known(side: &mut Side<'_, '_>, localizes: &dyn Fn(&str, &Failure) -> bool) -> Result<(), Error> {
+    let Side {
+        databases,
+        queries,
+        report,
+    } = side;
+    let settings = databases.settings;
+    let large_by_pass = large_relations(&databases.server, settings.large_table_rows)?;
     let limits = Limits {
         factor: u64::from(settings.sizes.factor),
         large: large_by_pass[&Pass::Base].clone(),
@@ -488,11 +715,11 @@ fn known(databases: &mut Databases<'_>, report: &mut Report) -> Result<(), Error
     };
     for (index, query) in queries.iter().enumerate() {
         let mut admitted: Option<Observation> = None;
-        let warm = query.warm_statement(&anchors)?;
+        let warm = query.warm_statement(&databases.anchors)?;
         for variant in query.variants() {
-            let source = format!("known query {} ({})", query.name, variant.name());
+            let source = source(query, *variant);
             progress::line(format_args!("{source}, {} of {}", index + 1, queries.len()));
-            let statement = query.statement(*variant, &anchors)?;
+            let statement = query.statement(*variant, &databases.anchors)?;
             let observation = match databases.observe(
                 query,
                 *variant,
@@ -504,7 +731,10 @@ fn known(databases: &mut Databases<'_>, report: &mut Report) -> Result<(), Error
             ) {
                 Ok(observation) => observation,
                 Err(error @ Error::QueryFailed { .. }) => {
-                    report.broken.push(error.to_string());
+                    report.broken.push(Broken {
+                        source,
+                        message: error.to_string(),
+                    });
                     continue;
                 }
                 Err(error) => return Err(error),
@@ -536,7 +766,7 @@ fn known(databases: &mut Databases<'_>, report: &mut Report) -> Result<(), Error
                     .collect(),
                 failed: !failures.is_empty(),
             });
-            if !failures.is_empty() {
+            if failures.iter().any(|failure| localizes(&source, failure)) {
                 let measured = Measured {
                     query,
                     variant: *variant,
@@ -548,6 +778,14 @@ fn known(databases: &mut Databases<'_>, report: &mut Report) -> Result<(), Error
                 };
                 let finding = localize_known(databases, &measured, failures, &limits)?;
                 report.findings.push(finding);
+            } else if !failures.is_empty() {
+                report.findings.push(Finding {
+                    source,
+                    persona: query.persona.clone(),
+                    statement,
+                    failures,
+                    ..Finding::default()
+                });
             }
             if query.class == Class::PointRead && *variant == Variant::Reachable {
                 admitted = Some(observation);
@@ -555,6 +793,27 @@ fn known(databases: &mut Databases<'_>, report: &mut Report) -> Result<(), Error
         }
     }
     Ok(())
+}
+
+/// The relations of each pass with at least `rows` rows.
+fn large_relations(server: &Server, rows: f32) -> Result<BTreeMap<Pass, BTreeSet<String>>, Error> {
+    let mut large = BTreeMap::new();
+    for pass in Pass::ALL {
+        let mut connection = server.connect(&server.database(pass))?;
+        let relations = connection
+            .client
+            .query(
+                "SELECT format('%I.%I', namespace.nspname, class.relname) FROM pg_class class
+                   JOIN pg_namespace namespace ON namespace.oid = class.relnamespace
+                 WHERE class.relkind IN ('r', 'p') AND class.reltuples >= $1",
+                &[&rows],
+            )?
+            .iter()
+            .map(|row| row.get(0))
+            .collect();
+        large.insert(pass, relations);
+    }
+    Ok(large)
 }
 
 /// The insert and update checks of `catalog`'s policies that compare the
@@ -957,6 +1216,7 @@ mod tests {
             class: Class::SingleRowWrite,
             template: String::new(),
             warm: None,
+            limit: None,
         }
     }
 

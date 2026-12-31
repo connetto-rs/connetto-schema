@@ -13,6 +13,10 @@ use sqlparser::ast::{Expr, Ident, ReferentialAction, visit_expressions_mut};
 
 use crate::{Declarations, Finding};
 
+mod claimable;
+
+pub(crate) use claimable::Claimable;
+
 /// The roles requests reach application tables as.
 pub(crate) const CALLERS: [&str; 4] = ["authenticated", "anon", "bot_installation", "delegated"];
 
@@ -105,6 +109,8 @@ pub(crate) struct ForeignKey {
     immediate: bool,
     /// Whether a deleted target deletes or changes the referencing row.
     changes_on_delete: bool,
+    /// Whether a deleted target deletes the referencing row.
+    cascades: bool,
 }
 
 impl ForeignKey {
@@ -455,6 +461,7 @@ fn foreign_keys(
                 key.on_delete(database),
                 ReferentialAction::Restrict | ReferentialAction::NoAction
             ),
+            cascades: matches!(key.on_delete(database), ReferentialAction::Cascade),
         });
     }
     Ok(foreign_keys)
@@ -892,12 +899,18 @@ fn under_shared<'tables>(
     found
 }
 
-/// Reads the roots `declarations` names, with what keeps the generator from
-/// writing them.
+/// What the generator writes.
+pub(crate) struct Model {
+    pub(crate) roots: Vec<RootModel>,
+    pub(crate) claimable: Vec<Claimable>,
+}
+
+/// Reads the roots `declarations` names and the tables edit claims cover, with
+/// what keeps the generator from writing them.
 pub(crate) fn read(
     database: &PgDieselDatabase,
     declarations: &Declarations,
-) -> Result<(Vec<RootModel>, Vec<Finding>), LookupError> {
+) -> Result<(Model, Vec<Finding>), LookupError> {
     let tables = tables(database)?;
     let archive = archive_columns(&tables);
     let mut findings = Vec::new();
@@ -986,7 +999,14 @@ pub(crate) fn read(
     }
     name_rows_inside(&mut models, &tables);
     findings.extend(unowned_references(&models, &carried));
-    Ok((models, findings))
+    let claimable = claimable::read(&tables, &mut findings);
+    Ok((
+        Model {
+            roots: models,
+            claimable,
+        },
+        findings,
+    ))
 }
 
 /// A finding for each foreign key that deletes or changes a row with a row of

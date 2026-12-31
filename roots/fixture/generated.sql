@@ -2384,3 +2384,20 @@ END
 $$;
 REVOKE EXECUTE ON FUNCTION public.connetto_publish(TEXT, UUID, UUID) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.connetto_publish(TEXT, UUID, UUID) TO authenticated, bot_installation, delegated;
+
+INSERT INTO public.claimable_tables (table_schema, table_name, namespace_column, id_column) VALUES
+  ('public', 'baking_recipes', 'namespace_id', 'id'),
+  ('public', 'baking_recipes_conflicts', 'namespace_id', 'id'),
+  ('public', 'parameter_choices', 'owner_namespace_id', 'owner_id'),
+  ('public', 'parameter_choices_conflicts', 'owner_namespace_id', 'owner_id'),
+  ('public', 'parameters', 'owner_namespace_id', 'owner_id'),
+  ('public', 'parameters_conflicts', 'owner_namespace_id', 'owner_id'),
+  ('public', 'recipe_parameters', 'recipe_namespace_id', 'recipe_id'),
+  ('public', 'recipe_parameters_conflicts', 'recipe_namespace_id', 'recipe_id'),
+  ('public', 'recipe_step_orders', 'recipe_namespace_id', 'recipe_id'),
+  ('public', 'recipe_step_recipes', 'recipe_namespace_id', 'recipe_id'),
+  ('public', 'recipe_step_recipes_conflicts', 'recipe_namespace_id', 'recipe_id'),
+  ('public', 'recipe_steps', 'recipe_namespace_id', 'recipe_id'),
+  ('public', 'recipe_steps_conflicts', 'recipe_namespace_id', 'recipe_id'),
+  ('public', 'recipes', 'namespace_id', 'id'),
+  ('public', 'recipes_conflicts', 'namespace_id', 'id');

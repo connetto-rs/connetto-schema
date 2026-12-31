@@ -220,6 +220,21 @@ pub enum Finding {
         /// The tables of the cycle and those that wait on it.
         tables: Vec<String>,
     },
+    /// Callers write a table whose rows are deleted with an ownable, but no
+    /// foreign key deleting them holds the ownable's key, so an edit claim
+    /// cannot cover them.
+    UnnamedOwner {
+        /// The table.
+        table: String,
+    },
+    /// Callers write a table whose rows are deleted with several ownables, so
+    /// no edit claim covers them alone.
+    AmbiguousOwner {
+        /// The table.
+        table: String,
+        /// The columns naming each ownable.
+        owners: Vec<String>,
+    },
     /// A generated name exceeds the 63 bytes `PostgreSQL` keeps.
     LongName {
         /// The name.
@@ -303,6 +318,15 @@ impl fmt::Display for Finding {
                 "immediate foreign keys between {} form a cycle",
                 tables.join(", ")
             ),
+            Self::UnnamedOwner { table } => write!(
+                formatter,
+                "the rows of {table} are deleted with an ownable no foreign key of theirs names"
+            ),
+            Self::AmbiguousOwner { table, owners } => write!(
+                formatter,
+                "the rows of {table} are deleted with several ownables, named by {}",
+                owners.join(" and by ")
+            ),
             Self::LongName { name } => {
                 write!(formatter, "the generated name {name} exceeds 63 bytes")
             }
@@ -344,10 +368,10 @@ pub fn check(
 fn read(
     database: &PgDieselDatabase,
     declarations: &Declarations,
-) -> Result<(Vec<model::RootModel>, Vec<Finding>), Error> {
-    let (roots, mut findings) = model::read(database, declarations)?;
-    findings.extend(sql::long_names(&roots));
-    findings.extend(sql::repeated_conflict_columns(&roots));
+) -> Result<(model::Model, Vec<Finding>), Error> {
+    let (model, mut findings) = model::read(database, declarations)?;
+    findings.extend(sql::long_names(&model.roots));
+    findings.extend(sql::repeated_conflict_columns(&model.roots));
     let mut names: Vec<&str> = declarations
         .roots
         .iter()
@@ -361,7 +385,7 @@ fn read(
             });
         }
     }
-    Ok((roots, findings))
+    Ok((model, findings))
 }
 
 /// The SQL slice versioning the roots `declarations` names in `database`, to
@@ -378,14 +402,18 @@ fn read(
 /// the root's table by its unqualified name. `connetto_publication` lists what
 /// a publication would freeze.
 ///
+/// The slice also fills `claimable_tables` with every table callers write
+/// whose rows belong to an ownable or a fork, under a root or not, and with
+/// the conflict tables it creates.
+///
 /// # Errors
 ///
 /// Returns [`Error::Findings`] with what [`check()`] reports, or
 /// [`Error::Lookup`] when the read does not resolve one of its own objects.
 pub fn generate(database: &PgDieselDatabase, declarations: &Declarations) -> Result<String, Error> {
-    let (roots, findings) = read(database, declarations)?;
+    let (model, findings) = read(database, declarations)?;
     if findings.is_empty() {
-        Ok(sql::write(&roots))
+        Ok(sql::write(&model))
     } else {
         Err(Error::Findings(findings))
     }

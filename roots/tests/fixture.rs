@@ -454,6 +454,68 @@ fn unusable_children() -> [(&'static str, Finding); 4] {
     ]
 }
 
+/// Tables under a kitchen whose rows no edit claim covers beside the finding
+/// each adds.
+fn unclaimable() -> [(&'static str, Finding); 2] {
+    [
+        (
+            "CREATE TABLE shelves (namespace_id UUID, id UUID, kitchen_namespace_id UUID, kitchen_id UUID,
+               PRIMARY KEY (namespace_id, id),
+               FOREIGN KEY (kitchen_namespace_id, kitchen_id) REFERENCES kitchens (namespace_id, id) ON DELETE CASCADE);
+             CREATE TABLE jars (namespace_id UUID, id UUID, shelf_namespace_id UUID, shelf_id UUID,
+               PRIMARY KEY (namespace_id, id),
+               FOREIGN KEY (shelf_namespace_id, shelf_id) REFERENCES shelves (namespace_id, id) ON DELETE CASCADE);
+             GRANT INSERT ON shelves, jars TO authenticated",
+            Finding::UnnamedOwner {
+                table: "public.jars".to_owned(),
+            },
+        ),
+        (
+            "CREATE TABLE deliveries (namespace_id UUID, id UUID, from_namespace_id UUID, from_id UUID, to_namespace_id UUID, to_id UUID,
+               PRIMARY KEY (namespace_id, id),
+               FOREIGN KEY (from_namespace_id, from_id) REFERENCES kitchens (namespace_id, id) ON DELETE CASCADE,
+               FOREIGN KEY (to_namespace_id, to_id) REFERENCES kitchens (namespace_id, id) ON DELETE CASCADE);
+             GRANT DELETE ON deliveries TO delegated",
+            Finding::AmbiguousOwner {
+                table: "public.deliveries".to_owned(),
+                owners: vec![
+                    "from_namespace_id, from_id".to_owned(),
+                    "to_namespace_id, to_id".to_owned(),
+                ],
+            },
+        ),
+    ]
+}
+
+/// Tables under a kitchen or a fork that name their owner, and tables callers
+/// never write or that hang under a revision.
+fn claimable_or_unwritten() -> [&'static str; 4] {
+    [
+        "CREATE TABLE shelves (namespace_id UUID, id UUID, kitchen_namespace_id UUID, kitchen_id UUID, supplier_namespace_id UUID, supplier_id UUID,
+           PRIMARY KEY (namespace_id, id),
+           FOREIGN KEY (kitchen_namespace_id, kitchen_id) REFERENCES kitchens (namespace_id, id) ON DELETE CASCADE,
+           FOREIGN KEY (supplier_namespace_id, supplier_id) REFERENCES kitchens (namespace_id, id));
+         GRANT INSERT, UPDATE, DELETE ON shelves TO authenticated",
+        "CREATE TABLE shelves (namespace_id UUID, id UUID, kitchen_namespace_id UUID, kitchen_id UUID,
+           PRIMARY KEY (namespace_id, id),
+           FOREIGN KEY (kitchen_namespace_id, kitchen_id) REFERENCES kitchens (namespace_id, id) ON DELETE CASCADE);
+         CREATE TABLE jars (namespace_id UUID, id UUID, shelf_namespace_id UUID, shelf_id UUID,
+           PRIMARY KEY (namespace_id, id),
+           FOREIGN KEY (shelf_namespace_id, shelf_id) REFERENCES shelves (namespace_id, id) ON DELETE CASCADE);
+         GRANT SELECT ON jars TO authenticated",
+        "CREATE TABLE fork_notes (namespace_id UUID, id UUID, fork_namespace_id UUID, fork_id UUID,
+           fork_kind authz.resource_kind GENERATED ALWAYS AS ('fork'::authz.resource_kind) STORED,
+           PRIMARY KEY (namespace_id, id),
+           FOREIGN KEY (fork_namespace_id, fork_id, fork_kind) REFERENCES resources (namespace_id, id, kind) ON DELETE CASCADE);
+         GRANT INSERT ON fork_notes TO authenticated",
+        "CREATE TABLE revision_notes (namespace_id UUID, id UUID, revision_namespace_id UUID, revision_id UUID,
+           revision_kind authz.resource_kind GENERATED ALWAYS AS ('revision'::authz.resource_kind) STORED,
+           PRIMARY KEY (namespace_id, id),
+           FOREIGN KEY (revision_namespace_id, revision_id, revision_kind) REFERENCES resources (namespace_id, id, kind) ON DELETE CASCADE);
+         GRANT INSERT ON revision_notes TO authenticated",
+    ]
+}
+
 /// Tables referencing `parameters` whose rows belong to no copy of a recipe.
 fn tables_outside_copies() -> [&'static str; 4] {
     [
@@ -524,11 +586,15 @@ fn each_unusable_key_is_reported() -> Result<(), Box<dyn Error>> {
         .chain(unusable_references())
         .chain(unusable_children())
         .chain(leaving_delete_actions())
+        .chain(unclaimable())
     {
         let found = findings_after(&lease, &fixture, change, &declarations())?;
         assert!(found.contains(&expected), "{expected:?} not in {found:?}");
     }
-    for change in tables_outside_copies() {
+    for change in tables_outside_copies()
+        .into_iter()
+        .chain(claimable_or_unwritten())
+    {
         assert_eq!(
             findings_after(&lease, &fixture, change, &declarations())?,
             [],

@@ -59,7 +59,10 @@ INSERT INTO expected_access(kind,relation,readable,insertable,updatable,deletabl
   ('authenticated','device_certificate_numbers','{}','{}','{}',FALSE),
   ('authenticated','revoked_device_certificates','{}','{}','{}',FALSE),
   ('authenticated','account_events','{*}','{}','{}',FALSE),
-  ('delegated','platform_user_blocks','{*}','{}','{}',FALSE);
+  ('delegated','platform_user_blocks','{*}','{}','{}',FALSE),
+  ('authenticated','claimable_tables','{*}','{}','{}',FALSE),
+  ('bot_installation','claimable_tables','{*}','{}','{}',FALSE),
+  ('delegated','claimable_tables','{*}','{}','{}',FALSE);
 
 INSERT INTO expected_access
 SELECT kinds.kind, relation, readable,

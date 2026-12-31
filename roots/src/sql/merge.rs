@@ -8,6 +8,8 @@ use std::{collections::BTreeSet, fmt::Write as _};
 use super::{has_conflicts, ident, list, literal, object, referenced, relation, requests::Request};
 use crate::model::{Follows, Member, ORGANIZATION, Role, RootModel};
 
+mod unique;
+
 /// The parameters naming the three sides, and the arguments passing them on.
 const SIDES: &str = "ours_namespace_id UUID, ours_id UUID, theirs_namespace_id UUID, theirs_id UUID, base_namespace_id UUID, base_id UUID";
 
@@ -214,10 +216,18 @@ fn outside(
     )
 }
 
+/// Whether a merge repeats its statements, since a row may wait for another to
+/// give up a unique value.
+fn orders_writes(root: &RootModel) -> bool {
+    root.members
+        .iter()
+        .any(|member| !member.unique_keys.is_empty())
+}
+
 /// Writes one statement of the merge, run only when it has rows to write, since
 /// a caller may lack the privilege it never needs. Row security that hides a
 /// row from the write leaves the count short.
-fn counted(out: &mut String, member: &Member, rows: &str, statement: &str) {
+fn counted(out: &mut String, root: &RootModel, member: &Member, rows: &str, statement: &str) {
     push!(
         out,
         "  SELECT count(*) INTO expected {rows};
@@ -226,9 +236,14 @@ fn counted(out: &mut String, member: &Member, rows: &str, statement: &str) {
     GET DIAGNOSTICS written = ROW_COUNT;
     IF written <> expected THEN
       RAISE EXCEPTION 'the caller may not write every merged row of %', {} USING ERRCODE = 'insufficient_privilege';
-    END IF;
+    END IF;{}
   END IF;",
-        literal(&member.name.1)
+        literal(&member.name.1),
+        if orders_writes(root) {
+            "\n    changed := TRUE;"
+        } else {
+            ""
+        }
     );
 }
 
@@ -255,13 +270,11 @@ fn taken(member: &Member, references: &[Reference<'_>], column: &str) -> String 
     format!("({})", conditions.join(" AND "))
 }
 
-fn update(out: &mut String, root: &RootModel, member: &Member) {
-    if member.data.is_empty() {
-        return;
-    }
-    let table = relation(&member.name);
-    // A reference onto a row ours deleted stays as ours holds it, and that row diverges.
-    let references: Vec<_> = member
+/// The references of the rows of theirs that a merge can write, as ours takes
+/// them. One onto a row ours deleted stays as ours holds it, and that row
+/// diverges.
+fn references_taken<'member>(root: &RootModel, member: &'member Member) -> Vec<Reference<'member>> {
+    member
         .follows
         .iter()
         .filter_map(|follows| {
@@ -274,8 +287,75 @@ fn update(out: &mut String, root: &RootModel, member: &Member) {
                 .iter()
                 .map(|follows| reference_taken(member, member, follows)),
         )
+        .collect()
+}
+
+/// Refuses a merge that changes a column no caller updates.
+fn refuse_fixed(
+    out: &mut String,
+    member: &Member,
+    fixed: &[(&str, &str)],
+    joined: &str,
+    taken: &dyn Fn(&str) -> String,
+) {
+    if fixed.is_empty() {
+        return;
+    }
+    let table = relation(&member.name);
+    let changed: Vec<String> = fixed
+        .iter()
+        .map(|(column, decides)| {
+            // A column taken with a changed one may itself be unchanged.
+            if member.taken_with(decides) == [*column] {
+                taken(decides)
+            } else {
+                format!(
+                    "({} AND {})",
+                    taken(decides),
+                    differs(member, column, &of("theirs"), &of("ours"))
+                )
+            }
+        })
         .collect();
-    let taken = |column: &str| taken(member, &references, column);
+    push!(
+        out,
+        "  IF EXISTS (SELECT 1 FROM {table} ours, {table} theirs, {table} base WHERE {joined}
+    AND ({})) THEN
+    RAISE EXCEPTION 'no caller changes a merged column of %', {} USING ERRCODE = 'insufficient_privilege';
+  END IF;",
+        changed.join("\n      OR "),
+        literal(&member.name.1)
+    );
+}
+
+fn update(
+    out: &mut String,
+    parking: &mut Vec<String>,
+    root: &RootModel,
+    member: &Member,
+) -> Option<String> {
+    if member.data.is_empty() {
+        return None;
+    }
+    let table = relation(&member.name);
+    let references = references_taken(root, member);
+    let value = |column: &str| {
+        references
+            .iter()
+            .flat_map(|reference| &reference.repeated)
+            .find(|(host, _)| *host == column)
+            .map_or_else(
+                || format!("theirs.{}", ident(column)),
+                |(_, held)| held.clone(),
+            )
+    };
+    let free = |column: &str| taken(member, &references, column);
+    let guarded = unique::guarded(member);
+    let held = unique::held_back(member, ["ours_namespace_id", "ours_id"], &free, &value);
+    let taken = |column: &str| match &held {
+        Some(held) if guarded.contains(column) => format!("({} AND NOT {held})", free(column)),
+        _ => free(column),
+    };
     // Each written column beside the data column that decides whether it is taken.
     let (writable, fixed): (Vec<_>, Vec<_>) = member
         .data
@@ -297,46 +377,18 @@ fn update(out: &mut String, root: &RootModel, member: &Member) {
     joined.extend(matching(member, "base", "ours"));
     let joined = joined.join(" AND ");
     let any = |conditions: Vec<String>| conditions.join("\n      OR ");
-    if !fixed.is_empty() {
-        push!(
-            out,
-            "  IF EXISTS (SELECT 1 FROM {table} ours, {table} theirs, {table} base WHERE {joined}
-    AND ({})) THEN
-    RAISE EXCEPTION 'no caller changes a merged column of %', {} USING ERRCODE = 'insufficient_privilege';
-  END IF;",
-            any(fixed
-                .iter()
-                .map(|(column, decides)| {
-                    // A column taken with a changed one may itself be unchanged.
-                    if member.taken_with(decides) == [*column] {
-                        taken(decides)
-                    } else {
-                        format!(
-                            "({} AND {})",
-                            taken(decides),
-                            differs(member, column, &of("theirs"), &of("ours"))
-                        )
-                    }
-                })
-                .collect()),
-            literal(&member.name.1)
-        );
-    }
+    refuse_fixed(out, member, &fixed, &joined, &free);
     if writable.is_empty() {
-        return;
+        return None;
     }
     let assignments: Vec<String> = writable
         .iter()
         .map(|(column, decides)| {
             let name = ident(column);
-            let value = references
-                .iter()
-                .flat_map(|reference| &reference.repeated)
-                .find(|(host, _)| host == column)
-                .map_or_else(|| format!("theirs.{name}"), |(_, held)| held.clone());
             format!(
-                "{name} = CASE WHEN {} THEN {value} ELSE ours.{name} END",
-                taken(decides)
+                "{name} = CASE WHEN {} THEN {} ELSE ours.{name} END",
+                taken(decides),
+                value(column)
             )
         })
         .collect();
@@ -347,6 +399,7 @@ fn update(out: &mut String, root: &RootModel, member: &Member) {
     let changed = any(conditions);
     counted(
         out,
+        root,
         member,
         &format!(
             "FROM {table} ours, {table} theirs, {table} base WHERE {joined}\n    AND ({changed})"
@@ -356,6 +409,18 @@ fn update(out: &mut String, root: &RootModel, member: &Member) {
             assignments.join(",\n      ")
         ),
     );
+    parking.extend(
+        unique::parkable(root, member)
+            .into_iter()
+            .filter_map(|column| unique::park(member, column, &joined, &free, &value)),
+    );
+    held.map(|_| {
+        let left = guarded.iter().map(|column| free(column)).collect();
+        format!(
+            "SELECT 1 FROM {table} ours, {table} theirs, {table} base WHERE {joined}\n    AND ({})",
+            any(left)
+        )
+    })
 }
 
 /// The table `follows` names, when a merge writes it before `member`.
@@ -464,9 +529,9 @@ fn reference_taken<'member>(
     }
 }
 
-fn insert(out: &mut String, root: &RootModel, member: &Member) {
+fn insert(out: &mut String, root: &RootModel, member: &Member) -> Option<String> {
     if member.role == Role::Root {
-        return;
+        return None;
     }
     let table = relation(&member.name);
     let mut columns: Vec<(&str, String)> = member
@@ -492,7 +557,8 @@ fn insert(out: &mut String, root: &RootModel, member: &Member) {
         rows_of(member, "theirs"),
         lookup(member, "ours", "theirs")
     );
-    let mut added = format!("NOT EXISTS ({})", lookup(member, "base", "theirs"));
+    let new = format!("NOT EXISTS ({})", lookup(member, "base", "theirs"));
+    let mut added = new.clone();
     // A row whose referenced row ours deleted waits for that row, which diverges.
     for follows in &member.follows {
         let Some(target) = written_before(root, member, follows) else {
@@ -505,6 +571,20 @@ fn insert(out: &mut String, root: &RootModel, member: &Member) {
                 written.clone_from(&value);
             }
         }
+    }
+    let held = unique::held(
+        member,
+        ["ours_namespace_id", "ours_id"],
+        "theirs",
+        &|column| {
+            columns
+                .iter()
+                .find(|(name, _)| *name == column)
+                .map_or_else(|| of("theirs")(column), |(_, value)| value.clone())
+        },
+    );
+    if let Some(held) = &held {
+        write!(added, "\n    AND NOT {held}").expect("writing a string succeeds");
     }
     let waiting = added;
     let mut added = format!("{absent}\n    AND {waiting}");
@@ -524,6 +604,7 @@ fn insert(out: &mut String, root: &RootModel, member: &Member) {
     let added = format!("FROM {table} theirs WHERE {added}");
     counted(
         out,
+        root,
         member,
         &added,
         &format!(
@@ -536,6 +617,7 @@ fn insert(out: &mut String, root: &RootModel, member: &Member) {
                 .join(", ")
         ),
     );
+    held.map(|_| format!("SELECT 1 FROM {table} theirs WHERE {absent}\n    AND {new}"))
 }
 
 fn delete(out: &mut String, root: &RootModel, member: &Member) {
@@ -576,6 +658,7 @@ fn delete(out: &mut String, root: &RootModel, member: &Member) {
     }
     counted(
         out,
+        root,
         member,
         &format!("FROM {table} ours, {table} base WHERE {conditions}"),
         &format!("DELETE FROM {table} ours USING {table} base WHERE {conditions}"),
@@ -584,25 +667,46 @@ fn delete(out: &mut String, root: &RootModel, member: &Member) {
 
 fn merge(out: &mut String, request: &Request<'_>) {
     let function = request.function("merge_");
+    let repeats = orders_writes(request.root);
     push!(
         out,
         "\n-- Writes into ours what theirs changed from the base and ours kept, as the caller. A row or cell both changed
 -- stays as ours holds it, and so does a row theirs deleted while a new or changed row of ours stays under it. The
--- columns of one reference count as one cell.
+-- columns of one reference count as one cell. A value another row of ours holds in a unique key waits for that row.
 CREATE FUNCTION {function}({SIDES}, ours_kind authz.resource_kind) RETURNS VOID
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 #variable_conflict use_variable
 DECLARE
   expected BIGINT;
-  written BIGINT;
-BEGIN"
+  written BIGINT;{}
+BEGIN",
+        if repeats { "\n  changed BOOLEAN;\n  highest BIGINT;" } else { "" }
     );
+    if repeats {
+        push!(out, "  LOOP\n  changed := FALSE;");
+    }
+    let mut left = Vec::new();
+    let mut parking = Vec::new();
     for member in &request.root.members {
-        insert(out, request.root, member);
-        update(out, request.root, member);
+        left.extend(insert(out, request.root, member));
+        left.extend(update(out, &mut parking, request.root, member));
     }
     for member in request.root.members.iter().rev() {
         delete(out, request.root, member);
+    }
+    if repeats {
+        for parked in &parking {
+            push!(out, "{parked}");
+        }
+        push!(
+            out,
+            "  EXIT WHEN NOT changed;
+  END LOOP;
+  IF ours_kind = 'ownable'::authz.resource_kind AND (EXISTS ({})) THEN
+    RAISE EXCEPTION 'rows of % and its proposal take unique values from one another', ours_id USING ERRCODE = 'unique_violation';
+  END IF;",
+            left.join(")\n    OR EXISTS (")
+        );
     }
     push!(out, "END\n$$;");
     grant(
@@ -643,7 +747,8 @@ fn compared(root: &RootModel, position: usize) -> String {
         .iter()
         .chain(&member.within)
         .flat_map(|follows| follows.pairs.iter().map(|(host, _)| host));
-    for column in followed.chain(referencing) {
+    let unique = unique::columns(member);
+    for column in followed.chain(referencing).chain(&unique) {
         if !read.contains(&column.as_str()) && !member.root_key.contains(column) {
             read.push(column);
         }
@@ -901,7 +1006,7 @@ fn divergences(out: &mut String, request: &Request<'_>) {
     push!(
         out,
         "\n-- The rows and cells a merge leaves as ours holds them, a row without a column. A row diverges when one side deleted
--- it and the other changed it or a row under it.
+-- it and the other changed it or a row under it. A value of a unique key also stays when another row keeps it.
 CREATE FUNCTION {function}({SIDES}) RETURNS TABLE (table_name TEXT, row_key TEXT[], column_name TEXT)
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$"
     );
@@ -910,6 +1015,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$"
     for position in (0..root.members.len()).rev() {
         items.push(compared(root, position));
         items.extend(decided(root, position));
+        items.extend(unique::stuck(root, position));
     }
     let answers: Vec<String> = root
         .members
@@ -931,9 +1037,9 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$"
     );
 }
 
-/// The diverging rows and cells of one table.
-fn answer(root: &RootModel, position: usize, member: &Member) -> String {
-    let key = if member.rest.is_empty() {
+/// The key an answer names a compared row by.
+fn row_key(member: &Member) -> String {
+    if member.rest.is_empty() {
         "'{}'::TEXT[]".to_owned()
     } else {
         format!(
@@ -953,7 +1059,12 @@ fn answer(root: &RootModel, position: usize, member: &Member) -> String {
                 .collect::<Vec<_>>()
                 .join(", ")
         )
-    };
+    }
+}
+
+/// The diverging rows and cells of one table.
+fn answer(root: &RootModel, position: usize, member: &Member) -> String {
+    let key = row_key(member);
     let table = literal(&member.name.1);
     let mut answers = Vec::new();
     if member.role != Role::Root {
@@ -970,17 +1081,30 @@ fn answer(root: &RootModel, position: usize, member: &Member) -> String {
             "  SELECT {table}, {key}, NULL::TEXT FROM decided_{position}\n  WHERE base_present AND {diverges}"
         ));
     }
+    let guarded = unique::guarded(member);
+    if !member.unique_keys.is_empty() {
+        answers.push(format!(
+            "  SELECT {table}, {key}, NULL::TEXT FROM decided_{position}
+  WHERE base_present IS NULL AND ours_present IS NULL AND {key} IN (SELECT row_key FROM stuck_{position})"
+        ));
+    }
     let values: Vec<String> = root
         .own_data(member)
         .map(|column| {
             let side =
                 |prefix: &'static str| move |column: &str| ident(&format!("{prefix}_{column}"));
+            let kept = compare_taken(member, &column.name, &side("o"), DIFFERS, &side("b"));
+            let kept = if guarded.contains(column.name.as_str()) {
+                format!("({kept} OR {key} IN (SELECT row_key FROM stuck_{position}))")
+            } else {
+                kept
+            };
             format!(
                 "({}, {} AND (base_present IS NULL OR ({} AND {})))",
                 literal(&column.name),
                 differs(member, &column.name, &side("t"), &side("o")),
                 compare_taken(member, &column.name, &side("t"), DIFFERS, &side("b")),
-                compare_taken(member, &column.name, &side("o"), DIFFERS, &side("b")),
+                kept,
             )
         })
         .collect();
@@ -1183,6 +1307,39 @@ fn joined_sides(member: &Member) -> String {
     )
 }
 
+/// The cells that diverge in a row both sides hold, once merged into the root
+/// `ours` names.
+fn disputed(root: &RootModel, member: &Member, ours: [&str; 2]) -> Vec<String> {
+    let differ =
+        |side: &str, column: &str| compare_taken(member, column, &of(side), DIFFERS, &of("base"));
+    let guarded = unique::guarded(member);
+    // A unique value another row of ours holds stays where theirs alone moved it.
+    let taken = |column: &str| {
+        format!(
+            "({} AND {})",
+            differ("theirs", column),
+            compare_taken(member, column, &of("ours"), EQUALS, &of("base"))
+        )
+    };
+    let held = unique::held_back(member, ours, &taken, &of("theirs"));
+    root.own_data(member)
+        .map(|column| {
+            let name = column.name.as_str();
+            let kept = differ("ours", name);
+            let kept = match &held {
+                Some(held) if guarded.contains(name) => format!("({kept} OR {held})"),
+                _ => kept,
+            };
+            format!(
+                "({} AND (base.{} IS NULL OR ({} AND {kept})))",
+                differs(member, name, &of("theirs"), &of("ours")),
+                ORGANIZATION[0],
+                differ("theirs", name),
+            )
+        })
+        .collect()
+}
+
 /// Records the rows of one table a refresh left diverging.
 fn record(root: &RootModel, member: &Member) -> String {
     // A row absent from a side holds NULL in its organization, which no present row does.
@@ -1213,18 +1370,8 @@ fn record(root: &RootModel, member: &Member) -> String {
             values.push(format!("{alias}.{}", ident(&column.name)));
         }
     }
-    let cells: Vec<String> = root
-        .own_data(member)
-        .map(|column| {
-            format!(
-                "({} AND ({} OR ({} AND {})))",
-                differs(member, &column.name, &of("theirs"), &of("ours")),
-                absent("base"),
-                compare_taken(member, &column.name, &of("theirs"), DIFFERS, &of("base")),
-                compare_taken(member, &column.name, &of("ours"), DIFFERS, &of("base"))
-            )
-        })
-        .collect();
+    let fork = ["fork.namespace_id", "fork.id"];
+    let cells = disputed(root, member, fork);
     let sources = joined_sides(member);
     let mut rows = format!(
         "({} AND {} AND {})",
@@ -1253,6 +1400,16 @@ fn record(root: &RootModel, member: &Member) -> String {
             present("theirs"),
             absent("ours"),
             wanted.join("\n      OR ")
+        )
+        .expect("writing a string succeeds");
+    }
+    if let Some(held) = unique::held(member, fork, "theirs", &of("theirs")) {
+        write!(
+            rows,
+            "\n    OR ({} AND {} AND {} AND {held})",
+            absent("base"),
+            present("theirs"),
+            absent("ours")
         )
         .expect("writing a string succeeds");
     }

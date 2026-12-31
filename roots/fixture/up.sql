@@ -109,7 +109,10 @@ CREATE TABLE parameter_choices (
   organization_namespace_id UUID NOT NULL,
   organization_id UUID NOT NULL,
   choice TEXT NOT NULL CHECK (choice <> '' AND length(choice) <= 255),
+  rank INTEGER CHECK (rank >= 0),
   PRIMARY KEY (owner_namespace_id, owner_id, namespace_id, id),
+  CONSTRAINT parameter_choices_choice_key UNIQUE (owner_namespace_id, owner_id, parameter_namespace_id, parameter_id, choice),
+  CONSTRAINT parameter_choices_rank_key UNIQUE (owner_namespace_id, owner_id, parameter_namespace_id, parameter_id, rank),
   CONSTRAINT parameter_choices_owner_fkey
     FOREIGN KEY (organization_namespace_id, organization_id, owner_namespace_id, owner_id, owner_kind)
     REFERENCES resources (organization_namespace_id, organization_id, namespace_id, id, kind) ON DELETE CASCADE,
@@ -122,7 +125,7 @@ CREATE INDEX parameter_choices_parameter_idx
   ON parameter_choices (owner_namespace_id, owner_id, parameter_namespace_id, parameter_id, organization_namespace_id, organization_id);
 ALTER TABLE parameter_choices ENABLE ROW LEVEL SECURITY;
 ALTER TABLE parameter_choices FORCE ROW LEVEL SECURITY;
-GRANT SELECT, INSERT, UPDATE (choice, parameter_namespace_id, parameter_id), DELETE ON parameter_choices TO authenticated, bot_installation, delegated;
+GRANT SELECT, INSERT, UPDATE (choice, rank, parameter_namespace_id, parameter_id), DELETE ON parameter_choices TO authenticated, bot_installation, delegated;
 
 CREATE TABLE recipe_parameters (
   recipe_namespace_id UUID NOT NULL,

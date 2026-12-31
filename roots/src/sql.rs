@@ -1191,7 +1191,7 @@ CREATE TABLE {table} ("
     );
     push!(
         out,
-        "  CHECK ((base_present AND live_present) OR (base_present AND fork_present) OR (live_present AND fork_present)),"
+        "  CHECK (live_present OR (base_present AND fork_present)),"
     );
     for side in ["base", "live", "fork"] {
         let absent = member

@@ -6,7 +6,9 @@ use std::{
 };
 
 use pg_diesel::PgDieselDatabase;
-use sql_traits::{errors::LookupError, prelude::*, structs::ConstraintDeferral};
+use sql_traits::{
+    errors::LookupError, prelude::*, structs::ConstraintDeferral, traits::TableIndexLike,
+};
 use sqlparser::ast::{Expr, Ident, ReferentialAction, visit_expressions_mut};
 
 use crate::{Declarations, Finding};
@@ -39,18 +41,56 @@ pub(crate) struct Column {
 impl Column {
     /// The column's own checks on a copy of its value named `name`.
     pub(crate) fn checks_on(&self, name: &str) -> impl Iterator<Item = Expr> {
-        self.checks.iter().map(move |check| {
-            let mut check = check.clone();
-            // The name is already quoted as an identifier where it needs to be.
-            let _: ControlFlow<()> = visit_expressions_mut(&mut check, |expression| {
-                if let Expr::Identifier(column) = expression {
-                    *column = Ident::new(name);
-                }
-                ControlFlow::Continue(())
-            });
-            check
-        })
+        self.checks
+            .iter()
+            .map(move |check| renamed(check, &|_| name.to_owned()))
     }
+}
+
+/// A unique constraint or index that rows of different primary keys can
+/// violate.
+#[derive(Debug, Clone)]
+pub(crate) struct UniqueKey {
+    pub(crate) parts: Vec<Expr>,
+    pub(crate) predicate: Option<Expr>,
+    pub(crate) nulls_distinct: bool,
+}
+
+impl UniqueKey {
+    /// The key of `index`, unless it holds every column of `primary_key`.
+    fn read<I: TableIndexLike<DB = PgDieselDatabase>>(
+        index: &I,
+        primary_key: &[String],
+        database: &PgDieselDatabase,
+    ) -> Result<Option<Self>, LookupError> {
+        let parts: Vec<Expr> = index
+            .keys(database)?
+            .map(|key| key.expression().clone())
+            .collect();
+        let held = |column: &String| {
+            parts
+                .iter()
+                .any(|part| matches!(part, Expr::Identifier(name) if name.value == *column))
+        };
+        Ok((!primary_key.iter().all(held)).then(|| Self {
+            predicate: index.predicate().cloned(),
+            nulls_distinct: index.nulls_distinct(),
+            parts,
+        }))
+    }
+}
+
+/// `expression` with each column it reads replaced by what `name` writes.
+pub(crate) fn renamed(expression: &Expr, name: &dyn Fn(&str) -> String) -> Expr {
+    let mut expression = expression.clone();
+    let _: ControlFlow<()> = visit_expressions_mut(&mut expression, |expression| {
+        if let Expr::Identifier(column) = expression {
+            // The name is already quoted where it needs to be.
+            *column = Ident::new(name(&column.value));
+        }
+        ControlFlow::Continue(())
+    });
+    expression
 }
 
 #[derive(Debug, Clone)]
@@ -113,6 +153,7 @@ struct Table {
     columns: Vec<Column>,
     primary_key: Vec<String>,
     foreign_keys: Vec<ForeignKey>,
+    unique_keys: Vec<UniqueKey>,
     callers: Callers,
     /// Tables a caller agent can name through a column it inserts or updates.
     insert_targets: BTreeSet<String>,
@@ -230,17 +271,22 @@ pub(crate) struct Member {
     pub(crate) follows: Vec<Follows>,
     /// The foreign keys onto rows of the same root in the table itself.
     pub(crate) within: Vec<Follows>,
+    /// The keys two rows of one root can hold one value of.
+    pub(crate) unique_keys: Vec<UniqueKey>,
 }
 
 impl Member {
+    /// Whether the `=` of the column's type is outside `pg_catalog`.
+    pub(crate) fn own_equality(&self, column: &str) -> bool {
+        self.columns
+            .iter()
+            .any(|held| held.name == column && held.own_equality)
+    }
+
     /// `value` of `column` as the generated comparisons take it, in an array
     /// when only the array's own `=` finds the one of its type.
     pub(crate) fn comparable(&self, column: &str, value: String) -> String {
-        if self
-            .columns
-            .iter()
-            .any(|held| held.name == column && held.own_equality)
-        {
+        if self.own_equality(column) {
             format!("ARRAY[{value}]")
         } else {
             value
@@ -329,6 +375,22 @@ fn own_equality<Type: DataTypeLike>(data_type: &Type, database: &Type::DB) -> bo
 }
 
 /// The foreign keys `table` holds.
+/// The keys of a table that two of its rows can hold one value of.
+fn unique_keys(
+    table: &<PgDieselDatabase as DatabaseLike>::Table,
+    primary_key: &[String],
+    database: &PgDieselDatabase,
+) -> Result<Vec<UniqueKey>, LookupError> {
+    let mut keys = Vec::new();
+    for index in table.unique_indices(database)? {
+        keys.extend(UniqueKey::read(index, primary_key, database)?);
+    }
+    for index in table.indices(database)?.filter(|index| index.is_unique()) {
+        keys.extend(UniqueKey::read(index, primary_key, database)?);
+    }
+    Ok(keys)
+}
+
 fn foreign_keys(
     table: &<PgDieselDatabase as DatabaseLike>::Table,
     database: &PgDieselDatabase,
@@ -455,10 +517,11 @@ fn tables(database: &PgDieselDatabase) -> Result<BTreeMap<Name, Table>, LookupEr
                 }
             }
         }
-        let primary_key = table
+        let primary_key: Vec<String> = table
             .primary_key_columns(database)?
             .map(|column| column.stored_column_name().into_owned())
             .collect();
+        let unique_keys = unique_keys(table, &primary_key, database)?;
         tables.insert(
             name.clone(),
             Table {
@@ -466,6 +529,7 @@ fn tables(database: &PgDieselDatabase) -> Result<BTreeMap<Name, Table>, LookupEr
                 columns,
                 primary_key,
                 foreign_keys,
+                unique_keys,
                 callers,
                 insert_targets,
                 update_targets,
@@ -1202,6 +1266,33 @@ fn referenced_archive<'flag>(
         .collect()
 }
 
+/// The foreign keys of a table onto rows of its own root, those onto the table
+/// itself first and those onto other copied tables second.
+fn references_in_root(
+    table: &Table,
+    kept: &BTreeMap<Name, (Role, [String; 2], Option<String>)>,
+    root_key: &[String; 2],
+    rest: &[String],
+) -> (Vec<Follows>, Vec<Follows>) {
+    table
+        .foreign_keys
+        .iter()
+        .filter(|key| {
+            (key.target != table.name || !rest.is_empty())
+                && kept
+                    .get(&key.target)
+                    .is_some_and(|(role, target_root_key, _)| {
+                        *role != Role::Root && key.stays_in_root(root_key, target_root_key)
+                    })
+        })
+        .map(|key| Follows {
+            target: key.target.clone(),
+            pairs: key.pairs.clone(),
+            own_equality: key.own_equality.clone(),
+        })
+        .partition(|follows| follows.target == table.name)
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "one call site assembling a member from the facts read for it"
@@ -1273,23 +1364,12 @@ fn member(
         .collect();
     let references = references(table, &data);
     let referenced_archive = referenced_archive(table, archive.difference(&own_archive), &data);
-    let (within, follows) = table
-        .foreign_keys
-        .iter()
-        .filter(|key| {
-            (key.target != table.name || !rest.is_empty())
-                && kept
-                    .get(&key.target)
-                    .is_some_and(|(role, target_root_key, _)| {
-                        *role != Role::Root && key.stays_in_root(&root_key, target_root_key)
-                    })
-        })
-        .map(|key| Follows {
-            target: key.target.clone(),
-            pairs: key.pairs.clone(),
-            own_equality: key.own_equality.clone(),
-        })
-        .partition(|follows| follows.target == table.name);
+    let (within, follows) = references_in_root(table, kept, &root_key, &rest);
+    let unique_keys = if rest.is_empty() {
+        Vec::new()
+    } else {
+        table.unique_keys.clone()
+    };
     Member {
         name: table.name.clone(),
         role,
@@ -1314,5 +1394,6 @@ fn member(
         updatable: table.updatable.clone(),
         follows,
         within,
+        unique_keys,
     }
 }

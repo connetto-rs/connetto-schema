@@ -164,6 +164,8 @@ pub(crate) struct Callers {
 struct Table {
     name: Name,
     columns: Vec<Column>,
+    /// The columns holding a `UUID`, as itself or through a domain.
+    uuids: BTreeSet<String>,
     primary_key: Vec<String>,
     foreign_keys: Vec<ForeignKey>,
     unique_keys: Vec<UniqueKey>,
@@ -408,6 +410,12 @@ fn own_equality<Type: DataTypeLike>(data_type: &Type, database: &Type::DB) -> bo
     compared.array_element(database).is_none() && compared.hashes_equality(database).is_none()
 }
 
+/// Whether a type is `UUID` or a domain over it.
+fn is_uuid<Type: DataTypeLike>(data_type: &Type, database: &Type::DB) -> bool {
+    let held = data_type.base_type(database).unwrap_or(data_type);
+    held.normalized_name(database) == "UUID"
+}
+
 /// The foreign keys `table` holds.
 /// The keys of a table that two of its rows can hold one value of.
 fn unique_keys(
@@ -503,7 +511,11 @@ fn tables(database: &PgDieselDatabase) -> Result<BTreeMap<Name, Table>, LookupEr
             table.stored_table_name().into_owned(),
         );
         let mut columns = Vec::new();
+        let mut uuids = BTreeSet::new();
         for column in table.columns(database)? {
+            if is_uuid(column.data_type(database), database) {
+                uuids.insert(column.stored_column_name().into_owned());
+            }
             let mut checks = keyed_checks::own_checks(column, database)?;
             keyed_checks::add_keyed_checks(table, column, &mut checks, database)?;
             columns.push(Column {
@@ -577,6 +589,7 @@ fn tables(database: &PgDieselDatabase) -> Result<BTreeMap<Name, Table>, LookupEr
             Table {
                 name,
                 columns,
+                uuids,
                 primary_key,
                 foreign_keys,
                 unique_keys,
@@ -1425,15 +1438,18 @@ fn member(
     // The pair names another row when a foreign key holds it, unless that row is the shared one of its root it extends.
     let logical = match rest.as_slice() {
         [namespace, id]
-            if !table.foreign_keys.iter().any(|key| {
-                key.has_host(namespace)
-                    && key.has_host(id)
-                    && kept
-                        .get(&key.target)
-                        .is_none_or(|(role, target_root_key, _)| {
-                            *role != Role::Shared || !key.stays_in_root(&root_key, target_root_key)
-                        })
-            }) =>
+            if table.uuids.contains(namespace)
+                && table.uuids.contains(id)
+                && !table.foreign_keys.iter().any(|key| {
+                    key.has_host(namespace)
+                        && key.has_host(id)
+                        && kept
+                            .get(&key.target)
+                            .is_none_or(|(role, target_root_key, _)| {
+                                *role != Role::Shared
+                                    || !key.stays_in_root(&root_key, target_root_key)
+                            })
+                }) =>
         {
             Some(LogicalKey {
                 namespace: namespace.clone(),

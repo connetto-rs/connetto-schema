@@ -286,9 +286,20 @@ impl RootModel {
             .expect("a root is copied with itself")
     }
 
+    /// The data columns of `member` its own row decides.
+    pub(crate) fn own_data<'root>(
+        &'root self,
+        member: &'root Member,
+    ) -> impl Iterator<Item = &'root Column> {
+        member
+            .data
+            .iter()
+            .filter(|column| !self.repeats(member, &column.name))
+    }
+
     /// Whether `column` of `member` repeats a data column of the row a foreign
     /// key names by its whole primary key, so that this row decides its value.
-    pub(crate) fn repeats(&self, member: &Member, column: &str) -> bool {
+    fn repeats(&self, member: &Member, column: &str) -> bool {
         member.follows.iter().any(|follows| {
             let names = |column: &String| follows.pairs.iter().any(|(_, target)| target == column);
             self.members

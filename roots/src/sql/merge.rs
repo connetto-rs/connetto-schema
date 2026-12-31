@@ -43,17 +43,23 @@ fn matching(member: &Member, left: &str, right: &str) -> Vec<String> {
         .collect()
 }
 
-/// The data columns of two sides compared by `operator`, for a table with any.
-fn compare(member: &Member, left: &str, operator: &str, right: &str) -> Option<String> {
+/// The data columns a row decides itself, compared between two sides by
+/// `operator`, for a table with any.
+fn compare(
+    root: &RootModel,
+    member: &Member,
+    left: &str,
+    operator: &str,
+    right: &str,
+) -> Option<String> {
     let side = |side: &str| {
-        member
-            .data
-            .iter()
+        root.own_data(member)
             .map(|column| member.comparable(&column.name, of(side)(&column.name)))
             .collect::<Vec<_>>()
             .join(", ")
     };
-    has_conflicts(member).then(|| format!("({}) {operator} ({})", side(left), side(right)))
+    let own = root.own_data(member).next().is_some();
+    own.then(|| format!("({}) {operator} ({})", side(left), side(right)))
 }
 
 /// The columns a merge takes together with `column`, as `left` and `right`
@@ -396,7 +402,7 @@ fn delete(out: &mut String, root: &RootModel, member: &Member) {
         lookup(member, "theirs", "ours")
     )
     .expect("writing a string succeeds");
-    if let Some(unchanged) = compare(member, "ours", EQUALS, "base") {
+    if let Some(unchanged) = compare(root, member, "ours", EQUALS, "base") {
         write!(conditions, "\n    AND {unchanged}").expect("writing a string succeeds");
     }
     for (_, follower, follows) in followers(root, member) {
@@ -549,19 +555,19 @@ fn compared(root: &RootModel, position: usize) -> String {
     )
 }
 
-/// Whether two sides of a compared row hold different values in a data column.
-fn cells(member: &Member, left: &str, right: &str) -> Option<String> {
+/// Whether two sides of a compared row hold different values in a data column
+/// the row decides itself.
+fn cells(root: &RootModel, member: &Member, left: &str, right: &str) -> Option<String> {
     let side = |prefix: &str| {
-        member
-            .data
-            .iter()
+        root.own_data(member)
             .map(|column| {
                 member.comparable(&column.name, ident(&format!("{prefix}_{}", column.name)))
             })
             .collect::<Vec<_>>()
             .join(", ")
     };
-    has_conflicts(member).then(|| format!("({}) {DIFFERS} ({})", side(left), side(right)))
+    let own = root.own_data(member).next().is_some();
+    own.then(|| format!("({}) {DIFFERS} ({})", side(left), side(right)))
 }
 
 /// Any of `conditions`, after `first`.
@@ -633,7 +639,7 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$"
             .collect();
         let stays = or(
             "base_present IS NULL OR theirs_present IS TRUE",
-            cells(member, "o", "b").into_iter().chain(followed),
+            cells(root, member, "o", "b").into_iter().chain(followed),
         );
         let wanted: Vec<String> = followers(root, member)
             .map(|(other, follower, follows)| {
@@ -654,11 +660,14 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$"
                     .concat();
                 format!(
                     "EXISTS (SELECT 1 FROM compared_{other} held WHERE held.theirs_present AND ({}){pairs})",
-                    or("held.base_present IS NULL", cells(follower, "t", "b"))
+                    or("held.base_present IS NULL", cells(root, follower, "t", "b"))
                 )
             })
             .collect();
-        let wanted: Vec<String> = cells(member, "t", "b").into_iter().chain(wanted).collect();
+        let wanted: Vec<String> = cells(root, member, "t", "b")
+            .into_iter()
+            .chain(wanted)
+            .collect();
         let wanted = if wanted.is_empty() {
             String::new()
         } else {
@@ -717,7 +726,8 @@ fn answer(root: &RootModel, position: usize, member: &Member) -> String {
     let table = literal(&member.name.1);
     let mut answers = Vec::new();
     if member.role != Role::Root {
-        let wanted = has_conflicts(member) || followers(root, member).next().is_some();
+        let wanted =
+            root.own_data(member).next().is_some() || followers(root, member).next().is_some();
         let dropped = "theirs_present IS NULL AND stays";
         let diverges = if wanted {
             format!("(({dropped}) OR (ours_present IS NULL AND theirs_present AND wanted))")
@@ -728,10 +738,8 @@ fn answer(root: &RootModel, position: usize, member: &Member) -> String {
             "  SELECT {table}, {key}, NULL::TEXT FROM decided_{position}\n  WHERE base_present AND {diverges}"
         ));
     }
-    let values: Vec<String> = member
-        .data
-        .iter()
-        .filter(|column| !root.repeats(member, &column.name))
+    let values: Vec<String> = root
+        .own_data(member)
         .map(|column| {
             let side =
                 |prefix: &'static str| move |column: &str| ident(&format!("{prefix}_{column}"));
@@ -861,7 +869,7 @@ $$;",
 
 /// Whether the newest savepoint added or changed a row of `follower` under the
 /// row `theirs` holds.
-fn added_under(follower: &Member, follows: &Follows) -> String {
+fn added_under(root: &RootModel, follower: &Member, follows: &Follows) -> String {
     let table = relation(&follower.name);
     let key = follower.root_key.each_ref().map(|column| ident(column));
     let within = |side: &str, savepoint: &str| {
@@ -886,7 +894,7 @@ fn added_under(follower: &Member, follows: &Follows) -> String {
         .concat();
     let mut same = vec![within("kept", "earlier")];
     same.extend(matching(follower, "kept", "added"));
-    same.extend(compare(follower, "kept", EQUALS, "added"));
+    same.extend(compare(root, follower, "kept", EQUALS, "added"));
     format!(
         "EXISTS (SELECT 1 FROM {table} added WHERE {}{pairs}
         AND NOT EXISTS (SELECT 1 FROM {table} kept WHERE {}))",
@@ -973,10 +981,8 @@ fn record(root: &RootModel, member: &Member) -> String {
             values.push(format!("{alias}.{}", ident(&column.name)));
         }
     }
-    let cells: Vec<String> = member
-        .data
-        .iter()
-        .filter(|column| !root.repeats(member, &column.name))
+    let cells: Vec<String> = root
+        .own_data(member)
         .map(|column| {
             format!(
                 "({} AND ({} OR ({} AND {})))",
@@ -994,9 +1000,12 @@ fn record(root: &RootModel, member: &Member) -> String {
         absent("theirs"),
         present("ours")
     );
-    let wanted: Vec<String> = compare(member, "theirs", DIFFERS, "base")
+    let wanted: Vec<String> = compare(root, member, "theirs", DIFFERS, "base")
         .into_iter()
-        .chain(followers(root, member).map(|(_, follower, follows)| added_under(follower, follows)))
+        .chain(
+            followers(root, member)
+                .map(|(_, follower, follows)| added_under(root, follower, follows)),
+        )
         .collect();
     if !wanted.is_empty() {
         write!(

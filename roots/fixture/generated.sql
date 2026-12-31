@@ -1842,6 +1842,8 @@ DECLARE
   expected BIGINT;
   written BIGINT;
   doubled TEXT[];
+  referencing TEXT[];
+  missing TEXT[];
 BEGIN
   SELECT array_agg(newest.named_namespace_id), array_agg(newest.named_id), array_agg(newest.namespace_id), array_agg(newest.id)
   INTO named_namespaces, named_ids, newest_namespaces, newest_ids
@@ -1853,6 +1855,18 @@ BEGIN
   WHERE (newest.namespace_id, newest.id) <> (newest.named_namespace_id, newest.named_id);
   IF newest_ids IS NULL THEN
     RETURN;
+  END IF;
+  SELECT ARRAY[ours.step_namespace_id, ours.step_id, ours.used_recipe_namespace_id, ours.used_recipe_id]::TEXT[], ARRAY[newest.namespace_id, newest.id, ours.used_step_namespace_id, ours.used_step_id]::TEXT[] INTO referencing, missing
+  FROM public.recipe_step_recipes ours JOIN unnest(named_namespaces, named_ids, newest_namespaces, newest_ids)
+      newest (named_namespace_id, named_id, namespace_id, id)
+    ON (newest.named_namespace_id, newest.named_id) = (ours.used_recipe_namespace_id, ours.used_recipe_id)
+  WHERE ours.recipe_namespace_id = moved_namespace_id AND ours.recipe_id = moved_id
+    AND (newest.namespace_id, newest.id, ours.used_step_namespace_id, ours.used_step_id) IS NOT NULL AND (SELECT authz.scope_allows('recipe_steps', 'read'::authz.list_verb))
+    AND NOT EXISTS (SELECT 1 FROM public.recipe_steps target WHERE target.recipe_namespace_id = newest.namespace_id AND target.recipe_id = newest.id AND target.namespace_id = ours.used_step_namespace_id AND target.id = ours.used_step_id)
+  ORDER BY 1 LIMIT 1;
+  IF FOUND THEN
+    RAISE EXCEPTION 'row % of % names row % of %, which the newest revision does not hold', referencing, 'recipe_step_recipes', missing, 'recipe_steps'
+      USING ERRCODE = 'object_not_in_prerequisite_state';
   END IF;
   SELECT ARRAY[ours.step_namespace_id, ours.step_id, coalesce(newest_0.namespace_id, ours.used_recipe_namespace_id), coalesce(newest_0.id, ours.used_recipe_id)]::TEXT[] INTO doubled FROM public.recipe_step_recipes ours
     LEFT JOIN unnest(named_namespaces, named_ids, newest_namespaces, newest_ids)

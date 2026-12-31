@@ -164,6 +164,17 @@ pub(crate) struct Pinned {
     pub(crate) columns: [String; 2],
 }
 
+/// A foreign key onto a row inside a revision, which has to be there in the
+/// newest revision for publication to move the reference.
+#[derive(Debug, Clone)]
+pub(crate) struct Inside {
+    pub(crate) target: Name,
+    /// The host columns naming the revision, which publication changes.
+    pub(crate) revision: [String; 2],
+    /// The host columns beside the columns they reference.
+    pub(crate) pairs: Vec<(String, String)>,
+}
+
 /// A foreign key whose row keeps the row it references from being merged away.
 #[derive(Debug, Clone)]
 pub(crate) struct Follows {
@@ -196,6 +207,7 @@ pub(crate) struct Member {
     references: Vec<Vec<String>>,
     pub(crate) carried: Vec<Carried>,
     pub(crate) pinned: Vec<Pinned>,
+    pub(crate) inside: Vec<Inside>,
     pub(crate) callers: Callers,
     pub(crate) insert_targets: BTreeSet<String>,
     pub(crate) update_targets: BTreeSet<String>,
@@ -790,6 +802,7 @@ pub(crate) fn read(
             members,
         });
     }
+    name_rows_inside(&mut models, &tables);
     findings.extend(unowned_references(&models, &carried));
     Ok((models, findings))
 }
@@ -861,6 +874,74 @@ fn pinned(table: &Table, roots: &[RootKeys]) -> Vec<Pinned> {
             })
         })
         .collect()
+}
+
+/// The columns of each member naming a revision publication moves, its own
+/// references and those a foreign key within the root repeats from another
+/// member.
+fn moved_columns<'root>(
+    root: &'root RootModel,
+    tables: &'root BTreeMap<Name, Table>,
+) -> Vec<(&'root Member, [String; 2])> {
+    let mut found: Vec<(&Member, [String; 2])> = root
+        .members
+        .iter()
+        .flat_map(|member| {
+            member
+                .pinned
+                .iter()
+                .map(move |pinned| (member, pinned.columns.clone()))
+        })
+        .collect();
+    let mut position = 0;
+    while let Some((named, columns)) = found.get(position).cloned() {
+        for member in &root.members {
+            for key in tables[&member.name].foreign_keys.iter().filter(|key| {
+                key.target == named.name && key.stays_in_root(&member.root_key, &named.root_key)
+            }) {
+                if let Some(repeated) = key.hosts_of(&columns).as_deref().and_then(pair)
+                    && !found
+                        .iter()
+                        .any(|(other, known)| other.name == member.name && *known == repeated)
+                {
+                    found.push((member, repeated));
+                }
+            }
+        }
+        position += 1;
+    }
+    found
+}
+
+/// Records the foreign keys of every member onto a row inside a revision
+/// publication moves.
+fn name_rows_inside(models: &mut [RootModel], tables: &BTreeMap<Name, Table>) {
+    let root_keys: HashMap<Name, [String; 2]> = models
+        .iter()
+        .flat_map(|root| &root.members)
+        .filter(|member| member.role != Role::Root)
+        .map(|member| (member.name.clone(), member.root_key.clone()))
+        .collect();
+    for root in models {
+        let mut inside: HashMap<Name, Vec<Inside>> = HashMap::new();
+        for (member, revision) in moved_columns(root, tables) {
+            for key in &tables[&member.name].foreign_keys {
+                if root_keys
+                    .get(&key.target)
+                    .is_some_and(|target| key.stays_in_root(&revision, target))
+                {
+                    inside.entry(member.name.clone()).or_default().push(Inside {
+                        target: key.target.clone(),
+                        revision: revision.clone(),
+                        pairs: key.pairs.clone(),
+                    });
+                }
+            }
+        }
+        for member in &mut root.members {
+            member.inside = inside.remove(&member.name).unwrap_or_default();
+        }
+    }
 }
 
 /// A finding for each foreign key onto a row publication writes again under
@@ -1128,6 +1209,7 @@ fn member(
             found.iter().map(|(_, carried)| carried.clone()).collect()
         }),
         pinned,
+        inside: Vec::new(),
         callers: table.callers.clone(),
         insert_targets: table.insert_targets.clone(),
         update_targets: table.update_targets.clone(),

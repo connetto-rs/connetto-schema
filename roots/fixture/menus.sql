@@ -1,6 +1,10 @@
 -- A second root in a schema of its own, whose courses each may name a published recipe.
 CREATE SCHEMA "Menus";
 GRANT USAGE ON SCHEMA "Menus" TO authenticated;
+-- A kitchen follows the archive state of its resource.
+ALTER TABLE kitchens ADD COLUMN archived BOOLEAN NOT NULL DEFAULT FALSE, ADD UNIQUE (namespace_id, id, archived),
+  ADD FOREIGN KEY (organization_namespace_id, organization_id, namespace_id, id, archived)
+    REFERENCES resources (organization_namespace_id, organization_id, namespace_id, id, archived) ON UPDATE CASCADE ON DELETE CASCADE;
 CREATE TABLE "Menus"."order" (
   namespace_id UUID NOT NULL,
   "Id" UUID NOT NULL,
@@ -11,15 +15,19 @@ CREATE TABLE "Menus"."order" (
   live_id UUID NOT NULL,
   live_kind authz.resource_kind NOT NULL GENERATED ALWAYS AS ('ownable'::authz.resource_kind) STORED,
   "Title" TEXT COLLATE "C" CHECK ("Title" <> ''),
+  kitchen_namespace_id UUID,
+  kitchen_id UUID,
+  kitchen_archived BOOLEAN,
   PRIMARY KEY (namespace_id, "Id"),
   UNIQUE (namespace_id, "Id", kind, organization_namespace_id, organization_id),
   FOREIGN KEY (organization_namespace_id, organization_id, namespace_id, "Id", kind)
     REFERENCES resources (organization_namespace_id, organization_id, namespace_id, id, kind) ON DELETE CASCADE,
+  FOREIGN KEY (kitchen_namespace_id, kitchen_id, kitchen_archived) REFERENCES kitchens (namespace_id, id, archived) ON UPDATE CASCADE,
   FOREIGN KEY (live_namespace_id, live_id, live_kind, organization_namespace_id, organization_id)
     REFERENCES "Menus"."order" (namespace_id, "Id", kind, organization_namespace_id, organization_id) DEFERRABLE INITIALLY DEFERRED
 );
 ALTER TABLE "Menus"."order" ENABLE ROW LEVEL SECURITY;
-GRANT SELECT, INSERT, UPDATE ("Title") ON "Menus"."order" TO authenticated;
+GRANT SELECT, INSERT, UPDATE ("Title", kitchen_namespace_id, kitchen_id, kitchen_archived) ON "Menus"."order" TO authenticated;
 CREATE TABLE "Menus".courses (
   menu_namespace_id UUID NOT NULL,
   menu_id UUID NOT NULL,

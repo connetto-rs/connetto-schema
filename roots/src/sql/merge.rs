@@ -133,11 +133,18 @@ fn update(out: &mut String, member: &Member) {
             compare_taken(member, column, &of("ours"), EQUALS, &of("base"))
         )
     };
+    // Each written column beside the data column that decides whether it is taken.
     let (writable, fixed): (Vec<_>, Vec<_>) = member
         .data
         .iter()
-        .map(|column| column.name.as_str())
-        .partition(|column| member.updatable.contains(*column));
+        .map(|column| (column.name.as_str(), column.name.as_str()))
+        .chain(
+            member
+                .referenced_archive
+                .iter()
+                .map(|(flag, column)| (flag.as_str(), column.as_str())),
+        )
+        .partition(|(column, _)| member.updatable.contains(*column));
     let mut joined = vec![
         rows_of(member, "ours"),
         rows_of(member, "theirs"),
@@ -156,15 +163,15 @@ fn update(out: &mut String, member: &Member) {
   END IF;",
             any(fixed
                 .iter()
-                .map(|column| {
+                .map(|(column, decides)| {
                     // A column taken with a changed one may itself be unchanged.
-                    if member.taken_with(column).len() == 1 {
-                        taken(column)
+                    if member.taken_with(decides) == [*column] {
+                        taken(decides)
                     } else {
-                        let column_name = ident(column);
+                        let name = ident(column);
                         format!(
-                            "({} AND theirs.{column_name} {DIFFERS} ours.{column_name})",
-                            taken(column)
+                            "({} AND theirs.{name} {DIFFERS} ours.{name})",
+                            taken(decides)
                         )
                     }
                 })
@@ -177,15 +184,15 @@ fn update(out: &mut String, member: &Member) {
     }
     let assignments: Vec<String> = writable
         .iter()
-        .map(|column| {
+        .map(|(column, decides)| {
             let name = ident(column);
             format!(
                 "{name} = CASE WHEN {} THEN theirs.{name} ELSE ours.{name} END",
-                taken(column)
+                taken(decides)
             )
         })
         .collect();
-    let mut conditions: Vec<String> = writable.iter().map(|column| taken(column)).collect();
+    let mut conditions: Vec<String> = writable.iter().map(|(_, decides)| taken(decides)).collect();
     // The columns of one reference share one condition.
     let mut seen = BTreeSet::new();
     conditions.retain(|condition| seen.insert(condition.clone()));

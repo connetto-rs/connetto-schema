@@ -205,6 +205,9 @@ pub(crate) struct Member {
     /// The data columns of each reference holding several, those of references
     /// sharing a column together.
     references: Vec<Vec<String>>,
+    /// The columns following the archive state of another row, each beside a
+    /// data column of the reference to that row.
+    pub(crate) referenced_archive: Vec<(String, String)>,
     pub(crate) carried: Vec<Carried>,
     pub(crate) pinned: Vec<Pinned>,
     pub(crate) inside: Vec<Inside>,
@@ -1107,6 +1110,25 @@ fn references(table: &Table, data: &[Column]) -> Vec<Vec<String>> {
     references
 }
 
+/// Each of `flags` beside a column of `data` one of its foreign keys holds,
+/// for those with one.
+fn referenced_archive<'flag>(
+    table: &Table,
+    flags: impl Iterator<Item = &'flag String>,
+    data: &[Column],
+) -> Vec<(String, String)> {
+    flags
+        .filter_map(|flag| {
+            let decides = table
+                .foreign_keys
+                .iter()
+                .filter(|key| key.has_host(flag))
+                .find_map(|key| data.iter().find(|column| key.has_host(&column.name)))?;
+            Some((flag.clone(), decides.name.clone()))
+        })
+        .collect()
+}
+
 #[expect(
     clippy::too_many_arguments,
     reason = "one call site assembling a member from the facts read for it"
@@ -1129,7 +1151,7 @@ fn member(
         .filter(|column| archive.contains(&(table.name.clone(), column.name.clone())))
         .map(|column| column.name.clone())
         .collect();
-    let own_archive = table
+    let own_archive: BTreeSet<String> = table
         .foreign_keys
         .iter()
         .filter(|key| root_key.iter().all(|column| key.has_host(column)))
@@ -1177,6 +1199,7 @@ fn member(
         .cloned()
         .collect();
     let references = references(table, &data);
+    let referenced_archive = referenced_archive(table, archive.difference(&own_archive), &data);
     let follows = table
         .foreign_keys
         .iter()
@@ -1205,6 +1228,7 @@ fn member(
         archive,
         data,
         references,
+        referenced_archive,
         carried: carried.get(&table.name).map_or_else(Vec::new, |found| {
             found.iter().map(|(_, carried)| carried.clone()).collect()
         }),

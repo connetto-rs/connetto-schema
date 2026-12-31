@@ -414,6 +414,58 @@ const KEYED_COLUMNS: &str = r#"
         REFERENCES resources (organization_namespace_id, organization_id, namespace_id, id, kind) ON DELETE CASCADE,
       FOREIGN KEY (owner_namespace_id, owner_id, parameter_namespace_id, parameter_id) REFERENCES parameters ON DELETE CASCADE);"#;
 
+/// Two tables of parameter rows, one keyed by two text columns and one by a
+/// pair of a domain over `UUID`.
+const PAIRED_KEYS: &str = r"
+    CREATE DOMAIN row_uuid AS UUID;
+    CREATE TABLE parameter_labels (
+      owner_namespace_id UUID NOT NULL,
+      owner_id UUID NOT NULL,
+      language TEXT NOT NULL,
+      label TEXT NOT NULL,
+      owner_kind authz.resource_kind NOT NULL DEFAULT 'ownable',
+      organization_namespace_id UUID NOT NULL,
+      organization_id UUID NOT NULL,
+      parameter_namespace_id UUID NOT NULL,
+      parameter_id UUID NOT NULL,
+      PRIMARY KEY (owner_namespace_id, owner_id, language, label),
+      FOREIGN KEY (organization_namespace_id, organization_id, owner_namespace_id, owner_id, owner_kind)
+        REFERENCES resources (organization_namespace_id, organization_id, namespace_id, id, kind) ON DELETE CASCADE,
+      FOREIGN KEY (owner_namespace_id, owner_id, parameter_namespace_id, parameter_id) REFERENCES parameters ON DELETE CASCADE);
+    CREATE TABLE parameter_notes (
+      owner_namespace_id UUID NOT NULL,
+      owner_id UUID NOT NULL,
+      namespace_id row_uuid NOT NULL,
+      id row_uuid NOT NULL,
+      owner_kind authz.resource_kind NOT NULL DEFAULT 'ownable',
+      organization_namespace_id UUID NOT NULL,
+      organization_id UUID NOT NULL,
+      parameter_namespace_id UUID NOT NULL,
+      parameter_id UUID NOT NULL,
+      PRIMARY KEY (owner_namespace_id, owner_id, namespace_id, id),
+      FOREIGN KEY (organization_namespace_id, organization_id, owner_namespace_id, owner_id, owner_kind)
+        REFERENCES resources (organization_namespace_id, organization_id, namespace_id, id, kind) ON DELETE CASCADE,
+      FOREIGN KEY (owner_namespace_id, owner_id, parameter_namespace_id, parameter_id) REFERENCES parameters ON DELETE CASCADE);
+    GRANT SELECT, INSERT ON parameter_labels, parameter_notes TO authenticated;";
+
+/// Two key columns name a row callers mint only when both hold a `UUID`.
+#[test]
+fn only_uuid_pairs_are_minted_keys() -> Result<(), Box<dyn Error>> {
+    let pool = pool();
+    let lease = pool.lease()?;
+    lease
+        .create_database()?
+        .apply(&(bootstrap()? + &reader_bootstrap()))?;
+    let database = fixture(&lease)?;
+    database.apply(PAIRED_KEYS)?;
+    let generated = generate(&database.read(SCHEMAS)?, &declarations())?;
+    database.apply(&generated)?;
+    assert!(!generated.contains("known_parameter_labels"));
+    assert!(generated.contains("CREATE FUNCTION public.known_parameter_notes("));
+    lease.close()?;
+    Ok(())
+}
+
 /// The type, collation and constraints `generated` declares for `column` of
 /// `table`.
 fn declaration<'a>(generated: &'a str, table: &str, column: &str) -> Option<&'a str> {

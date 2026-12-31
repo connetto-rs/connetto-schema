@@ -184,6 +184,17 @@ fn scope(table: &str, verb: &str) -> String {
     )
 }
 
+/// Whether `left` and `right`, of the foreign key column `host` and the column
+/// it references, are one value and not null. `own_equality` are the columns
+/// whose `=` only an array finds.
+fn referenced(own_equality: &BTreeSet<String>, host: &str, left: &str, right: &str) -> String {
+    if own_equality.contains(host) {
+        format!("ARRAY[{left}] = ARRAY[{right}] AND {left} IS NOT NULL")
+    } else {
+        format!("{left} = {right}")
+    }
+}
+
 fn has_conflicts(member: &Member) -> bool {
     !member.data.is_empty()
 }

@@ -11,7 +11,7 @@ SELECT set_eq('SELECT * FROM visible_roots',
   format('SELECT * FROM pg_temp.soup_tables(%L) UNION ALL SELECT * FROM pg_temp.bread_tables(%L, %L)', :'soup', :'bread', :'bread_revision'),
   'an organization admin reads the live rows and revisions of every table, never a private fork, its savepoint or its proposal');
 SELECT set_eq($query$SELECT 'recipes', id FROM live_recipes UNION ALL SELECT 'baking_recipes', id FROM live_baking_recipes
-  UNION ALL SELECT 'parameters', owner_id FROM live_parameters UNION ALL SELECT 'recipe_parameters', recipe_id FROM live_recipe_parameters
+  UNION ALL SELECT 'parameters', owner_id FROM live_parameters UNION ALL SELECT 'parameter_choices', owner_id FROM live_parameter_choices UNION ALL SELECT 'recipe_parameters', recipe_id FROM live_recipe_parameters
   UNION ALL SELECT 'recipe_steps', recipe_id FROM live_recipe_steps UNION ALL SELECT 'recipe_step_orders', recipe_id FROM live_recipe_step_orders
   UNION ALL SELECT 'recipe_step_recipes', recipe_id FROM live_recipe_step_recipes$query$,
   format('SELECT * FROM pg_temp.soup_tables(%L) UNION ALL SELECT * FROM pg_temp.bread_tables(%L)', :'soup', :'bread'),

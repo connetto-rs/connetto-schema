@@ -153,11 +153,19 @@ pub enum Finding {
         /// The foreign keys.
         foreign_keys: Vec<String>,
     },
-    /// A table shared between owners does not reference `resources` with the
-    /// key and kind of its owner.
+    /// A table shared between owners, or one whose rows belong to a shared
+    /// row, does not reference `resources` with the key and kind of its owner.
     SharedWithoutKind {
         /// The table.
         table: String,
+    },
+    /// A table's rows belong to a shared row and to its owner, but its primary
+    /// key does not start with the owner key.
+    SharedWithoutOwnerKey {
+        /// The table.
+        table: String,
+        /// The foreign key onto the shared row.
+        foreign_key: String,
     },
     /// Two roots own rows of one shared table, which the generated policies
     /// cannot tell apart.
@@ -254,6 +262,10 @@ impl fmt::Display for Finding {
             Self::SharedWithoutKind { table } => write!(
                 formatter,
                 "the shared table {table} does not reference resources with its owner's key and kind"
+            ),
+            Self::SharedWithoutOwnerKey { table, foreign_key } => write!(
+                formatter,
+                "the primary key of {table} does not start with the owner key its foreign key {foreign_key} holds, so its rows are not copied"
             ),
             Self::SharedBetweenRoots { table } => {
                 write!(formatter, "several roots own rows of {table}")

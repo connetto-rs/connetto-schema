@@ -556,6 +556,125 @@ fn supertypes<'tables>(
     })
 }
 
+/// The owner key and kind columns of a table holding rows of several owners.
+fn shared_key(table: &Table) -> Option<([String; 2], String)> {
+    let resource = resource_key(table)?;
+    let owner = resource.hosts_of(&["namespace_id".to_owned(), "id".to_owned()])?;
+    if !table.primary_key.starts_with(&owner) {
+        return None;
+    }
+    Some((pair(&owner)?, resource.host_of("kind")?.to_owned()))
+}
+
+/// The primary key columns naming the owner of a row.
+fn owner_key(table: &Table) -> &[String] {
+    &table.primary_key[..table.primary_key.len().min(2)]
+}
+
+/// Whether the resource `owner` names has one fixed kind, so that no copy
+/// holds rows of `table`.
+fn of_fixed_kind(table: &Table, owner: &[String]) -> bool {
+    resource_keys_of(table, owner).any(|key| {
+        key.host_of("kind")
+            .and_then(|kind| table.column(kind))
+            .is_some_and(|kind| kind.generated)
+    })
+}
+
+/// The foreign keys of `table` onto the resource its columns `owner` name.
+fn resource_keys_of<'table>(
+    table: &'table Table,
+    owner: &'table [String],
+) -> impl Iterator<Item = &'table ForeignKey> {
+    table.foreign_keys.iter().filter(move |key| {
+        key.target == resources()
+            && key
+                .hosts_of(&["namespace_id".to_owned(), "id".to_owned()])
+                .is_some_and(|hosts| hosts == owner)
+    })
+}
+
+/// The tables whose rows belong to a row of a shared table of `kept`, directly
+/// or through one another, with a finding for each that follows its owner
+/// without starting its primary key with the owner key.
+fn under_shared<'tables>(
+    kept: &BTreeMap<Name, (Role, [String; 2], Option<String>)>,
+    tables: &'tables BTreeMap<Name, Table>,
+    findings: &mut Vec<Finding>,
+) -> BTreeSet<&'tables Name> {
+    let mut found: BTreeSet<&Name> = BTreeSet::new();
+    // The columns holding the owner key of a shared row or of a row under one.
+    let owner_hosts = |key: &ForeignKey, found: &BTreeSet<&Name>| {
+        let shared = found.contains(&key.target)
+            || kept
+                .get(&key.target)
+                .is_some_and(|(role, ..)| *role == Role::Shared);
+        shared
+            .then(|| key.hosts_of(owner_key(&tables[&key.target])))
+            .flatten()
+    };
+    loop {
+        let before = found.len();
+        for (name, table) in tables {
+            let owner = owner_key(table);
+            if !kept.contains_key(name)
+                && !of_fixed_kind(table, owner)
+                && table
+                    .foreign_keys
+                    .iter()
+                    .any(|key| owner_hosts(key, &found).is_some_and(|hosts| hosts == owner))
+            {
+                found.insert(name);
+            }
+        }
+        if found.len() == before {
+            break;
+        }
+    }
+    // A key holding the owner key onto any other table names the table's own owner.
+    loop {
+        let owned_elsewhere: Vec<&Name> = found
+            .iter()
+            .copied()
+            .filter(|name| {
+                let table = &tables[*name];
+                table.foreign_keys.iter().any(|key| {
+                    owner_key(table).iter().all(|column| key.has_host(column))
+                        && key.target != resources()
+                        && !found.contains(&key.target)
+                        && kept
+                            .get(&key.target)
+                            .is_none_or(|(role, ..)| *role == Role::Root)
+                })
+            })
+            .collect();
+        if owned_elsewhere.is_empty() {
+            break;
+        }
+        for name in owned_elsewhere {
+            found.remove(name);
+        }
+    }
+    for (name, table) in tables {
+        if kept.contains_key(name) || found.contains(name) {
+            continue;
+        }
+        for key in &table.foreign_keys {
+            if let Some(owner) = owner_hosts(key, &found)
+                && owner != owner_key(table)
+                && resource_keys_of(table, &owner).next().is_some()
+                && !of_fixed_kind(table, &owner)
+            {
+                findings.push(Finding::SharedWithoutOwnerKey {
+                    table: shown(name),
+                    foreign_key: key.name.clone(),
+                });
+            }
+        }
+    }
+    found
+}
+
 /// Reads the roots `declarations` names, with what keeps the generator from
 /// writing them.
 pub(crate) fn read(
@@ -582,39 +701,32 @@ pub(crate) fn read(
             .filter(|(_, (role, ..))| *role == Role::Owned)
             .map(|(name, _)| name.clone())
             .collect();
+        let mut share = |table: &Table, kept: &mut BTreeMap<_, _>, findings: &mut Vec<Finding>| {
+            let Some((root_key, kind)) = shared_key(table) else {
+                findings.push(Finding::SharedWithoutKind {
+                    table: shown(&table.name),
+                });
+                return;
+            };
+            if shared_by
+                .insert(table.name.clone(), root.name.clone())
+                .is_some_and(|other| other != root.name)
+            {
+                findings.push(Finding::SharedBetweenRoots {
+                    table: shown(&table.name),
+                });
+            }
+            kept.insert(table.name.clone(), (Role::Shared, root_key, Some(kind)));
+        };
         for name in owned {
             for supertype in supertypes(&tables[&name], &tables) {
-                if kept.contains_key(&supertype.name) {
-                    continue;
+                if !kept.contains_key(&supertype.name) {
+                    share(supertype, &mut kept, &mut findings);
                 }
-                let found = resource_key(supertype).and_then(|resource| {
-                    let hosts = resource.hosts_of(&["namespace_id".to_owned(), "id".to_owned()])?;
-                    supertype
-                        .primary_key
-                        .starts_with(&hosts)
-                        .then(|| pair(&hosts))
-                        .flatten()
-                        .zip(resource.host_of("kind"))
-                });
-                let Some((root_key, kind)) = found else {
-                    findings.push(Finding::SharedWithoutKind {
-                        table: shown(&supertype.name),
-                    });
-                    continue;
-                };
-                if shared_by
-                    .insert(supertype.name.clone(), root.name.clone())
-                    .is_some_and(|other| other != root.name)
-                {
-                    findings.push(Finding::SharedBetweenRoots {
-                        table: shown(&supertype.name),
-                    });
-                }
-                kept.insert(
-                    supertype.name.clone(),
-                    (Role::Shared, root_key, Some(kind.to_owned())),
-                );
             }
+        }
+        for name in under_shared(&kept, &tables, &mut findings) {
+            share(&tables[name], &mut kept, &mut findings);
         }
         for name in kept.keys() {
             if ORGANIZATION

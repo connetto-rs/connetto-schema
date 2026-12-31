@@ -19,11 +19,12 @@ use pg_diesel::{
 };
 
 /// Tables of the fixture application whose rows belong to an organization.
-const TENANT_TABLES: [&str; 14] = [
+const TENANT_TABLES: [&str; 16] = [
     "kitchens",
     "recipes",
     "baking_recipes",
     "parameters",
+    "parameter_choices",
     "recipe_parameters",
     "recipe_steps",
     "recipe_step_orders",
@@ -31,6 +32,7 @@ const TENANT_TABLES: [&str; 14] = [
     "recipes_conflicts",
     "baking_recipes_conflicts",
     "parameters_conflicts",
+    "parameter_choices_conflicts",
     "recipe_parameters_conflicts",
     "recipe_steps_conflicts",
     "recipe_step_recipes_conflicts",
@@ -133,6 +135,7 @@ fn allow(constrainer: &mut DefaultConstrainer<PgDieselDatabase>) {
             "parameters",
             "parameters_organization_namespace_id_organization_id_owner_fkey",
         ),
+        ("parameter_choices", "parameter_choices_owner_fkey"),
         ("recipe_steps", "recipe_steps_kitchen_fkey"),
     ] {
         constrainer.allow_foreign_key("foreign_key_existence_oracle", table(name), key);
@@ -174,6 +177,8 @@ fn allow(constrainer: &mut DefaultConstrainer<PgDieselDatabase>) {
             "parameters",
             "parameters_organization_namespace_id_organization_id_owner_fkey",
         ),
+        ("parameter_choices", "parameter_choices_owner_fkey"),
+        ("parameter_choices", "parameter_choices_parameter_fkey"),
         ("recipe_parameters", "recipe_parameters_parameter_fkey"),
         (
             "recipe_step_orders",
@@ -395,6 +400,73 @@ fn unusable_keys() -> [(&'static str, Finding); 10] {
     ]
 }
 
+/// Tables under `parameters` or its choices beside the finding each adds.
+fn unusable_children() -> [(&'static str, Finding); 4] {
+    let without_kind = |table: &str| Finding::SharedWithoutKind {
+        table: table.to_owned(),
+    };
+    [
+        (
+            "ALTER TABLE parameter_choices DROP CONSTRAINT parameter_choices_owner_fkey",
+            without_kind("public.parameter_choices"),
+        ),
+        (
+            "CREATE TABLE choice_notes (owner_namespace_id UUID, owner_id UUID, namespace_id UUID, id UUID, choice_namespace_id UUID, choice_id UUID,
+               PRIMARY KEY (owner_namespace_id, owner_id, namespace_id, id),
+               FOREIGN KEY (owner_namespace_id, owner_id, choice_namespace_id, choice_id) REFERENCES parameter_choices)",
+            without_kind("public.choice_notes"),
+        ),
+        (
+            "CREATE TABLE early_notes (owner_namespace_id UUID, owner_id UUID, id UUID, parameter_namespace_id UUID, parameter_id UUID, late_id UUID,
+               PRIMARY KEY (owner_namespace_id, owner_id, id),
+               FOREIGN KEY (owner_namespace_id, owner_id, parameter_namespace_id, parameter_id) REFERENCES parameters);
+             CREATE TABLE late_notes (owner_namespace_id UUID, owner_id UUID, id UUID, early_id UUID,
+               PRIMARY KEY (owner_namespace_id, owner_id, id),
+               FOREIGN KEY (owner_namespace_id, owner_id, early_id) REFERENCES early_notes);
+             ALTER TABLE early_notes ADD FOREIGN KEY (owner_namespace_id, owner_id, late_id) REFERENCES late_notes",
+            without_kind("public.early_notes"),
+        ),
+        (
+            "CREATE TABLE parameter_notes (namespace_id UUID, id UUID, owner_namespace_id UUID, owner_id UUID, parameter_namespace_id UUID, parameter_id UUID,
+               PRIMARY KEY (namespace_id, id),
+               FOREIGN KEY (owner_namespace_id, owner_id) REFERENCES resources (namespace_id, id) ON DELETE CASCADE,
+               CONSTRAINT parameter_notes_parameter_fkey FOREIGN KEY (owner_namespace_id, owner_id, parameter_namespace_id, parameter_id)
+                 REFERENCES parameters)",
+            Finding::SharedWithoutOwnerKey {
+                table: "public.parameter_notes".to_owned(),
+                foreign_key: "parameter_notes_parameter_fkey".to_owned(),
+            },
+        ),
+    ]
+}
+
+/// Tables referencing `parameters` whose rows belong to no copy of a recipe.
+fn tables_outside_copies() -> [&'static str; 4] {
+    [
+        "CREATE TABLE kitchen_parameters (kitchen_namespace_id UUID, kitchen_id UUID, namespace_id UUID, id UUID,
+           PRIMARY KEY (kitchen_namespace_id, kitchen_id, namespace_id, id),
+           FOREIGN KEY (kitchen_namespace_id, kitchen_id) REFERENCES kitchens (namespace_id, id),
+           FOREIGN KEY (kitchen_namespace_id, kitchen_id, namespace_id, id) REFERENCES parameters);
+         CREATE TABLE kitchen_parameter_notes (kitchen_namespace_id UUID, kitchen_id UUID, namespace_id UUID, id UUID, note TEXT,
+           PRIMARY KEY (kitchen_namespace_id, kitchen_id, namespace_id, id, note),
+           FOREIGN KEY (kitchen_namespace_id, kitchen_id, namespace_id, id) REFERENCES kitchen_parameters,
+           FOREIGN KEY (kitchen_namespace_id, kitchen_id, namespace_id, id) REFERENCES parameters)",
+        "CREATE TABLE live_notes (namespace_id UUID, id UUID, owner_namespace_id UUID, owner_id UUID, parameter_namespace_id UUID, parameter_id UUID,
+           owner_kind authz.resource_kind GENERATED ALWAYS AS ('ownable'::authz.resource_kind) STORED,
+           PRIMARY KEY (namespace_id, id),
+           FOREIGN KEY (owner_namespace_id, owner_id, owner_kind) REFERENCES resources (namespace_id, id, kind),
+           FOREIGN KEY (owner_namespace_id, owner_id, parameter_namespace_id, parameter_id) REFERENCES parameters)",
+        "CREATE TABLE live_choices (owner_namespace_id UUID, owner_id UUID, id UUID, parameter_namespace_id UUID, parameter_id UUID,
+           owner_kind authz.resource_kind GENERATED ALWAYS AS ('ownable'::authz.resource_kind) STORED,
+           PRIMARY KEY (owner_namespace_id, owner_id, id),
+           FOREIGN KEY (owner_namespace_id, owner_id, owner_kind) REFERENCES resources (namespace_id, id, kind),
+           FOREIGN KEY (owner_namespace_id, owner_id, parameter_namespace_id, parameter_id) REFERENCES parameters)",
+        "CREATE TABLE measurements (namespace_id UUID, id UUID, parameter_owner_namespace_id UUID, parameter_owner_id UUID, parameter_namespace_id UUID, parameter_id UUID,
+           PRIMARY KEY (namespace_id, id),
+           FOREIGN KEY (parameter_owner_namespace_id, parameter_owner_id, parameter_namespace_id, parameter_id) REFERENCES parameters)",
+    ]
+}
+
 /// Changes of the references to a revision beside the finding each adds.
 fn unusable_references() -> [(&'static str, Finding); 3] {
     [
@@ -436,10 +508,18 @@ fn each_unusable_key_is_reported() -> Result<(), Box<dyn Error>> {
     for (change, expected) in unusable_keys()
         .into_iter()
         .chain(unusable_references())
+        .chain(unusable_children())
         .chain(leaving_delete_actions())
     {
         let found = findings_after(&lease, &fixture, change, &declarations())?;
         assert!(found.contains(&expected), "{expected:?} not in {found:?}");
+    }
+    for change in tables_outside_copies() {
+        assert_eq!(
+            findings_after(&lease, &fixture, change, &declarations())?,
+            [],
+            "{change}"
+        );
     }
     let undeclared = Declarations::default().with_root(Root::new("public", "menus"));
     assert_eq!(

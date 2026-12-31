@@ -13,6 +13,7 @@ CREATE FUNCTION pg_temp.held(root UUID) RETURNS SETOF TEXT LANGUAGE sql SECURITY
   UNION ALL SELECT 'parameter ' || unit || ' ' || label FROM parameters JOIN recipe_parameters
     ON (recipe_namespace_id, recipe_id, recipe_parameters.namespace_id, recipe_parameters.id) = (owner_namespace_id, owner_id, parameters.namespace_id, parameters.id)
     WHERE owner_id = root
+  UNION ALL SELECT 'choice ' || choice FROM parameter_choices WHERE owner_id = root
   UNION ALL SELECT 'step ' || instruction || coalesce(' ' || duration, '') FROM recipe_steps WHERE recipe_id = root
   UNION ALL SELECT 'order ' || (SELECT count(*) FROM recipe_step_orders WHERE recipe_id = root)
   UNION ALL SELECT 'uses ' || factor FROM recipe_step_recipes WHERE recipe_id = root
@@ -205,7 +206,7 @@ SELECT pg_temp.act(NULL);
 SELECT set_config('app.app_namespace_id', :'namespace', false), set_config('app.app_id', :'organization', false),
   set_config('app.installation_namespace_id', :'namespace', false), set_config('app.installation_id', :'installation', false),
   set_config('app.bot_list', 'resources:read,kitchens:read,' || string_agg(name || ':read' || CASE name WHEN 'recipe_steps' THEN '' ELSE ',' || name || ':update' END, ','), false)
-FROM unnest(ARRAY['recipes', 'baking_recipes', 'parameters', 'recipe_parameters', 'recipe_steps', 'recipe_step_orders', 'recipe_step_recipes']) name;
+FROM unnest(ARRAY['recipes', 'baking_recipes', 'parameters', 'parameter_choices', 'recipe_parameters', 'recipe_steps', 'recipe_step_orders', 'recipe_step_recipes']) name;
 SET ROLE bot_installation;
 SELECT throws_ok(format('SELECT accept_recipes(%L, %L)', :'d_fork_namespace', :'d_proposal'), '42501', 'the caller may not write every merged row of recipe_steps',
   'an installation without `update` on one changed table accepts nothing');

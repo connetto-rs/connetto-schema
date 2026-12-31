@@ -15,6 +15,7 @@ use sqlparser::ast::{Expr, Ident, ReferentialAction, visit_expressions_mut};
 use crate::{Declarations, Finding};
 
 mod claimable;
+mod keyed_checks;
 
 pub(crate) use claimable::Claimable;
 
@@ -48,7 +49,8 @@ pub(crate) struct Column {
     equality: Equality,
     /// The literal a constant generated column holds.
     constant: Option<String>,
-    /// The check constraints reading this column alone.
+    /// The check constraints reading this column alone, and those its values
+    /// pass through a foreign key.
     checks: Vec<Expr>,
 }
 
@@ -58,7 +60,7 @@ impl Column {
         self.equality == Equality::Float
     }
 
-    /// The column's own checks on a copy of its value named `name`.
+    /// The column's checks on a copy of its value named `name`.
     pub(crate) fn checks_on(&self, name: &str) -> impl Iterator<Item = Expr> {
         self.checks
             .iter()
@@ -101,11 +103,16 @@ impl UniqueKey {
 
 /// `expression` with each column it reads replaced by what `name` writes.
 pub(crate) fn renamed(expression: &Expr, name: &dyn Fn(&str) -> String) -> Expr {
+    // The name is already quoted where it needs to be.
+    with_columns(expression, &|column| Ident::new(name(column)))
+}
+
+/// `expression` with each column it reads replaced by the one `column` gives.
+fn with_columns(expression: &Expr, column: &dyn Fn(&str) -> Ident) -> Expr {
     let mut expression = expression.clone();
     let _: ControlFlow<()> = visit_expressions_mut(&mut expression, |expression| {
-        if let Expr::Identifier(column) = expression {
-            // The name is already quoted where it needs to be.
-            *column = Ident::new(name(&column.value));
+        if let Expr::Identifier(read) = expression {
+            *read = column(&read.value);
         }
         ControlFlow::Continue(())
     });
@@ -530,6 +537,7 @@ fn tables(database: &PgDieselDatabase) -> Result<BTreeMap<Name, Table>, LookupEr
                     checks.push(check.expression().clone());
                 }
             }
+            keyed_checks::add_keyed_checks(table, column, &mut checks, database)?;
             columns.push(Column {
                 name: column.stored_column_name().into_owned(),
                 data_type: column.data_type(database).spelled(database).to_string(),

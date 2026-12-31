@@ -229,6 +229,44 @@ fn the_fixture_slice_is_generated_and_lints_clean() -> Result<(), Box<dyn Error>
     Ok(())
 }
 
+#[test]
+fn rows_waiting_for_a_unique_value_are_selected_minimally() -> Result<(), Box<dyn Error>> {
+    let pool = pool();
+    let lease = pool.lease()?;
+    lease
+        .create_database()?
+        .apply(&(bootstrap()? + &reader_bootstrap()))?;
+    let fixture = fixture(&lease)?;
+    fixture.apply(
+        "CREATE TABLE recipe_sections (
+           recipe_namespace_id UUID NOT NULL, recipe_id UUID NOT NULL, namespace_id UUID NOT NULL, id UUID NOT NULL,
+           root_kind authz.resource_kind NOT NULL DEFAULT 'ownable',
+           organization_namespace_id UUID NOT NULL, organization_id UUID NOT NULL,
+           title TEXT NOT NULL CHECK (title <> '' AND length(title) <= 255),
+           previous_namespace_id UUID, previous_id UUID,
+           PRIMARY KEY (recipe_namespace_id, recipe_id, namespace_id, id),
+           UNIQUE (recipe_namespace_id, recipe_id, title),
+           FOREIGN KEY (recipe_namespace_id, recipe_id, root_kind, organization_namespace_id, organization_id)
+             REFERENCES recipes (namespace_id, id, kind, organization_namespace_id, organization_id) ON DELETE CASCADE,
+           FOREIGN KEY (recipe_namespace_id, recipe_id, previous_namespace_id, previous_id) REFERENCES recipe_sections);
+         ALTER TABLE recipe_sections ENABLE ROW LEVEL SECURITY;
+         ALTER TABLE recipe_sections FORCE ROW LEVEL SECURITY;
+         GRANT SELECT, INSERT, UPDATE (title, previous_namespace_id, previous_id), DELETE ON recipe_sections TO authenticated;
+         ALTER TABLE recipe_steps ADD UNIQUE (recipe_namespace_id, recipe_id, instruction)",
+    )?;
+    fixture.apply(&generate(&fixture.read(SCHEMAS)?, &declarations())?)?;
+    let constrainer: GenericConstrainer<PgDieselDatabase> =
+        NonminimalBooleanExpression::default().into();
+    let reported: Vec<String> = constrainer
+        .diagnostics(&fixture.read(SCHEMAS)?)
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert!(reported.is_empty(), "{}", reported.join("\n"));
+    lease.close()?;
+    Ok(())
+}
+
 /// Read carries from a root of one schema through a revision of another root to
 /// the revision that one names, and a writer names a row of another root that
 /// someone else minted.
@@ -327,6 +365,100 @@ fn the_facts_of_a_root_name_only_what_it_raises() -> Result<(), Box<dyn Error>> 
         })
         .collect();
     assert!(reported.is_empty(), "{}", reported.join("\n"));
+    lease.close()?;
+    Ok(())
+}
+
+const KEYED_COLUMNS: &str = r#"
+    CREATE COLLATION caseless (provider = icu, locale = 'und-u-ks-level2', deterministic = false);
+    CREATE TABLE units (id TEXT PRIMARY KEY CHECK (id <> '' AND length(id) <= 63), code TEXT NOT NULL CHECK (code <> ''), UNIQUE (id, code));
+    CREATE TABLE scales (id TEXT PRIMARY KEY REFERENCES units (id));
+    CREATE TABLE caseless_units (id TEXT COLLATE caseless PRIMARY KEY CHECK (id <> ''));
+    CREATE TABLE unchecked_units (id TEXT PRIMARY KEY);
+    ALTER TABLE unchecked_units ADD CHECK (id <> '') NOT VALID;
+    CREATE TABLE sized_units (id VARCHAR(31) PRIMARY KEY);
+    CREATE TABLE derived_units (code TEXT CHECK (code <> '' AND length(code) <= 20), id TEXT GENERATED ALWAYS AS (coalesce(code, 'none')) STORED PRIMARY KEY);
+    ALTER TABLE parameters
+      ADD COLUMN sized TEXT REFERENCES sized_units (id),
+      ADD COLUMN derived TEXT REFERENCES derived_units (id),
+      ADD COLUMN direct TEXT REFERENCES units (id),
+      ADD COLUMN "Chained" TEXT REFERENCES scales (id),
+      ADD COLUMN shorter TEXT REFERENCES units (id) CHECK (shorter <> '' AND length(shorter) <= 31),
+      ADD COLUMN paired TEXT, ADD COLUMN paired_code TEXT,
+      ADD CHECK ((paired IS NULL) = (paired_code IS NULL)),
+      ADD FOREIGN KEY (paired, paired_code) REFERENCES units (id, code),
+      ADD COLUMN loose TEXT, ADD COLUMN loose_code TEXT,
+      ADD FOREIGN KEY (loose, loose_code) REFERENCES units (id, code),
+      ADD COLUMN full_match TEXT, ADD COLUMN full_match_code TEXT,
+      ADD FOREIGN KEY (full_match, full_match_code) REFERENCES units (id, code) MATCH FULL,
+      ADD COLUMN caseless TEXT COLLATE caseless REFERENCES caseless_units (id),
+      ADD COLUMN unchecked TEXT REFERENCES unchecked_units (id),
+      ADD COLUMN unvalidated TEXT,
+      ADD FOREIGN KEY (unvalidated) REFERENCES units (id) NOT VALID;"#;
+
+/// A conflict column takes the checks its values pass through foreign keys,
+/// and none a stored value can break.
+#[test]
+fn conflict_columns_keep_the_checks_of_their_keys() -> Result<(), Box<dyn Error>> {
+    let pool = pool();
+    let lease = pool.lease()?;
+    lease
+        .create_database()?
+        .apply(&(bootstrap()? + &reader_bootstrap()))?;
+    let database = fixture(&lease)?;
+    database.apply(KEYED_COLUMNS)?;
+    let generated = generate(&database.read(SCHEMAS)?, &declarations())?;
+    database.apply(&generated)?;
+    for side in ["base", "live", "fork"] {
+        let declared = |column: &str| {
+            let table = generated
+                .split_once("CREATE TABLE public.parameters_conflicts (")
+                .and_then(|(_, rest)| rest.split_once("\n);"))
+                .map(|(table, _)| table)
+                .expect("parameters hold data columns");
+            table
+                .lines()
+                .find_map(|line| line.trim().strip_prefix(&format!("{column} TEXT")))
+                .map(|checks| checks.trim_end_matches(',').trim().to_owned())
+        };
+        let bounded = |column: &str, length: u32| {
+            format!("CHECK ((({column} <> ''::TEXT) AND (length({column}) <= {length})))")
+        };
+        for (column, length) in [
+            ("direct", 63),
+            ("shorter", 31),
+            ("paired", 63),
+            ("full_match", 63),
+        ] {
+            let column = format!("{side}_{column}");
+            assert_eq!(declared(&column), Some(bounded(&column, length)));
+        }
+        let chained = format!("\"{side}_Chained\"");
+        assert_eq!(declared(&chained), Some(bounded(&chained, 63)));
+        for column in ["paired_code", "full_match_code"] {
+            let column = format!("{side}_{column}");
+            assert_eq!(
+                declared(&column),
+                Some(format!("CHECK (({column} <> ''::TEXT))"))
+            );
+        }
+        assert_eq!(
+            declared(&format!("{side}_sized")),
+            Some(format!("CHECK (length({side}_sized) <= 31)"))
+        );
+        let derived = format!("{side}_derived");
+        assert_eq!(
+            declared(&derived),
+            Some(format!(
+                "CHECK ({derived} <> '') CHECK (length({derived}) <= 20)"
+            ))
+        );
+        for column in ["loose", "loose_code", "unchecked", "unvalidated"] {
+            assert_eq!(declared(&format!("{side}_{column}")), Some(String::new()));
+        }
+        let caseless = declared(&format!("{side}_caseless")).expect("a data column");
+        assert!(!caseless.contains("CHECK"), "{caseless}");
+    }
     lease.close()?;
     Ok(())
 }

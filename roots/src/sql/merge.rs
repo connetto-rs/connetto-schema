@@ -12,8 +12,18 @@ use crate::model::{Follows, Member, ORGANIZATION, Role, RootModel};
 const SIDES: &str = "ours_namespace_id UUID, ours_id UUID, theirs_namespace_id UUID, theirs_id UUID, base_namespace_id UUID, base_id UUID";
 
 fn rows_of(member: &Member, side: &str) -> String {
+    rows_under(
+        member,
+        side,
+        &format!("{side}_namespace_id"),
+        &format!("{side}_id"),
+    )
+}
+
+/// The rows of `side` under the root `namespace` and `id` name.
+fn rows_under(member: &Member, side: &str, namespace: &str, id: &str) -> String {
     format!(
-        "{side}.{} = {side}_namespace_id AND {side}.{} = {side}_id",
+        "{side}.{} = {namespace} AND {side}.{} = {id}",
         ident(&member.root_key[0]),
         ident(&member.root_key[1])
     )
@@ -375,6 +385,7 @@ fn merge(out: &mut String, request: &Request<'_>) {
 -- columns of one reference count as one cell.
 CREATE FUNCTION {function}({SIDES}, ours_kind authz.resource_kind) RETURNS VOID
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+#variable_conflict use_variable
 DECLARE
   expected BIGINT;
   written BIGINT;
@@ -428,7 +439,8 @@ fn compared(root: &RootModel, position: usize) -> String {
             read.push(column);
         }
     }
-    let side = |side: &str, prefix: &str| {
+    // A column of the table would hide a parameter of the same name.
+    let side = |side: &str, prefix: &str, [namespace, id]: [&str; 2]| {
         let columns: Vec<String> = read
             .iter()
             .map(|column| {
@@ -443,7 +455,7 @@ fn compared(root: &RootModel, position: usize) -> String {
         format!(
             "(SELECT {} FROM {table} {side} WHERE {}) {side}",
             columns.join(", "),
-            rows_of(member, side)
+            rows_under(member, side, namespace, id)
         )
     };
     let on = |left: &dyn Fn(&str) -> String, prefix: &str| {
@@ -477,10 +489,10 @@ fn compared(root: &RootModel, position: usize) -> String {
     FULL JOIN {} ON {}
     FULL JOIN {} ON {}
   )",
-        side("base", "b"),
-        side("theirs", "t"),
+        side("base", "b", ["$5", "$6"]),
+        side("theirs", "t", ["$3", "$4"]),
         on(&of_base, "t"),
-        side("ours", "o"),
+        side("ours", "o", ["$1", "$2"]),
         on(&of_either, "o"),
     )
 }
@@ -1048,6 +1060,7 @@ $$;",
 -- What both changed stays as the fork holds it and becomes a conflict.
 CREATE FUNCTION {function}(fork_namespace_id UUID, fork_id UUID) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+#variable_conflict use_variable
 DECLARE
   opened RECORD;
 BEGIN

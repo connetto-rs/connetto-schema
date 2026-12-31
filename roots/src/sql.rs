@@ -205,6 +205,11 @@ fn has_extensions(root: &RootModel) -> bool {
         .any(|member| member.role == Role::Extension)
 }
 
+/// The kind column of a member's conflict table.
+fn conflict_kind(member: &Member) -> &str {
+    member.kind.as_deref().unwrap_or("root_kind")
+}
+
 /// The columns a conflict table adds to its source's key.
 fn conflict_columns(member: &Member) -> impl Iterator<Item = (&'static str, &Column)> {
     ["base", "live", "fork"]
@@ -266,6 +271,37 @@ pub(crate) fn long_names(roots: &[RootModel]) -> Vec<Finding> {
         .filter(|name| name.len() > LONGEST_NAME)
         .map(|name| Finding::LongName { name })
         .collect()
+}
+
+/// A finding for each column a conflict table would hold twice.
+pub(crate) fn repeated_conflict_columns(roots: &[RootModel]) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    for member in roots.iter().flat_map(|root| &root.members) {
+        if !has_conflicts(member) {
+            continue;
+        }
+        let mut names: Vec<String> = member
+            .root_key
+            .iter()
+            .chain(&member.rest)
+            .cloned()
+            .chain([conflict_kind(member).to_owned()])
+            .chain(ORGANIZATION.map(str::to_owned))
+            .chain(["base", "live", "fork"].map(|side| format!("{side}_present")))
+            .chain(conflict_columns(member).map(|(side, column)| format!("{side}_{}", column.name)))
+            .collect();
+        names.sort_unstable();
+        findings.extend(
+            names
+                .chunk_by(|left, right| left == right)
+                .filter(|same| same.len() > 1)
+                .map(|same| Finding::RepeatedConflictColumn {
+                    table: format!("{}.{}", member.name.0, member.name.1),
+                    column: same[0].clone(),
+                }),
+        );
+    }
+    findings
 }
 
 /// Appends formatted text, which a `String` never refuses.
@@ -947,6 +983,7 @@ fn extension_audit(out: &mut String, root: &RootModel) {
         "\n-- Records an audit event of a typed row's root. Takes the names of the row's two key columns.
 CREATE FUNCTION {function}() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+#variable_conflict use_variable
 DECLARE
   changed JSONB;
   root_namespace_id UUID;
@@ -1033,7 +1070,7 @@ BEGIN
       table_name, operation, old_row, new_row)
   SELECT now(), OLD.{}, OLD.{}, authz.caller_id(),
     authz.acting_installation_namespace_id(), authz.acting_installation_id(), OLD.{}, OLD.{}, OLD.{},
-    {}, 'DELETE'::authz.audit_operation, to_jsonb(extension), NULL
+    {}, 'DELETE'::authz.audit_operation, to_jsonb(extension.*), NULL
   FROM {} extension
   WHERE extension.{} = OLD.{} AND extension.{} = OLD.{};",
             ORGANIZATION[0],
@@ -1104,7 +1141,7 @@ WHERE {};",
 fn conflicts(out: &mut String, root: &RootModel, member: &Member) {
     let source = &member.name.1;
     let table = object(&member.name, "", "_conflicts");
-    let kind = member.kind.as_deref().unwrap_or("root_kind");
+    let kind = conflict_kind(member);
     let key = list(&member.root_key);
     let root_key = &root.root().root_key;
     let type_of = |name: &str| {
@@ -1243,6 +1280,7 @@ CREATE FUNCTION {function}(
   source_namespace_id UUID, source_id UUID, target_namespace_id UUID, target_id UUID, target_kind authz.resource_kind, target_archived BOOLEAN
 ) RETURNS VOID
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+#variable_conflict use_variable
 BEGIN",
         root.name.1
     );

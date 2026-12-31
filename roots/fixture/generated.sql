@@ -60,6 +60,7 @@ GRANT EXECUTE ON FUNCTION public.writable_recipes_forks() TO authenticated, bot_
 -- Records an audit event of a typed row's root. Takes the names of the row's two key columns.
 CREATE FUNCTION authz_write.record_recipes_extension_audit_event() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+#variable_conflict use_variable
 DECLARE
   changed JSONB;
   root_namespace_id UUID;
@@ -858,7 +859,7 @@ BEGIN
       table_name, operation, old_row, new_row)
   SELECT now(), OLD.organization_namespace_id, OLD.organization_id, authz.caller_id(),
     authz.acting_installation_namespace_id(), authz.acting_installation_id(), OLD.namespace_id, OLD.id, OLD.kind,
-    'baking_recipes', 'DELETE'::authz.audit_operation, to_jsonb(extension), NULL
+    'baking_recipes', 'DELETE'::authz.audit_operation, to_jsonb(extension.*), NULL
   FROM public.baking_recipes extension
   WHERE extension.namespace_id = OLD.namespace_id AND extension.id = OLD.id;
   RETURN OLD;
@@ -875,6 +876,7 @@ CREATE FUNCTION public.copy_recipes(
   source_namespace_id UUID, source_id UUID, target_namespace_id UUID, target_id UUID, target_kind authz.resource_kind, target_archived BOOLEAN
 ) RETURNS VOID
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+#variable_conflict use_variable
 BEGIN
   WITH copied_0 AS (
   INSERT INTO public.parameters (owner_namespace_id, owner_id, namespace_id, id, owner_kind, organization_namespace_id, organization_id, unit)
@@ -1090,6 +1092,7 @@ GRANT EXECUTE ON FUNCTION public.withdraw_recipes(UUID, UUID) TO authenticated, 
 -- columns of one reference count as one cell.
 CREATE FUNCTION public.merge_recipes(ours_namespace_id UUID, ours_id UUID, theirs_namespace_id UUID, theirs_id UUID, base_namespace_id UUID, base_id UUID, ours_kind authz.resource_kind) RETURNS VOID
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+#variable_conflict use_variable
 DECLARE
   expected BIGINT;
   written BIGINT;
@@ -1403,9 +1406,9 @@ GRANT EXECUTE ON FUNCTION public.merge_recipes(UUID, UUID, UUID, UUID, UUID, UUI
 CREATE FUNCTION public.divergences_recipes(ours_namespace_id UUID, ours_id UUID, theirs_namespace_id UUID, theirs_id UUID, base_namespace_id UUID, base_id UUID) RETURNS TABLE (table_name TEXT, row_key TEXT[], column_name TEXT)
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   WITH compared_7 AS (
-    SELECT * FROM (SELECT base.step_namespace_id AS b_step_namespace_id, base.step_id AS b_step_id, base.used_recipe_namespace_id AS b_used_recipe_namespace_id, base.used_recipe_id AS b_used_recipe_id, base.factor AS b_factor, base.used_step_namespace_id AS b_used_step_namespace_id, base.used_step_id AS b_used_step_id, TRUE AS base_present FROM public.recipe_step_recipes base WHERE base.recipe_namespace_id = base_namespace_id AND base.recipe_id = base_id) base
-    FULL JOIN (SELECT theirs.step_namespace_id AS t_step_namespace_id, theirs.step_id AS t_step_id, theirs.used_recipe_namespace_id AS t_used_recipe_namespace_id, theirs.used_recipe_id AS t_used_recipe_id, theirs.factor AS t_factor, theirs.used_step_namespace_id AS t_used_step_namespace_id, theirs.used_step_id AS t_used_step_id, TRUE AS theirs_present FROM public.recipe_step_recipes theirs WHERE theirs.recipe_namespace_id = theirs_namespace_id AND theirs.recipe_id = theirs_id) theirs ON b_step_namespace_id = t_step_namespace_id AND b_step_id = t_step_id AND b_used_recipe_namespace_id = t_used_recipe_namespace_id AND b_used_recipe_id = t_used_recipe_id
-    FULL JOIN (SELECT ours.step_namespace_id AS o_step_namespace_id, ours.step_id AS o_step_id, ours.used_recipe_namespace_id AS o_used_recipe_namespace_id, ours.used_recipe_id AS o_used_recipe_id, ours.factor AS o_factor, ours.used_step_namespace_id AS o_used_step_namespace_id, ours.used_step_id AS o_used_step_id, TRUE AS ours_present FROM public.recipe_step_recipes ours WHERE ours.recipe_namespace_id = ours_namespace_id AND ours.recipe_id = ours_id) ours ON coalesce(b_step_namespace_id, t_step_namespace_id) = o_step_namespace_id AND coalesce(b_step_id, t_step_id) = o_step_id AND coalesce(b_used_recipe_namespace_id, t_used_recipe_namespace_id) = o_used_recipe_namespace_id AND coalesce(b_used_recipe_id, t_used_recipe_id) = o_used_recipe_id
+    SELECT * FROM (SELECT base.step_namespace_id AS b_step_namespace_id, base.step_id AS b_step_id, base.used_recipe_namespace_id AS b_used_recipe_namespace_id, base.used_recipe_id AS b_used_recipe_id, base.factor AS b_factor, base.used_step_namespace_id AS b_used_step_namespace_id, base.used_step_id AS b_used_step_id, TRUE AS base_present FROM public.recipe_step_recipes base WHERE base.recipe_namespace_id = $5 AND base.recipe_id = $6) base
+    FULL JOIN (SELECT theirs.step_namespace_id AS t_step_namespace_id, theirs.step_id AS t_step_id, theirs.used_recipe_namespace_id AS t_used_recipe_namespace_id, theirs.used_recipe_id AS t_used_recipe_id, theirs.factor AS t_factor, theirs.used_step_namespace_id AS t_used_step_namespace_id, theirs.used_step_id AS t_used_step_id, TRUE AS theirs_present FROM public.recipe_step_recipes theirs WHERE theirs.recipe_namespace_id = $3 AND theirs.recipe_id = $4) theirs ON b_step_namespace_id = t_step_namespace_id AND b_step_id = t_step_id AND b_used_recipe_namespace_id = t_used_recipe_namespace_id AND b_used_recipe_id = t_used_recipe_id
+    FULL JOIN (SELECT ours.step_namespace_id AS o_step_namespace_id, ours.step_id AS o_step_id, ours.used_recipe_namespace_id AS o_used_recipe_namespace_id, ours.used_recipe_id AS o_used_recipe_id, ours.factor AS o_factor, ours.used_step_namespace_id AS o_used_step_namespace_id, ours.used_step_id AS o_used_step_id, TRUE AS ours_present FROM public.recipe_step_recipes ours WHERE ours.recipe_namespace_id = $1 AND ours.recipe_id = $2) ours ON coalesce(b_step_namespace_id, t_step_namespace_id) = o_step_namespace_id AND coalesce(b_step_id, t_step_id) = o_step_id AND coalesce(b_used_recipe_namespace_id, t_used_recipe_namespace_id) = o_used_recipe_namespace_id AND coalesce(b_used_recipe_id, t_used_recipe_id) = o_used_recipe_id
   ),
   decided_7 AS (
     SELECT compared.*, ours_present IS TRUE AND (base_present IS NULL OR theirs_present IS TRUE OR (o_factor, o_used_step_namespace_id, o_used_step_id) IS DISTINCT FROM (b_factor, b_used_step_namespace_id, b_used_step_id)) AS stays,
@@ -1413,18 +1416,18 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
     FROM compared_7 compared
   ),
   compared_6 AS (
-    SELECT * FROM (SELECT base.earlier_step_namespace_id AS b_earlier_step_namespace_id, base.earlier_step_id AS b_earlier_step_id, base.later_step_namespace_id AS b_later_step_namespace_id, base.later_step_id AS b_later_step_id, TRUE AS base_present FROM public.recipe_step_orders base WHERE base.recipe_namespace_id = base_namespace_id AND base.recipe_id = base_id) base
-    FULL JOIN (SELECT theirs.earlier_step_namespace_id AS t_earlier_step_namespace_id, theirs.earlier_step_id AS t_earlier_step_id, theirs.later_step_namespace_id AS t_later_step_namespace_id, theirs.later_step_id AS t_later_step_id, TRUE AS theirs_present FROM public.recipe_step_orders theirs WHERE theirs.recipe_namespace_id = theirs_namespace_id AND theirs.recipe_id = theirs_id) theirs ON b_earlier_step_namespace_id = t_earlier_step_namespace_id AND b_earlier_step_id = t_earlier_step_id AND b_later_step_namespace_id = t_later_step_namespace_id AND b_later_step_id = t_later_step_id
-    FULL JOIN (SELECT ours.earlier_step_namespace_id AS o_earlier_step_namespace_id, ours.earlier_step_id AS o_earlier_step_id, ours.later_step_namespace_id AS o_later_step_namespace_id, ours.later_step_id AS o_later_step_id, TRUE AS ours_present FROM public.recipe_step_orders ours WHERE ours.recipe_namespace_id = ours_namespace_id AND ours.recipe_id = ours_id) ours ON coalesce(b_earlier_step_namespace_id, t_earlier_step_namespace_id) = o_earlier_step_namespace_id AND coalesce(b_earlier_step_id, t_earlier_step_id) = o_earlier_step_id AND coalesce(b_later_step_namespace_id, t_later_step_namespace_id) = o_later_step_namespace_id AND coalesce(b_later_step_id, t_later_step_id) = o_later_step_id
+    SELECT * FROM (SELECT base.earlier_step_namespace_id AS b_earlier_step_namespace_id, base.earlier_step_id AS b_earlier_step_id, base.later_step_namespace_id AS b_later_step_namespace_id, base.later_step_id AS b_later_step_id, TRUE AS base_present FROM public.recipe_step_orders base WHERE base.recipe_namespace_id = $5 AND base.recipe_id = $6) base
+    FULL JOIN (SELECT theirs.earlier_step_namespace_id AS t_earlier_step_namespace_id, theirs.earlier_step_id AS t_earlier_step_id, theirs.later_step_namespace_id AS t_later_step_namespace_id, theirs.later_step_id AS t_later_step_id, TRUE AS theirs_present FROM public.recipe_step_orders theirs WHERE theirs.recipe_namespace_id = $3 AND theirs.recipe_id = $4) theirs ON b_earlier_step_namespace_id = t_earlier_step_namespace_id AND b_earlier_step_id = t_earlier_step_id AND b_later_step_namespace_id = t_later_step_namespace_id AND b_later_step_id = t_later_step_id
+    FULL JOIN (SELECT ours.earlier_step_namespace_id AS o_earlier_step_namespace_id, ours.earlier_step_id AS o_earlier_step_id, ours.later_step_namespace_id AS o_later_step_namespace_id, ours.later_step_id AS o_later_step_id, TRUE AS ours_present FROM public.recipe_step_orders ours WHERE ours.recipe_namespace_id = $1 AND ours.recipe_id = $2) ours ON coalesce(b_earlier_step_namespace_id, t_earlier_step_namespace_id) = o_earlier_step_namespace_id AND coalesce(b_earlier_step_id, t_earlier_step_id) = o_earlier_step_id AND coalesce(b_later_step_namespace_id, t_later_step_namespace_id) = o_later_step_namespace_id AND coalesce(b_later_step_id, t_later_step_id) = o_later_step_id
   ),
   decided_6 AS (
     SELECT compared.*, ours_present IS TRUE AND (base_present IS NULL OR theirs_present IS TRUE) AS stays
     FROM compared_6 compared
   ),
   compared_5 AS (
-    SELECT * FROM (SELECT base.namespace_id AS b_namespace_id, base.id AS b_id, base.instruction AS b_instruction, base.duration AS b_duration, base.kitchen_namespace_id AS b_kitchen_namespace_id, base.kitchen_id AS b_kitchen_id, TRUE AS base_present FROM public.recipe_steps base WHERE base.recipe_namespace_id = base_namespace_id AND base.recipe_id = base_id) base
-    FULL JOIN (SELECT theirs.namespace_id AS t_namespace_id, theirs.id AS t_id, theirs.instruction AS t_instruction, theirs.duration AS t_duration, theirs.kitchen_namespace_id AS t_kitchen_namespace_id, theirs.kitchen_id AS t_kitchen_id, TRUE AS theirs_present FROM public.recipe_steps theirs WHERE theirs.recipe_namespace_id = theirs_namespace_id AND theirs.recipe_id = theirs_id) theirs ON b_namespace_id = t_namespace_id AND b_id = t_id
-    FULL JOIN (SELECT ours.namespace_id AS o_namespace_id, ours.id AS o_id, ours.instruction AS o_instruction, ours.duration AS o_duration, ours.kitchen_namespace_id AS o_kitchen_namespace_id, ours.kitchen_id AS o_kitchen_id, TRUE AS ours_present FROM public.recipe_steps ours WHERE ours.recipe_namespace_id = ours_namespace_id AND ours.recipe_id = ours_id) ours ON coalesce(b_namespace_id, t_namespace_id) = o_namespace_id AND coalesce(b_id, t_id) = o_id
+    SELECT * FROM (SELECT base.namespace_id AS b_namespace_id, base.id AS b_id, base.instruction AS b_instruction, base.duration AS b_duration, base.kitchen_namespace_id AS b_kitchen_namespace_id, base.kitchen_id AS b_kitchen_id, TRUE AS base_present FROM public.recipe_steps base WHERE base.recipe_namespace_id = $5 AND base.recipe_id = $6) base
+    FULL JOIN (SELECT theirs.namespace_id AS t_namespace_id, theirs.id AS t_id, theirs.instruction AS t_instruction, theirs.duration AS t_duration, theirs.kitchen_namespace_id AS t_kitchen_namespace_id, theirs.kitchen_id AS t_kitchen_id, TRUE AS theirs_present FROM public.recipe_steps theirs WHERE theirs.recipe_namespace_id = $3 AND theirs.recipe_id = $4) theirs ON b_namespace_id = t_namespace_id AND b_id = t_id
+    FULL JOIN (SELECT ours.namespace_id AS o_namespace_id, ours.id AS o_id, ours.instruction AS o_instruction, ours.duration AS o_duration, ours.kitchen_namespace_id AS o_kitchen_namespace_id, ours.kitchen_id AS o_kitchen_id, TRUE AS ours_present FROM public.recipe_steps ours WHERE ours.recipe_namespace_id = $1 AND ours.recipe_id = $2) ours ON coalesce(b_namespace_id, t_namespace_id) = o_namespace_id AND coalesce(b_id, t_id) = o_id
   ),
   decided_5 AS (
     SELECT compared.*, ours_present IS TRUE AND (base_present IS NULL OR theirs_present IS TRUE OR (o_instruction, o_duration, o_kitchen_namespace_id, o_kitchen_id) IS DISTINCT FROM (b_instruction, b_duration, b_kitchen_namespace_id, b_kitchen_id) OR EXISTS (SELECT 1 FROM decided_6 held WHERE held.stays AND held.o_earlier_step_namespace_id = compared.o_namespace_id AND held.o_earlier_step_id = compared.o_id) OR EXISTS (SELECT 1 FROM decided_6 held WHERE held.stays AND held.o_later_step_namespace_id = compared.o_namespace_id AND held.o_later_step_id = compared.o_id) OR EXISTS (SELECT 1 FROM decided_7 held WHERE held.stays AND held.o_step_namespace_id = compared.o_namespace_id AND held.o_step_id = compared.o_id)) AS stays,
@@ -1432,9 +1435,9 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
     FROM compared_5 compared
   ),
   compared_4 AS (
-    SELECT * FROM (SELECT base.namespace_id AS b_namespace_id, base.id AS b_id, base.label AS b_label, base.organization_namespace_id AS b_organization_namespace_id, base.organization_id AS b_organization_id, TRUE AS base_present FROM public.recipe_parameters base WHERE base.recipe_namespace_id = base_namespace_id AND base.recipe_id = base_id) base
-    FULL JOIN (SELECT theirs.namespace_id AS t_namespace_id, theirs.id AS t_id, theirs.label AS t_label, theirs.organization_namespace_id AS t_organization_namespace_id, theirs.organization_id AS t_organization_id, TRUE AS theirs_present FROM public.recipe_parameters theirs WHERE theirs.recipe_namespace_id = theirs_namespace_id AND theirs.recipe_id = theirs_id) theirs ON b_namespace_id = t_namespace_id AND b_id = t_id
-    FULL JOIN (SELECT ours.namespace_id AS o_namespace_id, ours.id AS o_id, ours.label AS o_label, ours.organization_namespace_id AS o_organization_namespace_id, ours.organization_id AS o_organization_id, TRUE AS ours_present FROM public.recipe_parameters ours WHERE ours.recipe_namespace_id = ours_namespace_id AND ours.recipe_id = ours_id) ours ON coalesce(b_namespace_id, t_namespace_id) = o_namespace_id AND coalesce(b_id, t_id) = o_id
+    SELECT * FROM (SELECT base.namespace_id AS b_namespace_id, base.id AS b_id, base.label AS b_label, base.organization_namespace_id AS b_organization_namespace_id, base.organization_id AS b_organization_id, TRUE AS base_present FROM public.recipe_parameters base WHERE base.recipe_namespace_id = $5 AND base.recipe_id = $6) base
+    FULL JOIN (SELECT theirs.namespace_id AS t_namespace_id, theirs.id AS t_id, theirs.label AS t_label, theirs.organization_namespace_id AS t_organization_namespace_id, theirs.organization_id AS t_organization_id, TRUE AS theirs_present FROM public.recipe_parameters theirs WHERE theirs.recipe_namespace_id = $3 AND theirs.recipe_id = $4) theirs ON b_namespace_id = t_namespace_id AND b_id = t_id
+    FULL JOIN (SELECT ours.namespace_id AS o_namespace_id, ours.id AS o_id, ours.label AS o_label, ours.organization_namespace_id AS o_organization_namespace_id, ours.organization_id AS o_organization_id, TRUE AS ours_present FROM public.recipe_parameters ours WHERE ours.recipe_namespace_id = $1 AND ours.recipe_id = $2) ours ON coalesce(b_namespace_id, t_namespace_id) = o_namespace_id AND coalesce(b_id, t_id) = o_id
   ),
   decided_4 AS (
     SELECT compared.*, ours_present IS TRUE AND (base_present IS NULL OR theirs_present IS TRUE OR (o_label) IS DISTINCT FROM (b_label)) AS stays,
@@ -1442,9 +1445,9 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
     FROM compared_4 compared
   ),
   compared_3 AS (
-    SELECT * FROM (SELECT base.oven_temperature AS b_oven_temperature, TRUE AS base_present FROM public.baking_recipes base WHERE base.namespace_id = base_namespace_id AND base.id = base_id) base
-    FULL JOIN (SELECT theirs.oven_temperature AS t_oven_temperature, TRUE AS theirs_present FROM public.baking_recipes theirs WHERE theirs.namespace_id = theirs_namespace_id AND theirs.id = theirs_id) theirs ON TRUE
-    FULL JOIN (SELECT ours.oven_temperature AS o_oven_temperature, TRUE AS ours_present FROM public.baking_recipes ours WHERE ours.namespace_id = ours_namespace_id AND ours.id = ours_id) ours ON TRUE
+    SELECT * FROM (SELECT base.oven_temperature AS b_oven_temperature, TRUE AS base_present FROM public.baking_recipes base WHERE base.namespace_id = $5 AND base.id = $6) base
+    FULL JOIN (SELECT theirs.oven_temperature AS t_oven_temperature, TRUE AS theirs_present FROM public.baking_recipes theirs WHERE theirs.namespace_id = $3 AND theirs.id = $4) theirs ON TRUE
+    FULL JOIN (SELECT ours.oven_temperature AS o_oven_temperature, TRUE AS ours_present FROM public.baking_recipes ours WHERE ours.namespace_id = $1 AND ours.id = $2) ours ON TRUE
   ),
   decided_3 AS (
     SELECT compared.*, ours_present IS TRUE AND (base_present IS NULL OR theirs_present IS TRUE OR (o_oven_temperature) IS DISTINCT FROM (b_oven_temperature)) AS stays,
@@ -1452,9 +1455,9 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
     FROM compared_3 compared
   ),
   compared_2 AS (
-    SELECT * FROM (SELECT base.name AS b_name, base.description AS b_description, base.weight AS b_weight, TRUE AS base_present FROM public.recipes base WHERE base.namespace_id = base_namespace_id AND base.id = base_id) base
-    FULL JOIN (SELECT theirs.name AS t_name, theirs.description AS t_description, theirs.weight AS t_weight, TRUE AS theirs_present FROM public.recipes theirs WHERE theirs.namespace_id = theirs_namespace_id AND theirs.id = theirs_id) theirs ON TRUE
-    FULL JOIN (SELECT ours.name AS o_name, ours.description AS o_description, ours.weight AS o_weight, TRUE AS ours_present FROM public.recipes ours WHERE ours.namespace_id = ours_namespace_id AND ours.id = ours_id) ours ON TRUE
+    SELECT * FROM (SELECT base.name AS b_name, base.description AS b_description, base.weight AS b_weight, TRUE AS base_present FROM public.recipes base WHERE base.namespace_id = $5 AND base.id = $6) base
+    FULL JOIN (SELECT theirs.name AS t_name, theirs.description AS t_description, theirs.weight AS t_weight, TRUE AS theirs_present FROM public.recipes theirs WHERE theirs.namespace_id = $3 AND theirs.id = $4) theirs ON TRUE
+    FULL JOIN (SELECT ours.name AS o_name, ours.description AS o_description, ours.weight AS o_weight, TRUE AS ours_present FROM public.recipes ours WHERE ours.namespace_id = $1 AND ours.id = $2) ours ON TRUE
   ),
   decided_2 AS (
     SELECT compared.*, ours_present IS TRUE AND (base_present IS NULL OR theirs_present IS TRUE OR (o_name, o_description, o_weight) IS DISTINCT FROM (b_name, b_description, b_weight)) AS stays,
@@ -1462,9 +1465,9 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
     FROM compared_2 compared
   ),
   compared_1 AS (
-    SELECT * FROM (SELECT base.namespace_id AS b_namespace_id, base.id AS b_id, base.parameter_namespace_id AS b_parameter_namespace_id, base.parameter_id AS b_parameter_id, base.choice AS b_choice, base.organization_namespace_id AS b_organization_namespace_id, base.organization_id AS b_organization_id, TRUE AS base_present FROM public.parameter_choices base WHERE base.owner_namespace_id = base_namespace_id AND base.owner_id = base_id) base
-    FULL JOIN (SELECT theirs.namespace_id AS t_namespace_id, theirs.id AS t_id, theirs.parameter_namespace_id AS t_parameter_namespace_id, theirs.parameter_id AS t_parameter_id, theirs.choice AS t_choice, theirs.organization_namespace_id AS t_organization_namespace_id, theirs.organization_id AS t_organization_id, TRUE AS theirs_present FROM public.parameter_choices theirs WHERE theirs.owner_namespace_id = theirs_namespace_id AND theirs.owner_id = theirs_id) theirs ON b_namespace_id = t_namespace_id AND b_id = t_id
-    FULL JOIN (SELECT ours.namespace_id AS o_namespace_id, ours.id AS o_id, ours.parameter_namespace_id AS o_parameter_namespace_id, ours.parameter_id AS o_parameter_id, ours.choice AS o_choice, ours.organization_namespace_id AS o_organization_namespace_id, ours.organization_id AS o_organization_id, TRUE AS ours_present FROM public.parameter_choices ours WHERE ours.owner_namespace_id = ours_namespace_id AND ours.owner_id = ours_id) ours ON coalesce(b_namespace_id, t_namespace_id) = o_namespace_id AND coalesce(b_id, t_id) = o_id
+    SELECT * FROM (SELECT base.namespace_id AS b_namespace_id, base.id AS b_id, base.parameter_namespace_id AS b_parameter_namespace_id, base.parameter_id AS b_parameter_id, base.choice AS b_choice, base.organization_namespace_id AS b_organization_namespace_id, base.organization_id AS b_organization_id, TRUE AS base_present FROM public.parameter_choices base WHERE base.owner_namespace_id = $5 AND base.owner_id = $6) base
+    FULL JOIN (SELECT theirs.namespace_id AS t_namespace_id, theirs.id AS t_id, theirs.parameter_namespace_id AS t_parameter_namespace_id, theirs.parameter_id AS t_parameter_id, theirs.choice AS t_choice, theirs.organization_namespace_id AS t_organization_namespace_id, theirs.organization_id AS t_organization_id, TRUE AS theirs_present FROM public.parameter_choices theirs WHERE theirs.owner_namespace_id = $3 AND theirs.owner_id = $4) theirs ON b_namespace_id = t_namespace_id AND b_id = t_id
+    FULL JOIN (SELECT ours.namespace_id AS o_namespace_id, ours.id AS o_id, ours.parameter_namespace_id AS o_parameter_namespace_id, ours.parameter_id AS o_parameter_id, ours.choice AS o_choice, ours.organization_namespace_id AS o_organization_namespace_id, ours.organization_id AS o_organization_id, TRUE AS ours_present FROM public.parameter_choices ours WHERE ours.owner_namespace_id = $1 AND ours.owner_id = $2) ours ON coalesce(b_namespace_id, t_namespace_id) = o_namespace_id AND coalesce(b_id, t_id) = o_id
   ),
   decided_1 AS (
     SELECT compared.*, ours_present IS TRUE AND (base_present IS NULL OR theirs_present IS TRUE OR (o_parameter_namespace_id, o_parameter_id, o_choice) IS DISTINCT FROM (b_parameter_namespace_id, b_parameter_id, b_choice)) AS stays,
@@ -1472,9 +1475,9 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
     FROM compared_1 compared
   ),
   compared_0 AS (
-    SELECT * FROM (SELECT base.namespace_id AS b_namespace_id, base.id AS b_id, base.unit AS b_unit, base.organization_namespace_id AS b_organization_namespace_id, base.organization_id AS b_organization_id, TRUE AS base_present FROM public.parameters base WHERE base.owner_namespace_id = base_namespace_id AND base.owner_id = base_id) base
-    FULL JOIN (SELECT theirs.namespace_id AS t_namespace_id, theirs.id AS t_id, theirs.unit AS t_unit, theirs.organization_namespace_id AS t_organization_namespace_id, theirs.organization_id AS t_organization_id, TRUE AS theirs_present FROM public.parameters theirs WHERE theirs.owner_namespace_id = theirs_namespace_id AND theirs.owner_id = theirs_id) theirs ON b_namespace_id = t_namespace_id AND b_id = t_id
-    FULL JOIN (SELECT ours.namespace_id AS o_namespace_id, ours.id AS o_id, ours.unit AS o_unit, ours.organization_namespace_id AS o_organization_namespace_id, ours.organization_id AS o_organization_id, TRUE AS ours_present FROM public.parameters ours WHERE ours.owner_namespace_id = ours_namespace_id AND ours.owner_id = ours_id) ours ON coalesce(b_namespace_id, t_namespace_id) = o_namespace_id AND coalesce(b_id, t_id) = o_id
+    SELECT * FROM (SELECT base.namespace_id AS b_namespace_id, base.id AS b_id, base.unit AS b_unit, base.organization_namespace_id AS b_organization_namespace_id, base.organization_id AS b_organization_id, TRUE AS base_present FROM public.parameters base WHERE base.owner_namespace_id = $5 AND base.owner_id = $6) base
+    FULL JOIN (SELECT theirs.namespace_id AS t_namespace_id, theirs.id AS t_id, theirs.unit AS t_unit, theirs.organization_namespace_id AS t_organization_namespace_id, theirs.organization_id AS t_organization_id, TRUE AS theirs_present FROM public.parameters theirs WHERE theirs.owner_namespace_id = $3 AND theirs.owner_id = $4) theirs ON b_namespace_id = t_namespace_id AND b_id = t_id
+    FULL JOIN (SELECT ours.namespace_id AS o_namespace_id, ours.id AS o_id, ours.unit AS o_unit, ours.organization_namespace_id AS o_organization_namespace_id, ours.organization_id AS o_organization_id, TRUE AS ours_present FROM public.parameters ours WHERE ours.owner_namespace_id = $1 AND ours.owner_id = $2) ours ON coalesce(b_namespace_id, t_namespace_id) = o_namespace_id AND coalesce(b_id, t_id) = o_id
   ),
   decided_0 AS (
     SELECT compared.*, ours_present IS TRUE AND (base_present IS NULL OR theirs_present IS TRUE OR (o_unit) IS DISTINCT FROM (b_unit) OR EXISTS (SELECT 1 FROM decided_1 held WHERE held.stays AND CASE WHEN held.base_present AND held.theirs_present AND (held.t_parameter_namespace_id, held.t_parameter_id) IS DISTINCT FROM (held.b_parameter_namespace_id, held.b_parameter_id) AND (held.o_parameter_namespace_id, held.o_parameter_id) IS NOT DISTINCT FROM (held.b_parameter_namespace_id, held.b_parameter_id) THEN held.t_parameter_namespace_id ELSE held.o_parameter_namespace_id END = compared.o_namespace_id AND CASE WHEN held.base_present AND held.theirs_present AND (held.t_parameter_namespace_id, held.t_parameter_id) IS DISTINCT FROM (held.b_parameter_namespace_id, held.b_parameter_id) AND (held.o_parameter_namespace_id, held.o_parameter_id) IS NOT DISTINCT FROM (held.b_parameter_namespace_id, held.b_parameter_id) THEN held.t_parameter_id ELSE held.o_parameter_id END = compared.o_id AND held.o_organization_namespace_id = compared.o_organization_namespace_id AND held.o_organization_id = compared.o_organization_id) OR EXISTS (SELECT 1 FROM decided_4 held WHERE held.stays AND held.o_namespace_id = compared.o_namespace_id AND held.o_id = compared.o_id AND held.o_organization_namespace_id = compared.o_organization_namespace_id AND held.o_organization_id = compared.o_organization_id)) AS stays,
@@ -1786,6 +1789,7 @@ GRANT EXECUTE ON FUNCTION public.close_refresh_recipes(UUID, UUID) TO authentica
 -- What both changed stays as the fork holds it and becomes a conflict.
 CREATE FUNCTION public.refresh_recipes(fork_namespace_id UUID, fork_id UUID) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+#variable_conflict use_variable
 DECLARE
   opened RECORD;
 BEGIN

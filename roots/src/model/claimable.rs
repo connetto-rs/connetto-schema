@@ -1,0 +1,148 @@
+//! The tables callers write under an ownable or a fork, read from the keys
+//! that delete a row with its owner.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use super::{ForeignKey, Name, Table, pair, resources, shown};
+use crate::Finding;
+
+const SHARING: [&str; 2] = ["grants", "user_grants"];
+
+/// A table whose rows belong to an ownable or a fork.
+#[derive(Debug, Clone)]
+pub(crate) struct Claimable {
+    pub(crate) name: Name,
+    /// The columns naming the ownable of a row, or the copy holding it.
+    pub(crate) owner: [String; 2],
+}
+
+/// Whether the table gets no row. Sharing an ownable changes none of its rows.
+fn skipped((schema, table): &Name) -> bool {
+    schema == "public" && (table == "resources" || SHARING.contains(&table.as_str()))
+}
+
+/// Whether `key` pins its target to a resource kind callers do not edit.
+fn of_other_kind(table: &Table, key: &ForeignKey) -> bool {
+    key.pairs.iter().any(|(host, _)| {
+        table
+            .column(host)
+            .is_some_and(|column| column.data_type == "authz.resource_kind")
+            && table
+                .constant(host)
+                .is_some_and(|kind| kind != "ownable" && kind != "fork")
+    })
+}
+
+/// The columns of `key` holding the pair `target` of the table it references.
+fn hosts(key: &ForeignKey, target: &[String]) -> Option<[String; 2]> {
+    pair(&key.hosts_of(target)?)
+}
+
+/// The tables with one row per ownable, whose whole primary key is its key.
+fn own<'tables>(
+    tables: &'tables BTreeMap<Name, Table>,
+    resource: &Table,
+) -> BTreeSet<&'tables Name> {
+    let mut found = BTreeSet::new();
+    loop {
+        let before = found.len();
+        for (name, table) in tables {
+            let whole = |key: &ForeignKey| {
+                let target = if key.target == resource.name {
+                    resource
+                } else if found.contains(&key.target) {
+                    &tables[&key.target]
+                } else {
+                    return false;
+                };
+                hosts(key, &target.primary_key).is_some_and(|hosts| hosts[..] == table.primary_key)
+            };
+            let mut keys = table
+                .foreign_keys
+                .iter()
+                .filter(|key| whole(key))
+                .peekable();
+            if !skipped(name) && keys.peek().is_some() && !keys.any(|key| of_other_kind(table, key))
+            {
+                found.insert(name);
+            }
+        }
+        if found.len() == before {
+            return found;
+        }
+    }
+}
+
+/// The tables a caller writes under an ownable or a fork, with a finding for
+/// each whose rows do not name one owner.
+pub(super) fn read(tables: &BTreeMap<Name, Table>, findings: &mut Vec<Finding>) -> Vec<Claimable> {
+    let Some(resource) = tables.get(&resources()) else {
+        return Vec::new();
+    };
+    let own = own(tables, resource);
+    let mut owners: BTreeMap<&Name, BTreeSet<[String; 2]>> = own
+        .iter()
+        .filter_map(|name| Some((*name, BTreeSet::from([pair(&tables[*name].primary_key)?]))))
+        .collect();
+    loop {
+        let mut changed = false;
+        for (name, table) in tables {
+            if skipped(name) || own.contains(name) {
+                continue;
+            }
+            let mut found = BTreeSet::new();
+            let mut elsewhere = BTreeSet::new();
+            let mut under = false;
+            for key in table.foreign_keys.iter().filter(|key| key.cascades) {
+                let named: Vec<[String; 2]> = if key.target == resource.name {
+                    hosts(key, &resource.primary_key).into_iter().collect()
+                } else if let Some(targets) = owners.get(&key.target) {
+                    under |= !of_other_kind(table, key);
+                    targets
+                        .iter()
+                        .filter_map(|target| hosts(key, target))
+                        .collect()
+                } else {
+                    continue;
+                };
+                if of_other_kind(table, key) {
+                    elsewhere.extend(named);
+                } else {
+                    found.extend(named);
+                }
+            }
+            found.retain(|owner| !elsewhere.contains(owner));
+            if (under || !found.is_empty()) && owners.get(name) != Some(&found) {
+                owners.insert(name, found);
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    let mut claimable = Vec::new();
+    for (name, owners) in owners {
+        let callers = &tables[name].callers;
+        if callers.insert.is_empty() && callers.update.is_empty() && callers.delete.is_empty() {
+            continue;
+        }
+        let mut owners = owners.into_iter();
+        match (owners.next(), owners.next()) {
+            (Some(owner), None) => claimable.push(Claimable {
+                name: name.clone(),
+                owner,
+            }),
+            (None, _) => findings.push(Finding::UnnamedOwner { table: shown(name) }),
+            (Some(first), Some(second)) => findings.push(Finding::AmbiguousOwner {
+                table: shown(name),
+                owners: [first, second]
+                    .into_iter()
+                    .chain(owners)
+                    .map(|owner| owner.join(", "))
+                    .collect(),
+            }),
+        }
+    }
+    claimable
+}

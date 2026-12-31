@@ -3445,6 +3445,226 @@ pub mod audit_events_model {
 #[cfg(feature = "models")]
 pub use audit_events_model::*;
 #[cfg(feature = "models")]
+pub mod claimable_tables_model {
+    #[derive(Clone, Default, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    #[derive(
+        ::diesel::Queryable,
+        ::diesel::Selectable,
+        ::diesel::Identifiable,
+        ::diesel_builders::prelude::TableModel
+    )]
+    ///Application tables whose rows belong to an ownable or to a copy of one, written by the generator in `roots/`. An edit claim on the ownable covers them.
+    #[table_model(error = ::validation_errors::ValidationError)]
+    #[table_model(record_error = ::validation_errors::ValidationError)]
+    #[diesel(primary_key(table_schema, table_name))]
+    #[diesel(table_name = claimable_tables)]
+    pub struct ClaimableTable {
+        ///Schema of the table.
+        table_schema: String,
+        ///Name of the table within its schema.
+        table_name: String,
+        ///Column of the table holding the namespace of the ownable or copy a row belongs to.
+        namespace_column: String,
+        ///Column of the table holding the identifier of the ownable or copy a row belongs to.
+        id_column: String,
+    }
+    impl ::diesel_builders::ValidateColumn<claimable_tables::table_schema>
+    for <claimable_tables::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(table_schema: &String) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if table_schema.is_empty() {
+                return Err(
+                    ::validation_errors::ValidationError::empty(
+                        <crate::claimable_tables::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::claimable_tables::table_schema::NAME,
+                    ),
+                );
+            }
+            if table_schema.chars().count() > 63usize {
+                return Err(
+                    ::validation_errors::ValidationError::exceeds_max_length(
+                        <crate::claimable_tables::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::claimable_tables::table_schema::NAME,
+                        63usize,
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::ValidateColumn<claimable_tables::table_name>
+    for <claimable_tables::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(table_name: &String) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if table_name.is_empty() {
+                return Err(
+                    ::validation_errors::ValidationError::empty(
+                        <crate::claimable_tables::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::claimable_tables::table_name::NAME,
+                    ),
+                );
+            }
+            if table_name.chars().count() > 63usize {
+                return Err(
+                    ::validation_errors::ValidationError::exceeds_max_length(
+                        <crate::claimable_tables::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::claimable_tables::table_name::NAME,
+                        63usize,
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::ValidateColumn<claimable_tables::namespace_column>
+    for <claimable_tables::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(namespace_column: &String) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if namespace_column.is_empty() {
+                return Err(
+                    ::validation_errors::ValidationError::empty(
+                        <crate::claimable_tables::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::claimable_tables::namespace_column::NAME,
+                    ),
+                );
+            }
+            if namespace_column.chars().count() > 63usize {
+                return Err(
+                    ::validation_errors::ValidationError::exceeds_max_length(
+                        <crate::claimable_tables::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::claimable_tables::namespace_column::NAME,
+                        63usize,
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::ValidateColumn<claimable_tables::id_column>
+    for <claimable_tables::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(id_column: &String) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if id_column.is_empty() {
+                return Err(
+                    ::validation_errors::ValidationError::empty(
+                        <crate::claimable_tables::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::claimable_tables::id_column::NAME,
+                    ),
+                );
+            }
+            if id_column.chars().count() > 63usize {
+                return Err(
+                    ::validation_errors::ValidationError::exceeds_max_length(
+                        <crate::claimable_tables::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::claimable_tables::id_column::NAME,
+                        63usize,
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::ValidateRecord<claimable_tables::table>
+    for <claimable_tables::table as ::diesel_builders::TableExt>::NewValues {
+        #[inline]
+        fn validate_record(&self) -> Result<(), ::validation_errors::ValidationError> {
+            use diesel::Column;
+            if let (Some(namespace_column), Some(id_column)) = (
+                <Self as diesel_builders::MayGetColumn<
+                    claimable_tables::namespace_column,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    claimable_tables::id_column,
+                >>::may_get_column_ref(self),
+            ) && namespace_column == id_column
+            {
+                return Err(
+                    ::validation_errors::ValidationError::equal(
+                        <crate::claimable_tables::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::claimable_tables::namespace_column::NAME,
+                        crate::claimable_tables::id_column::NAME,
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ClaimableTable {
+        /// Returns the primary key of this row.
+        #[inline]
+        #[must_use]
+        pub fn key(&self) -> ClaimableTableKey {
+            ClaimableTableKey {
+                table_schema: self.table_schema.clone(),
+                table_name: self.table_name.clone(),
+            }
+        }
+    }
+    ///The primary key of a row of `claimable_tables`.
+    #[derive(Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    pub struct ClaimableTableKey {
+        ///The `table_schema` column of the key.
+        pub table_schema: String,
+        ///The `table_name` column of the key.
+        pub table_name: String,
+    }
+    ///Sets the primary key of a `claimable_tables` row from one key on its builder.
+    pub trait SetClaimableTableKey: Sized {
+        ///Sets every column of the primary key from `key`.
+        fn key_ref(&mut self, key: ClaimableTableKey) -> &mut Self;
+        ///Sets every column of the primary key from `key`.
+        #[inline]
+        #[must_use]
+        fn key(mut self, key: ClaimableTableKey) -> Self {
+            self.key_ref(key);
+            self
+        }
+    }
+    impl<T> SetClaimableTableKey for T
+    where
+        T: ::diesel::associations::HasTable<Table = claimable_tables::table>
+            + ::diesel_builders::SetColumn<claimable_tables::table_schema>
+            + ::diesel_builders::SetColumn<claimable_tables::table_name>,
+    {
+        #[inline]
+        fn key_ref(&mut self, key: ClaimableTableKey) -> &mut Self {
+            ::diesel_builders::SetColumn::<
+                claimable_tables::table_schema,
+            >::set_column(self, key.table_schema);
+            ::diesel_builders::SetColumn::<
+                claimable_tables::table_name,
+            >::set_column(self, key.table_name);
+            self
+        }
+    }
+    impl ::diesel::expression_methods::EqAll<ClaimableTableKey>
+    for (claimable_tables::table_schema, claimable_tables::table_name) {
+        type Output = <(
+            claimable_tables::table_schema,
+            claimable_tables::table_name,
+        ) as ::diesel::expression_methods::EqAll<(String, String)>>::Output;
+        #[inline]
+        fn eq_all(self, key: ClaimableTableKey) -> Self::Output {
+            ::diesel::expression_methods::EqAll::eq_all(
+                self,
+                (key.table_schema, key.table_name),
+            )
+        }
+    }
+}
+#[cfg(feature = "models")]
+pub use claimable_tables_model::*;
+#[cfg(feature = "models")]
 pub mod device_certificate_numbers_model {
     #[derive(Clone, Default, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
     #[derive(::serde::Serialize, ::serde::Deserialize)]

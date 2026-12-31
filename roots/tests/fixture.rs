@@ -259,6 +259,44 @@ fn the_fixture_slice_is_generated_and_lints_clean() -> Result<(), Box<dyn Error>
     Ok(())
 }
 
+#[test]
+fn rows_waiting_for_a_unique_value_are_selected_minimally() -> Result<(), Box<dyn Error>> {
+    let pool = pool();
+    let lease = pool.lease()?;
+    lease
+        .create_database()?
+        .apply(&(bootstrap()? + &reader_bootstrap()))?;
+    let fixture = fixture(&lease)?;
+    fixture.apply(
+        "CREATE TABLE recipe_sections (
+           recipe_namespace_id UUID NOT NULL, recipe_id UUID NOT NULL, namespace_id UUID NOT NULL, id UUID NOT NULL,
+           root_kind authz.resource_kind NOT NULL DEFAULT 'ownable',
+           organization_namespace_id UUID NOT NULL, organization_id UUID NOT NULL,
+           title TEXT NOT NULL CHECK (title <> '' AND length(title) <= 255),
+           previous_namespace_id UUID, previous_id UUID,
+           PRIMARY KEY (recipe_namespace_id, recipe_id, namespace_id, id),
+           UNIQUE (recipe_namespace_id, recipe_id, title),
+           FOREIGN KEY (recipe_namespace_id, recipe_id, root_kind, organization_namespace_id, organization_id)
+             REFERENCES recipes (namespace_id, id, kind, organization_namespace_id, organization_id) ON DELETE CASCADE,
+           FOREIGN KEY (recipe_namespace_id, recipe_id, previous_namespace_id, previous_id) REFERENCES recipe_sections);
+         ALTER TABLE recipe_sections ENABLE ROW LEVEL SECURITY;
+         ALTER TABLE recipe_sections FORCE ROW LEVEL SECURITY;
+         GRANT SELECT, INSERT, UPDATE (title, previous_namespace_id, previous_id), DELETE ON recipe_sections TO authenticated;
+         ALTER TABLE recipe_steps ADD UNIQUE (recipe_namespace_id, recipe_id, instruction)",
+    )?;
+    fixture.apply(&generate(&fixture.read(SCHEMAS)?, &declarations())?)?;
+    let constrainer: GenericConstrainer<PgDieselDatabase> =
+        NonminimalBooleanExpression::default().into();
+    let reported: Vec<String> = constrainer
+        .diagnostics(&fixture.read(SCHEMAS)?)
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert!(reported.is_empty(), "{}", reported.join("\n"));
+    lease.close()?;
+    Ok(())
+}
+
 /// Read carries from a root of one schema through a revision of another root to
 /// the revision that one names, and a writer names a row of another root that
 /// someone else minted.

@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 
 use postgres::Client;
 
-use crate::error::Error;
+use crate::{database::Revision, error::Error};
 use copy::{Batch, Table, Value};
 use id::{Id, Kind};
 use organization::{
@@ -292,15 +292,26 @@ fn persona_namespace(name: &str) -> Id {
 }
 
 /// A schema built on the core, writing its own rows onto the core data.
+///
+/// A comparison loads both of its sides through the same extension and names
+/// the side in `revision`. Rows of a batch leave out the tables and columns
+/// the schema of [`Revision::Earlier`] lacks.
 pub trait Extension {
     /// Writes the extension's rows for `organizations`, which `pass` has
     /// just written, into `batch`.
-    fn organizations(&self, pass: Pass, organizations: &[Organization], batch: &mut Batch);
+    fn organizations(
+        &self,
+        revision: Revision,
+        pass: Pass,
+        organizations: &[Organization],
+        batch: &mut Batch,
+    );
 
     /// Writes the extension's rows after the core personas of `pass`, and
     /// returns its own personas and anchors.
     fn finish(
         &self,
+        revision: Revision,
         pass: Pass,
         generator: &Generator,
         batch: &mut Batch,
@@ -310,14 +321,14 @@ pub trait Extension {
     /// triggers derive, and returns further personas and anchors.
     ///
     /// Runs as the loading superuser once every row of `pass` is loaded and
-    /// analyzed, with the audit triggers of the core off. A comparison also
-    /// calls it on the base revision, whose schema may lack newer tables.
+    /// analyzed, with the audit triggers of the core off.
     ///
     /// # Errors
     ///
     /// Returns the first error of the server.
     fn populate(
         &self,
+        _revision: Revision,
         _pass: Pass,
         _generator: &Generator,
         _client: &mut Client,
@@ -331,9 +342,15 @@ pub trait Extension {
 pub struct Core;
 
 impl Extension for Core {
-    fn organizations(&self, _: Pass, _: &[Organization], _: &mut Batch) {}
+    fn organizations(&self, _: Revision, _: Pass, _: &[Organization], _: &mut Batch) {}
 
-    fn finish(&self, _: Pass, _: &Generator, _: &mut Batch) -> (Vec<Persona>, Vec<Anchor>) {
+    fn finish(
+        &self,
+        _: Revision,
+        _: Pass,
+        _: &Generator,
+        _: &mut Batch,
+    ) -> (Vec<Persona>, Vec<Anchor>) {
         (Vec::new(), Vec::new())
     }
 }
@@ -396,14 +413,16 @@ impl Generator {
         self.organization(self.layout.plain + offset)
     }
 
-    /// Writes `pass` through `sink`, one batch at a time, each batch holding
-    /// every row its foreign keys need besides rows of earlier batches.
+    /// Writes `pass` of the side `revision` through `sink`, one batch at a
+    /// time, each batch holding every row its foreign keys need besides rows
+    /// of earlier batches.
     ///
     /// # Errors
     ///
     /// Returns the first error `sink` returns.
     pub fn write(
         &self,
+        revision: Revision,
         pass: Pass,
         extension: &dyn Extension,
         sink: &mut dyn FnMut(Batch) -> Result<(), Error>,
@@ -425,7 +444,7 @@ impl Generator {
             for organization in &organizations {
                 organization.emit(&mut batch, &mut clock);
             }
-            extension.organizations(pass, &organizations, &mut batch);
+            extension.organizations(revision, pass, &organizations, &mut batch);
             sink(batch)?;
         }
         let mut batch = Batch::default();
@@ -434,7 +453,7 @@ impl Generator {
             Pass::Reach => self.reach_personas(&mut batch),
             Pass::Tenants => {}
         }
-        let (mut personas, mut anchors) = extension.finish(pass, self, &mut batch);
+        let (mut personas, mut anchors) = extension.finish(revision, pass, self, &mut batch);
         sink(batch)?;
         personas.splice(0..0, self.personas(pass));
         anchors.splice(0..0, self.anchors());
@@ -1475,7 +1494,7 @@ fn block(batch: &mut Batch, organization: &Organization, user: Id) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Audiences, Core, Generator, Pass, Sizes, copy::Table};
+    use super::{Audiences, Core, Generator, Pass, Revision, Sizes, copy::Table};
 
     fn generator() -> Generator {
         let audiences = Audiences {
@@ -1519,7 +1538,7 @@ mod tests {
         let mut versions = 0;
         let mut consents = 0;
         generator()
-            .write(Pass::Base, &Core, &mut |batch| {
+            .write(Revision::Current, Pass::Base, &Core, &mut |batch| {
                 installations += batch.count(Table::AppInstallations);
                 versions += batch.count(Table::AppListVersions);
                 consents += batch.count(Table::AgentConsents);
@@ -1537,7 +1556,7 @@ mod tests {
         let mut resources = [0_u64; 3];
         for (slot, pass) in Pass::ALL.into_iter().enumerate() {
             generator
-                .write(pass, &Core, &mut |batch| {
+                .write(Revision::Current, pass, &Core, &mut |batch| {
                     resources[slot] += batch.count(Table::Resources);
                     Ok(())
                 })

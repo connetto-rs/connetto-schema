@@ -9,7 +9,7 @@ use std::{
 };
 
 use crate::{
-    assess::{self, ArrayCheck, Assertion, Failure, Limits, Observation},
+    assess::{self, ArrayCheck, Assertion, Failure, Limits, Observation, Stage},
     compare::{self, Outcome, Pair, Volatile},
     database::{self, MeasurementDatabase, Revision, Server},
     error::Error,
@@ -18,7 +18,7 @@ use crate::{
     plan, progress,
     queries::{self, Class, Query, Variant},
     reach::{Catalog, Command as PolicyCommand, Unit},
-    report::{Broken, Finding, KnownRun, Report, SmithRun},
+    report::{Broken, Finding, KnownRun, Report, SmithRun, Unfinished},
     revision::{Base, Comparison},
     smith::{self, Smith},
     sql,
@@ -50,6 +50,9 @@ pub struct Settings {
     /// Relations with at least this many rows must not be scanned
     /// sequentially by point reads and writes.
     pub large_table_rows: f32,
+    /// The time the search for the policies and views behind one finding may
+    /// take.
+    pub attribution_budget: Duration,
     /// Oracle calls a reduction may spend.
     pub reduce_budget: usize,
     /// Statements run on the base database before loading, which tests use
@@ -63,6 +66,14 @@ enum Form {
     Real,
     /// Every policy and view reads its snapshot.
     Comparator,
+}
+
+/// A policy or view put in snapshot form to attribute a finding.
+struct Swap {
+    /// The statements that put it in snapshot form on each pass.
+    setups: BTreeMap<Pass, Vec<String>>,
+    /// When the attribution has to stop.
+    deadline: Instant,
 }
 
 /// The frozen datasets, personas and reach snapshots of one schema revision.
@@ -288,13 +299,10 @@ impl<'a> Databases<'a> {
         Ok(())
     }
 
-    /// Runs one known query in one variant on `passes`, after the setup each
-    /// pass is given and the warm-up statement `warm`, and with every policy
-    /// and view in snapshot form when `baseline` asks for it.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "each argument is one independent part of the run"
-    )]
+    /// Runs one known query in one variant on `passes`, after the warm-up
+    /// statement `warm`. It runs under `swap` when one is given, and otherwise
+    /// also with every policy and view in snapshot form. A pass ends at its
+    /// first measurement cut off.
     fn observe(
         &mut self,
         query: &Query,
@@ -302,32 +310,30 @@ impl<'a> Databases<'a> {
         statement: &str,
         warm: Option<&str>,
         passes: &[Pass],
-        setups: &BTreeMap<Pass, Vec<String>>,
-        baseline: bool,
+        swap: Option<&Swap>,
     ) -> Result<Observation, Error> {
         let mut observation = Observation {
             class: Some(query.class),
             variant: Some(variant),
             ..Observation::default()
         };
-        let timeout = Some(self.settings.known_timeout);
         for pass in passes {
-            let setup = setups.get(pass).map_or(&[][..], Vec::as_slice);
-            let counted = self.measure(
-                *pass,
-                Form::Real,
-                query,
-                statement,
-                &Options {
-                    setup,
-                    timeout,
-                    warm,
-                    ..Options::default()
-                },
-            )?;
-            refuse_errors(query, variant, *pass, &counted.measurement, true)?;
-            if counted.measurement.cancelled() {
-                observation.runs.insert(*pass, counted.measurement);
+            let options = Options {
+                setup: swap
+                    .and_then(|swap| swap.setups.get(pass))
+                    .map_or(&[][..], Vec::as_slice),
+                timeout: Some(self.settings.known_timeout),
+                deadline: swap.map(|swap| swap.deadline),
+                warm,
+                ..Options::default()
+            };
+            let counted = self
+                .measure(*pass, Form::Real, query, statement, &options)?
+                .measurement;
+            refuse_errors(query, variant, *pass, &counted)?;
+            let cut_off = observation.stages.record(*pass, Stage::Statement, &counted);
+            observation.runs.insert(*pass, counted);
+            if cut_off {
                 continue;
             }
             let built = self.run_once(
@@ -335,14 +341,17 @@ impl<'a> Databases<'a> {
                 query,
                 statement,
                 &Options {
-                    setup,
-                    timeout,
                     builds: true,
                     nested: warm.is_some(),
-                    warm,
+                    ..options.clone()
                 },
             )?;
-            observation.runs.insert(*pass, counted.measurement);
+            if observation
+                .stages
+                .record(*pass, Stage::HelperBuilds, &built.measurement)
+            {
+                continue;
+            }
             observation.builds.insert(*pass, built.builds);
             observation.nested.insert(
                 *pass,
@@ -352,15 +361,15 @@ impl<'a> Databases<'a> {
                     .filter_map(|notice| logged_plan(notice))
                     .collect(),
             );
-            if baseline {
-                let options = Options {
-                    timeout,
-                    warm,
-                    ..Options::default()
-                };
-                let inherent = self.measure(*pass, Form::Comparator, query, statement, &options)?;
-                refuse_errors(query, variant, *pass, &inherent.measurement, false)?;
-                observation.baselines.insert(*pass, inherent.measurement);
+            if swap.is_none() {
+                let inherent = self
+                    .measure(*pass, Form::Comparator, query, statement, &options)?
+                    .measurement;
+                refuse_errors(query, variant, *pass, &inherent)?;
+                observation
+                    .stages
+                    .record(*pass, Stage::SnapshotForm, &inherent);
+                observation.baselines.insert(*pass, inherent);
             }
         }
         Ok(observation)
@@ -373,7 +382,7 @@ fn logged_plan(notice: &str) -> Option<serde_json::Value> {
 }
 
 /// Fails a run of a known query that raised an error other than a refusal
-/// its unreachable variant expects, or a cancellation when `cancellable`.
+/// its unreachable variant expects, or a cancellation at the known timeout.
 ///
 /// An unreachable variant is refused by a policy with `42501`, or with
 /// `23503` by the triggers that check a written key names a row of the
@@ -383,13 +392,12 @@ fn refuse_errors(
     variant: Variant,
     pass: Pass,
     measurement: &Measurement,
-    cancellable: bool,
 ) -> Result<(), Error> {
     match &measurement.error {
         Some((sqlstate, message))
             if !((variant == Variant::Unreachable
                 && (sqlstate == "42501" || sqlstate == "23503"))
-                || (cancellable && sqlstate == CANCELLED)) =>
+                || sqlstate == CANCELLED) =>
         {
             Err(Error::QueryFailed {
                 name: format!("{} ({})", query.name, variant.name()),
@@ -512,7 +520,7 @@ pub fn compare(
     revision.databases.statistics = Some(before.databases.server.clone());
     progress::timed("measured the known queries", || {
         known(&mut revision, &|source, failure| {
-            !before.report.breaks(source, failure)
+            base.adds(&before.report, source, failure)
         })
     })?;
     let mut sides = [revision, before];
@@ -670,6 +678,7 @@ fn time_answer(
                 rls: answer.rls,
                 deferred: answer.deferred,
                 planning_ms: answer.planning_ms,
+                timed_out_ms: answer.timed_out_ms,
             };
             (at, timing, failed)
         })
@@ -708,7 +717,8 @@ fn limit_failure(query: &Query, pass: Pass, answer: &Answer) -> Option<Failure> 
 }
 
 /// Measures the known queries of `side` against each database's table sizes,
-/// localizing the failures `localizes` accepts.
+/// localizing the failures `localizes` accepts. No single policy or view can
+/// clear a snapshot form that did not finish, since it holds none of them.
 fn known(side: &mut Side<'_, '_>, localizes: &dyn Fn(&str, &Failure) -> bool) -> Result<(), Error> {
     let Side {
         databases,
@@ -736,8 +746,7 @@ fn known(side: &mut Side<'_, '_>, localizes: &dyn Fn(&str, &Failure) -> bool) ->
                 &statement,
                 warm.as_deref(),
                 &Pass::ALL,
-                &BTreeMap::new(),
-                true,
+                None,
             ) {
                 Ok(observation) => observation,
                 Err(error @ Error::QueryFailed { .. }) => {
@@ -753,14 +762,11 @@ fn known(side: &mut Side<'_, '_>, localizes: &dyn Fn(&str, &Failure) -> bool) ->
             report
                 .notes
                 .extend(notes.into_iter().map(|note| format!("{source}: {note}")));
-            let completed =
-                |observation: &Observation| !observation.runs.values().any(Measurement::cancelled);
-            let compared = admitted.as_ref().filter(|reachable| {
-                query.class == Class::PointRead
-                    && *variant == Variant::Unreachable
-                    && completed(reachable)
-                    && completed(&observation)
-            });
+            let counterpart = admitted
+                .as_ref()
+                .filter(|_| query.class == Class::PointRead && *variant == Variant::Unreachable);
+            let compared = counterpart
+                .filter(|reachable| !reachable.stages.cut_off() && !observation.stages.cut_off());
             if let Some(reachable) = compared {
                 failures.extend(assess::refusal(reachable, &observation));
             }
@@ -775,8 +781,15 @@ fn known(side: &mut Side<'_, '_>, localizes: &dyn Fn(&str, &Failure) -> bool) ->
                     })
                     .collect(),
                 failed: !failures.is_empty(),
+                stages: observation.stages.clone(),
+                refusal_unjudged: counterpart.is_some() && compared.is_none(),
             });
-            if failures.iter().any(|failure| localizes(&source, failure)) {
+            if failures.iter().any(|failure| {
+                failure
+                    .cut_off
+                    .is_none_or(|time| time.stage != Stage::SnapshotForm)
+                    && localizes(&source, failure)
+            }) {
                 let measured = Measured {
                     query,
                     variant: *variant,
@@ -869,8 +882,88 @@ struct Measured<'a> {
     admitted: Option<&'a Observation>,
 }
 
-/// Builds the finding of a known query, naming on each broken assertion the
-/// policies and views whose snapshot form alone clears it.
+/// Names on each of `failures` the policies and views whose snapshot form
+/// alone clears it. Returns those that clear any, and how far it came when
+/// `deadline` passed first.
+fn attribute(
+    databases: &mut Databases<'_>,
+    measured: &Measured<'_>,
+    passes: &[Pass],
+    failures: &mut [Failure],
+    limits: &Limits,
+    deadline: Instant,
+) -> Result<(Vec<Unit>, Option<Unfinished>), Error> {
+    let observation = measured.observation;
+    let mut scanned = BTreeSet::new();
+    for pass in passes {
+        if let Some(plan) = observation.runs.get(pass).and_then(|run| run.plan.as_ref()) {
+            scanned.extend(plan::scanned(plan));
+        }
+    }
+    let units: Vec<Unit> = databases.catalogs[&Pass::Base]
+        .units()
+        .into_iter()
+        .filter(|unit| scanned.contains(databases.catalogs[&Pass::Base].relation(unit)))
+        .collect();
+    let candidates = units.len();
+    let mut blamed = Vec::new();
+    for (position, unit) in units.into_iter().enumerate() {
+        let setups = passes
+            .iter()
+            .map(|pass| {
+                (
+                    *pass,
+                    databases.catalogs[pass].swap(std::slice::from_ref(&unit)),
+                )
+            })
+            .collect();
+        let mut swapped = databases.observe(
+            measured.query,
+            measured.variant,
+            measured.statement,
+            measured.warm,
+            passes,
+            Some(&Swap { setups, deadline }),
+        )?;
+        // The deadline may have cut this observation short.
+        if Instant::now() >= deadline {
+            let unfinished = Unfinished {
+                measured: position,
+                candidates,
+            };
+            return Ok((blamed, Some(unfinished)));
+        }
+        swapped.baselines.clone_from(&observation.baselines);
+        let (mut remaining, _) = assess::assess(&swapped, limits);
+        if let Some(admitted) = measured.admitted {
+            remaining.extend(assess::refusal(admitted, &swapped));
+        }
+        let name = databases.catalogs[&Pass::Base].name(&unit);
+        let mut clears = false;
+        for failure in &mut *failures {
+            let cleared = match failure.cut_off {
+                Some(time) => swapped
+                    .stages
+                    .of(time.pass, time.stage)
+                    .is_some_and(|swapped| !swapped.cut_off),
+                None => {
+                    !swapped.stages.cut_off() && !remaining.iter().any(|left| left.matches(failure))
+                }
+            };
+            if cleared {
+                failure.cleared_by.push(name.clone());
+                clears = true;
+            }
+        }
+        if clears {
+            blamed.push(unit);
+        }
+    }
+    Ok((blamed, None))
+}
+
+/// Builds the finding of a known query, attributing its failures as far as
+/// the attribution budget allows.
 fn localize_known(
     databases: &mut Databases<'_>,
     measured: &Measured<'_>,
@@ -887,68 +980,36 @@ fn localize_known(
     passes.push(Pass::Base);
     passes.sort();
     passes.dedup();
-    let mut scanned = BTreeSet::new();
-    for pass in &passes {
-        if let Some(plan) = observation.runs.get(pass).and_then(|run| run.plan.as_ref()) {
-            scanned.extend(plan::scanned(plan));
-        }
-    }
     for pass in &passes {
         databases.catalog(*pass)?;
     }
-    let units: Vec<Unit> = databases.catalogs[&Pass::Base]
-        .units()
-        .into_iter()
-        .filter(|unit| scanned.contains(databases.catalogs[&Pass::Base].relation(unit)))
-        .collect();
-    let mut blamed = Vec::new();
-    for unit in units {
-        let setups: BTreeMap<Pass, Vec<String>> = passes
-            .iter()
-            .map(|pass| {
-                (
-                    *pass,
-                    databases.catalogs[pass].swap(std::slice::from_ref(&unit)),
-                )
-            })
-            .collect();
-        let mut swapped = databases.observe(
-            measured.query,
-            measured.variant,
-            measured.statement,
-            measured.warm,
-            &passes,
-            &setups,
-            false,
-        )?;
-        swapped.baselines.clone_from(&observation.baselines);
-        let (mut remaining, _) = assess::assess(&swapped, limits);
-        if let Some(admitted) = measured.admitted {
-            remaining.extend(assess::refusal(admitted, &swapped));
-        }
-        let name = databases.catalogs[&Pass::Base].name(&unit);
-        let mut clears = false;
-        for failure in &mut failures {
-            if !remaining.iter().any(|left| left.matches(failure)) {
-                failure.cleared_by.push(name.clone());
-                clears = true;
-            }
-        }
-        if clears {
-            blamed.push(unit);
-        }
-    }
-    let nested = databases.run_once(
-        worst,
-        measured.query,
-        measured.statement,
-        &Options {
-            nested: true,
-            timeout: Some(databases.settings.known_timeout),
-            warm: measured.warm,
-            ..Options::default()
-        },
+    let deadline = Instant::now() + databases.settings.attribution_budget;
+    let (blamed, unfinished) = attribute(
+        databases,
+        measured,
+        &passes,
+        &mut failures,
+        limits,
+        deadline,
     )?;
+    let nested = if unfinished.is_some() {
+        Vec::new()
+    } else {
+        databases
+            .run_once(
+                worst,
+                measured.query,
+                measured.statement,
+                &Options {
+                    nested: true,
+                    timeout: Some(databases.settings.known_timeout),
+                    deadline: Some(deadline),
+                    warm: measured.warm,
+                    ..Options::default()
+                },
+            )?
+            .nested
+    };
     let worst_plan = observation
         .runs
         .get(&worst)
@@ -971,10 +1032,11 @@ fn localize_known(
         failures,
         helper: largest_build(builds, catalog, &blamed),
         blamed: blamed.iter().map(|unit| catalog.name(unit)).collect(),
+        unfinished,
         node: worst_plan.as_ref().and_then(plan::heaviest_scan),
         notes: plan_changes(observation, &passes),
         plans,
-        nested: nested.nested,
+        nested,
         ..Finding::default()
     })
 }
@@ -1103,7 +1165,9 @@ fn random(
             if !reported.insert((persona.name.clone(), statement.clone())) {
                 continue;
             }
-            match localize_random(pair, persona, catalog, &statement, &original, seed)? {
+            match localize_random(
+                settings, pair, persona, catalog, &statement, &original, seed,
+            )? {
                 Some(finding) => report.findings.push(finding),
                 None => {
                     *run.dropped
@@ -1126,6 +1190,7 @@ fn random(
 /// Builds the finding of a SQLsmith hit, or `None` when the statement no
 /// longer reaches the ratio on this run.
 fn localize_random(
+    settings: &Settings,
     pair: &mut Pair,
     persona: &Persona,
     catalog: &Catalog,
@@ -1165,12 +1230,23 @@ fn localize_random(
         ),
         _ => return Ok(None),
     };
-    let mut blamed = Vec::new();
-    for unit in catalog
+    let units: Vec<Unit> = catalog
         .units()
         .into_iter()
         .filter(|unit| scanned.contains(catalog.relation(unit)))
-    {
+        .collect();
+    let candidates = units.len();
+    let deadline = Instant::now() + settings.attribution_budget;
+    let mut unfinished = None;
+    let mut blamed = Vec::new();
+    for (measured, unit) in units.into_iter().enumerate() {
+        if Instant::now() >= deadline {
+            unfinished = Some(Unfinished {
+                measured,
+                candidates,
+            });
+            break;
+        }
         let swapped = pair.compare(
             persona,
             statement,
@@ -1208,6 +1284,7 @@ fn localize_random(
         comparison: Some(comparison),
         helper: largest_build(&built.builds, catalog, &blamed),
         blamed: blamed.iter().map(|unit| catalog.name(unit)).collect(),
+        unfinished,
         node,
         plans,
         nested: nested.nested,
@@ -1247,7 +1324,6 @@ mod tests {
                 Variant::Unreachable,
                 Pass::Base,
                 &measurement,
-                false
             )
             .is_ok()
         );
@@ -1258,14 +1334,7 @@ mod tests {
     fn a_reachable_write_refused_by_key_fails() {
         let measurement = failed_with("23503");
         assert!(
-            refuse_errors(
-                &write_query(),
-                Variant::Reachable,
-                Pass::Base,
-                &measurement,
-                false
-            )
-            .is_err()
+            refuse_errors(&write_query(), Variant::Reachable, Pass::Base, &measurement,).is_err()
         );
     }
 
@@ -1279,7 +1348,6 @@ mod tests {
                 Variant::Unreachable,
                 Pass::Base,
                 &measurement,
-                false
             )
             .is_err()
         );

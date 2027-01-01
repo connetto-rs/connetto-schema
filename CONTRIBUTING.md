@@ -6,9 +6,11 @@ Before opening a pull request, run `tests/run.sh` and `perf/run.sh --base main`,
 
 `perf/run.sh --base <revision>` loads the committed schema of that revision beside the working tree with the same seed and times the known queries of both in turns. It reports the failures the working tree adds, the queries it breaks, the queries whose median round trip grew by more than a fifth and by more than 5 ms, and the queries that return another number of rows or another error. A query the base cannot run is measured alone. SQLsmith does not run in a comparison.
 
+A statement is cancelled after 60 seconds, which `--known-timeout-ms` changes. A query with a cancelled measurement on either side is not compared by its counts. It fails when the base finished the same measurement faster by more than the bounds above, and the report lists it as not compared otherwise. Finding the policies and views behind one finding takes at most 10 minutes, which `--attribution-budget-ms` changes, and the report says how many of them it measured when the time ran out.
+
 A known query may carry a line such as `-- limit: 250 ms`, and a median round trip above it is a finding. The round trip includes planning and the constraints deferred to the commit, and the report also gives both on their own.
 
-A schema built on this one uses the crate as a library. It implements `generate::Extension` to load its own rows, and its binary passes that and its query directories to `cli::main`. `--helper-schema` names a further schema that holds its helpers. The same `perf/run.sh` then runs it with these variables, whose lists are separated by spaces.
+A schema built on this one uses the crate as a library. It implements `generate::Extension` to load its own rows, whose methods are told which side of a comparison they fill, and its binary passes that and its query directories to `cli::main`. `--helper-schema` names a further schema that holds its helpers. The same `perf/run.sh` then runs it with these variables, whose lists are separated by spaces.
 
 - `PERF_CRATE` is the directory of its crate.
 - `PERF_IMAGE` is the directory of the Dockerfile of its server, built with the argument `PG_MAJOR`.

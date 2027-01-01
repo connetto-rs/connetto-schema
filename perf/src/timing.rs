@@ -7,7 +7,7 @@
 //! defers to the commit.
 
 use std::{
-    fmt::{self, Display, Formatter, Write as _},
+    fmt::{self, Display, Formatter},
     time::{Duration, Instant},
 };
 
@@ -15,7 +15,10 @@ use postgres::{Client, SimpleQueryMessage};
 use serde::Serialize;
 
 use crate::{
-    database::literal, error::Error, generate::Persona, measure::CANCELLED, queries::Class,
+    error::Error,
+    generate::Persona,
+    measure::{CANCELLED, request_settings},
+    queries::Class,
 };
 
 /// Runs before the timed samples, to settle caches and plans.
@@ -101,6 +104,8 @@ pub struct Timing {
     pub deferred: Option<Latency>,
     /// The median planning time, absent when the statement cannot be planned.
     pub planning_ms: Option<f64>,
+    /// How long the run that timed out took.
+    pub timed_out_ms: Option<f64>,
 }
 
 /// One statement to time as one persona on one database.
@@ -117,6 +122,7 @@ pub struct Answer {
     pub rls: Option<Latency>,
     pub deferred: Option<Latency>,
     pub planning_ms: Option<f64>,
+    pub timed_out_ms: Option<f64>,
 }
 
 /// The samples of one cell so far.
@@ -125,13 +131,26 @@ struct Trial {
     outcome: Outcome,
     round_trips: Vec<Duration>,
     deferred: Vec<Duration>,
+    /// The time of the run that timed out, after which the cell is not run.
+    timed_out: Option<Duration>,
+}
+
+impl Trial {
+    /// Ends the trial with the run `sample` that timed out. The samples it
+    /// has are dropped, since they are only the runs fast enough to finish.
+    fn time_out(&mut self, sample: &Sample) {
+        self.outcome = Outcome::TimedOut;
+        self.timed_out = Some(sample.answered + sample.deferred);
+        self.round_trips.clear();
+        self.deferred.clear();
+    }
 }
 
 /// Times every cell through row-level security, [`WARMUPS`] untimed rounds
 /// then [`SAMPLES`] timed ones, each statement cancelled after `timeout`.
 /// Every round runs each cell once and the next round starts with the next
 /// cell, so a change in the load of the machine reaches all of them alike. A
-/// statement timing out at first is not run again.
+/// statement that times out once answers as timed out and is not run again.
 ///
 /// # Errors
 ///
@@ -141,12 +160,18 @@ pub fn rls(cells: &mut [Cell<'_>], timeout: Duration) -> Result<Vec<Answer>, Err
     let mut trials = Vec::with_capacity(cells.len());
     for cell in &mut *cells {
         let setup = setup(cell.persona, timeout);
-        trials.push(Trial {
-            outcome: run(cell.client, &setup, cell.statement)?.outcome,
+        let sample = run(cell.client, &setup, cell.statement)?;
+        let mut trial = Trial {
+            outcome: sample.outcome.clone(),
             setup,
             round_trips: Vec::with_capacity(SAMPLES),
             deferred: Vec::with_capacity(SAMPLES),
-        });
+            timed_out: None,
+        };
+        if sample.outcome == Outcome::TimedOut {
+            trial.time_out(&sample);
+        }
+        trials.push(trial);
     }
     let count = cells.len();
     for round in 1..WARMUPS + SAMPLES {
@@ -157,6 +182,10 @@ pub fn rls(cells: &mut [Cell<'_>], timeout: Duration) -> Result<Vec<Answer>, Err
                 continue;
             }
             let sample = run(cell.client, &trial.setup, cell.statement)?;
+            if sample.outcome == Outcome::TimedOut {
+                trial.time_out(&sample);
+                continue;
+            }
             if trial.outcome != sample.outcome {
                 return Err(Error::UnstableAnswer {
                     statement: cell.statement.to_owned(),
@@ -179,6 +208,9 @@ pub fn rls(cells: &mut [Cell<'_>], timeout: Duration) -> Result<Vec<Answer>, Err
                 rls: Latency::of(&mut trial.round_trips),
                 deferred: Latency::of(&mut trial.deferred),
                 planning_ms: planning(cell.client, &trial.setup, cell.statement)?,
+                timed_out_ms: trial
+                    .timed_out
+                    .map(|elapsed| elapsed.as_secs_f64() * 1000.0),
             })
         })
         .collect()
@@ -213,21 +245,13 @@ fn planning(client: &mut Client, setup: &str, statement: &str) -> Result<Option<
 /// instrumented runs without their statistics tracking, then the persona's
 /// request settings.
 fn setup(persona: &Persona, timeout: Duration) -> String {
-    let mut setup = format!(
+    format!(
         "SET LOCAL jit = off; SET LOCAL max_parallel_workers_per_gather = 0; SET LOCAL work_mem = '64MB';
-         SET LOCAL track_functions = 'none'; SET LOCAL statement_timeout = {};",
-        timeout.as_millis()
-    );
-    for (name, value) in &persona.settings {
-        let _ = write!(
-            setup,
-            "SELECT set_config({}, {}, true);",
-            literal(name),
-            literal(value)
-        );
-    }
-    setup.push_str(persona.set_role_statement());
-    setup
+         SET LOCAL track_functions = 'none'; SET LOCAL statement_timeout = {};{}{}",
+        timeout.as_millis(),
+        request_settings(persona),
+        persona.set_role_statement()
+    )
 }
 
 /// One run of a statement.

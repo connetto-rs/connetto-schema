@@ -17,6 +17,6 @@ A schema built on this one uses the crate as a library. It implements `generate:
 
 When the base revision pins another commit of this repository, `--base-tree <directory>` takes the place of `--base` and names a directory holding `cluster` and `sql` of that commit.
 
-Finding identities are reproducible for a fixed schema, seed, size and known-query phase when every table fits the `ANALYZE` sample of 300 times its statistics target rows. Larger tables are sampled randomly by PostgreSQL, so their findings can vary between runs. The report notes this boundary without changing any findings.
+Finding identities are reproducible for a fixed schema, seed, size and known-query phase while no table exceeds 3 million rows. PostgreSQL samples rows at random in tables larger than 300 times their highest statistics target, so the check raises the target of the first column of such a table while `ANALYZE` runs. The highest target PostgreSQL accepts is 10,000, so larger tables are still sampled and their findings can vary between runs, which the report notes. At full size `resources` and `audit_events` of the tenants data are that large.
 
 Each known-query measurement uses a fresh connection to a disposable copy of its frozen dataset and rolls back everything it runs. Read measurements share one copy of each dataset, and the copy a write measurement ran in is dropped after it, so the dead rows a rolled-back write leaves reach no later measurement. The counted measurement includes two warmup executions and a third measured execution in one copy.

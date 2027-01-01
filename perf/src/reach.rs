@@ -561,10 +561,7 @@ fn create(client: &mut Client, reach: &str, table: &Table) -> Result<(), Error> 
 }
 
 fn finish(client: &mut Client, reach: &str, key: &[String]) -> Result<(), Error> {
-    client.batch_execute(&format!(
-        "CREATE INDEX ON {reach} (persona, {}); ANALYZE {reach}",
-        keys(key)
-    ))?;
+    client.batch_execute(&format!("CREATE INDEX ON {reach} (persona, {})", keys(key)))?;
     Ok(())
 }
 

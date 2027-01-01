@@ -209,8 +209,8 @@ fn reports_when_analyze_samples_instead_of_reading_every_row() {
              ALTER TABLE statistics_probe ALTER COLUMN value SET STATISTICS 1"
         )
     };
-    let complete = check("perf_complete_statistics", &prepare(300), &[]);
-    let sampled = check("perf_sampled_statistics", &prepare(301), &[]);
+    let complete = check("perf_complete_statistics", &prepare(301), &[]);
+    let sampled = check("perf_sampled_statistics", &prepare(3_000_001), &[]);
     let warns = |report: &Report| {
         report
             .notes
@@ -219,6 +219,19 @@ fn reports_when_analyze_samples_instead_of_reading_every_row() {
     };
     assert!(!warns(&complete));
     assert!(warns(&sampled));
+    let server = server("perf_complete_statistics");
+    let target: i32 = server
+        .connect(&server.database(Pass::Base))
+        .expect("database connects")
+        .client
+        .query_one(
+            "SELECT attstattarget::integer FROM pg_attribute
+             WHERE attrelid = 'statistics_probe'::regclass AND attname = 'value'",
+            &[],
+        )
+        .expect("the target loads")
+        .get(0);
+    assert_eq!(target, 1, "the table keeps its own target");
 }
 
 #[test]
@@ -262,6 +275,89 @@ fn loaded_data_and_statistics_repeat_for_the_same_seed() {
             assert_eq!(previous, &state);
         }
         previous = Some(state);
+    }
+}
+
+/// Populates a table larger than the default `ANALYZE` sample.
+struct Large;
+
+impl Extension for Large {
+    fn organizations(&self, _: Pass, _: &[Organization], _: &mut Batch) {}
+
+    fn finish(&self, _: Pass, _: &Generator, _: &mut Batch) -> (Vec<Persona>, Vec<Anchor>) {
+        (Vec::new(), Vec::new())
+    }
+
+    fn populate(
+        &self,
+        pass: Pass,
+        _: &Generator,
+        client: &mut Client,
+    ) -> Result<(Vec<Persona>, Vec<Anchor>), Error> {
+        // The other passes start as copies of the base database.
+        if pass == Pass::Base {
+            client.batch_execute(
+                "CREATE TABLE large (id INTEGER PRIMARY KEY, value INTEGER NOT NULL);
+                 INSERT INTO large SELECT id, id % 977 FROM generate_series(1, 40000) id;
+                 GRANT SELECT ON large TO authenticated;
+                 ALTER TABLE large ENABLE ROW LEVEL SECURITY;
+                 CREATE POLICY large_select ON large FOR SELECT TO authenticated USING (value >= 0)",
+            )?;
+        }
+        Ok((Vec::new(), Vec::new()))
+    }
+}
+
+#[test]
+fn both_sides_of_a_comparison_hold_the_same_statistics_of_a_large_table() {
+    const LARGE: &str = "-- persona: broad_admin\n-- class: reach read\nSELECT count(*) FROM large WHERE value = 1\n";
+    let _loading = loading();
+    let settings = settings("perf_large", "", &[("large", LARGE)]);
+    let base = Base {
+        template: settings.server.template.clone(),
+        queries: settings.queries.clone(),
+        ratio: 1.2,
+        floor_ms: 5.0,
+    };
+    compare(&settings, &base, &Large).expect("the comparison runs");
+    let earlier = server("perf_large_compared");
+    let statistics = |database: &str| -> Vec<(String, String)> {
+        settings
+            .server
+            .connect(database)
+            .expect("database connects")
+            .client
+            .query(
+                "SELECT format('%I.%I.%I', schemaname, tablename, attname), row_to_json(statistics)::text
+                 FROM pg_stats statistics WHERE schemaname NOT IN ('pg_catalog', 'information_schema') ORDER BY 1",
+                &[],
+            )
+            .expect("statistics load")
+            .iter()
+            .map(|row| (row.get(0), row.get(1)))
+            .collect()
+    };
+    for pass in Pass::ALL {
+        for (current, before) in [
+            (settings.server.database(pass), earlier.database(pass)),
+            (settings.server.comparator(pass), earlier.comparator(pass)),
+        ] {
+            let (current, before) = (statistics(&current), statistics(&before));
+            for column in ["public.large.value", "reach.\"public.large.select\".id"] {
+                assert!(
+                    current.iter().any(|(name, _)| name == column),
+                    "{pass:?} has no statistics of {column}"
+                );
+            }
+            let differing: Vec<_> = current
+                .iter()
+                .zip(&before)
+                .filter(|(current, before)| current != before)
+                .map(|((name, _), _)| name)
+                .collect();
+            assert!(differing.is_empty(), "{pass:?} {differing:?}");
+            assert_eq!(current.len(), before.len());
+        }
     }
 }
 

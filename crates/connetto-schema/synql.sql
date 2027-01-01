@@ -2319,7 +2319,7 @@ CREATE POLICY apps_update ON apps FOR UPDATE TO authenticated
 CREATE POLICY apps_delete ON apps FOR DELETE TO authenticated
   USING ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('admin')));
 GRANT SELECT, DELETE ON app_installations TO authenticated;
-GRANT INSERT (namespace_id, id, app_namespace_id, app_id, organization_namespace_id, organization_id) ON app_installations TO authenticated;
+GRANT INSERT (namespace_id, id, app_namespace_id, app_id, organization_namespace_id, organization_id, owned_namespace_id) ON app_installations TO authenticated;
 CREATE POLICY app_installations_select ON app_installations FOR SELECT TO authenticated
   USING ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('admin'))
     OR (organization_namespace_id, organization_id) IN (SELECT * FROM authz.member_organizations()));

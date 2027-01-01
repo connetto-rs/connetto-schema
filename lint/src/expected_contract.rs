@@ -101,6 +101,10 @@ const PARENT_KEYS: &[(&str, &str)] = &[
         "app_installations_app_namespace_id_app_id_accepted_version_fkey",
     ),
     (
+        "app_installations",
+        "app_installations_owned_namespace_id_fkey",
+    ),
+    (
         "resources",
         "resources_organization_namespace_id_organization_id_fkey",
     ),
@@ -164,14 +168,22 @@ pub(super) fn allow(constrainer: &mut DefaultConstrainer<PgDieselDatabase>) {
         constrainer.allow_foreign_key("foreign_key_existence_oracle", table(name), key);
     }
     // A registration code is redeemed by its secret alone, and a repeated hash tells of a code only to who knows that hash.
-    for rule in [
-        "unique_key_existence_oracle",
-        "unscoped_unique_constraint_on_row_level_security_table",
-    ] {
-        constrainer.allow_index(
-            rule,
-            table("app_registration_codes"),
+    // An installation's namespace is a random UUID its client picks, and a repeated one tells of it only to who knows that UUID.
+    for (name, key) in [
+        (
+            "app_registration_codes",
             "app_registration_codes_code_hash_key",
-        );
+        ),
+        (
+            "app_installations",
+            "app_installations_owned_namespace_id_key",
+        ),
+    ] {
+        for rule in [
+            "unique_key_existence_oracle",
+            "unscoped_unique_constraint_on_row_level_security_table",
+        ] {
+            constrainer.allow_index(rule, table(name), key);
+        }
     }
 }

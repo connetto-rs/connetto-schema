@@ -37,7 +37,7 @@ FROM (VALUES
   ('installation_blocks', '{*}', '{expires_at}', TRUE),
   ('apps', '{namespace_id,id,organization_namespace_id,organization_id,name,listed}', '{name,listed}', TRUE),
   ('app_wake_endpoints', '{*}', '{wake_url}', TRUE),
-  ('app_installations', '{namespace_id,id,app_namespace_id,app_id,organization_namespace_id,organization_id,accepted_version}', '{accepted_version}', TRUE),
+  ('app_installations', '{namespace_id,id,app_namespace_id,app_id,organization_namespace_id,organization_id,owned_namespace_id,accepted_version}', '{accepted_version}', TRUE),
   ('installation_permissions', '{*}', '{}', TRUE),
   ('audit_events', '{}', '{}', FALSE),
   ('platform_operators', '{}', '{}', FALSE),

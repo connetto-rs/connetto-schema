@@ -116,6 +116,54 @@ CREATE TRIGGER edit_claims_stamp BEFORE INSERT ON edit_claims
 CREATE TRIGGER edit_claims_refresh BEFORE UPDATE OF expires_at ON edit_claims
   FOR EACH ROW EXECUTE FUNCTION authz_write.refresh_edit_claim();
 
+-- Refuses to archive, restore or move an ownable or a fork another editor holds.
+-- It reads every claim, as an app whose list leaves out the claims is refused too.
+CREATE FUNCTION authz_write.check_resource_claim() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.edit_claims claim
+    WHERE claim.resource_namespace_id = OLD.namespace_id AND claim.resource_id = OLD.id AND claim.holding AND claim.expires_at > now()
+      AND (claim.user_id IS DISTINCT FROM authz.user_id()
+        OR claim.installation_namespace_id IS DISTINCT FROM authz.acting_installation_namespace_id()
+        OR claim.installation_id IS DISTINCT FROM authz.acting_installation_id())) THEN
+    RAISE EXCEPTION 'another editor holds this resource' USING ERRCODE = 'object_in_use';
+  END IF;
+  RETURN NEW;
+END
+$$;
+ALTER FUNCTION authz_write.check_resource_claim() OWNER TO authz_writer;
+
+-- Refuses to delete an ownable or a fork another editor holds, reading every claim alike.
+CREATE FUNCTION authz_write.check_resource_delete_claim() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.edit_claims claim
+    WHERE claim.resource_namespace_id = OLD.namespace_id AND claim.resource_id = OLD.id AND claim.holding AND claim.expires_at > now()
+      AND (claim.user_id IS DISTINCT FROM authz.user_id()
+        OR claim.installation_namespace_id IS DISTINCT FROM authz.acting_installation_namespace_id()
+        OR claim.installation_id IS DISTINCT FROM authz.acting_installation_id())) THEN
+    RAISE EXCEPTION 'another editor holds this resource' USING ERRCODE = 'object_in_use';
+  END IF;
+  RETURN OLD;
+END
+$$;
+ALTER FUNCTION authz_write.check_resource_delete_claim() OWNER TO authz_writer;
+GRANT EXECUTE ON FUNCTION authz.user_id() TO authz_writer;
+REVOKE EXECUTE ON FUNCTION authz_write.check_resource_claim(), authz_write.check_resource_delete_claim() FROM PUBLIC, authenticated;
+
+-- Before a caller archives, restores or moves an ownable or a fork, checks no other editor holds it. A change a foreign
+-- key carries over runs as the owner of the table and passes. The replica needs this name to sort before
+-- resources_stamp_archived_at, which assigns a column read here.
+CREATE TRIGGER resources_check_claim BEFORE UPDATE ON resources
+  FOR EACH ROW WHEN (current_user IN ('authenticated', 'bot_installation', 'delegated') AND OLD.kind IN ('ownable', 'fork')
+    AND (OLD.archived_at, OLD.parent_namespace_id, OLD.parent_id) IS DISTINCT FROM (NEW.archived_at, NEW.parent_namespace_id, NEW.parent_id))
+  EXECUTE FUNCTION authz_write.check_resource_claim();
+-- Before a caller deletes an ownable or a fork, checks no other editor holds it. A deletion a foreign key carries over
+-- runs as the owner of the table and passes.
+CREATE TRIGGER resources_check_delete_claim BEFORE DELETE ON resources
+  FOR EACH ROW WHEN (current_user IN ('authenticated', 'bot_installation', 'delegated') AND OLD.kind IN ('ownable', 'fork'))
+  EXECUTE FUNCTION authz_write.check_resource_delete_claim();
+
 REVOKE ALL ON TABLE edit_claims
   FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
 GRANT SELECT,

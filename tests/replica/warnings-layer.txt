@@ -1047,6 +1047,12 @@ dropped GRANT: SQLite has no role or privilege model, so there is nothing for th
 dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+left TRIGGER resources_check_claim on resources to the server, since for the acting role 'anon', 'bot', check_resource_claim() decides on what it reads of edit_claims as the owner of SECURITY DEFINER check_resource_claim(), while the acting role reads no row of edit_claims, which the replica holds for other roles
+left TRIGGER resources_check_delete_claim on resources to the server, since for the acting role 'anon', 'bot', check_resource_delete_claim() decides on what it reads of edit_claims as the owner of SECURITY DEFINER check_resource_delete_claim(), while the acting role reads no row of edit_claims, which the replica holds for other roles
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped CREATE DOMAIN: SQLite has no domains, so a table column of one is held as a column of its base type with the domain's default, NOT NULL and checks, and any other use of the domain is refused.

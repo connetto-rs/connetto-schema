@@ -6,7 +6,6 @@ CREATE TABLE edit_claims (
   resource_namespace_id UUID NOT NULL,
   resource_id UUID NOT NULL,
   resource_kind authz.resource_kind NOT NULL CHECK (resource_kind IN ('ownable'::authz.resource_kind, 'fork'::authz.resource_kind)),
-  resource_archived BOOLEAN NOT NULL DEFAULT FALSE,
   user_id UUID REFERENCES users (id) ON DELETE CASCADE,
   installation_namespace_id UUID,
   installation_id UUID,
@@ -22,10 +21,7 @@ CREATE TABLE edit_claims (
     REFERENCES app_installations (organization_namespace_id, organization_id, namespace_id, id) ON DELETE CASCADE,
   CONSTRAINT edit_claims_resource_fkey
     FOREIGN KEY (organization_namespace_id, organization_id, resource_namespace_id, resource_id, resource_kind)
-    REFERENCES resources (organization_namespace_id, organization_id, namespace_id, id, kind) ON DELETE CASCADE,
-  CONSTRAINT edit_claims_resource_archive_fkey
-    FOREIGN KEY (resource_namespace_id, resource_id, resource_archived)
-    REFERENCES resources (namespace_id, id, archived) ON UPDATE CASCADE DEFERRABLE INITIALLY DEFERRED
+    REFERENCES resources (organization_namespace_id, organization_id, namespace_id, id, kind) ON DELETE CASCADE
 );
 COMMENT ON TABLE edit_claims IS 'Who is editing an ownable or a fork, each claim lasting until its lease expires unless the editor refreshes it.';
 COMMENT ON COLUMN edit_claims.namespace_id IS 'Namespace of the editor who created the claim.';
@@ -35,7 +31,6 @@ COMMENT ON COLUMN edit_claims.organization_id IS 'Identifier of the organization
 COMMENT ON COLUMN edit_claims.resource_namespace_id IS 'Namespace of the claimed resource.';
 COMMENT ON COLUMN edit_claims.resource_id IS 'Identifier of the claimed resource.';
 COMMENT ON COLUMN edit_claims.resource_kind IS 'Kind of the claimed resource, `ownable` or `fork`.';
-COMMENT ON COLUMN edit_claims.resource_archived IS 'Resource archive state maintained through cascading updates.';
 COMMENT ON COLUMN edit_claims.user_id IS 'User editing, absent for an installation acting on its own.';
 COMMENT ON COLUMN edit_claims.installation_namespace_id IS 'Namespace of the installation editing, absent for a user without an app.';
 COMMENT ON COLUMN edit_claims.installation_id IS 'Identifier of the installation editing, absent for a user without an app.';
@@ -58,6 +53,19 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
 $$;
 REVOKE EXECUTE ON FUNCTION authz.edit_claim_expiry() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION authz.edit_claim_expiry() TO authenticated, bot_installation, delegated;
+
+-- Refuses a claim created or refreshed on an archived resource. It reads with the editor's rights, and the check of the
+-- resource refuses a hidden one.
+CREATE FUNCTION authz_write.check_edit_claim_archive() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.resources resource
+    WHERE resource.namespace_id = NEW.resource_namespace_id AND resource.id = NEW.resource_id AND resource.archived) THEN
+    RAISE EXCEPTION 'an archived resource cannot be claimed' USING ERRCODE = 'object_not_in_prerequisite_state';
+  END IF;
+  RETURN NEW;
+END
+$$;
 
 -- Stamps the start and the lease of a new claim.
 CREATE FUNCTION authz_write.stamp_edit_claim() RETURNS TRIGGER
@@ -89,15 +97,15 @@ END
 $$;
 ALTER FUNCTION authz_write.delete_expired_edit_claims() OWNER TO authz_writer;
 GRANT SELECT, DELETE ON edit_claims TO authz_writer;
-REVOKE EXECUTE ON FUNCTION authz_write.stamp_edit_claim(), authz_write.refresh_edit_claim(),
+REVOKE EXECUTE ON FUNCTION authz_write.check_edit_claim_archive(), authz_write.stamp_edit_claim(), authz_write.refresh_edit_claim(),
   authz_write.delete_expired_edit_claims() FROM PUBLIC, authenticated;
 
+-- Before a claim is created or refreshed, checks its resource is not archived.
+CREATE TRIGGER edit_claims_check_archive BEFORE INSERT OR UPDATE OF expires_at ON edit_claims
+  FOR EACH ROW EXECUTE FUNCTION authz_write.check_edit_claim_archive();
 -- Before claim insertion, checks the resource belongs to the claim's organization and kind.
 CREATE TRIGGER edit_claims_check_resource BEFORE INSERT ON edit_claims
   FOR EACH ROW EXECUTE FUNCTION authz_write.check_grant_resource();
--- Before claim insertion, copies the resource's archive state.
-CREATE TRIGGER edit_claims_copy_archive BEFORE INSERT ON edit_claims
-  FOR EACH ROW EXECUTE FUNCTION authz_write.copy_grant_archive();
 -- Before claim insertion, deletes the expired claims on its resource.
 CREATE TRIGGER edit_claims_delete_expired BEFORE INSERT ON edit_claims
   FOR EACH ROW EXECUTE FUNCTION authz_write.delete_expired_edit_claims();
@@ -141,12 +149,6 @@ CREATE POLICY edit_claims_delete ON edit_claims FOR DELETE TO authenticated, bot
   USING (user_id IS NOT DISTINCT FROM (SELECT authz.user_id())
     AND installation_namespace_id IS NOT DISTINCT FROM (SELECT authz.acting_installation_namespace_id())
     AND installation_id IS NOT DISTINCT FROM (SELECT authz.acting_installation_id()));
-
-CREATE POLICY edit_claims_archived_insert ON edit_claims AS RESTRICTIVE FOR INSERT TO authenticated, bot_installation, delegated
-  WITH CHECK (NOT resource_archived);
-CREATE POLICY edit_claims_archived_update ON edit_claims AS RESTRICTIVE FOR UPDATE TO authenticated, bot_installation, delegated
-  USING (NOT resource_archived)
-  WITH CHECK (NOT resource_archived);
 
 CREATE POLICY edit_claims_blocked ON edit_claims AS RESTRICTIVE FOR ALL TO authenticated, bot_installation, delegated
   USING (NOT ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.blocking_organizations())))

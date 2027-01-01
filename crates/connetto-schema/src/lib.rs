@@ -4150,16 +4150,6 @@ pub mod edit_claims_model {
             )
         )
     )]
-    #[table_model(
-        foreign_key(
-            (resource_namespace_id, resource_id, resource_archived),
-            (
-                ::connetto_schema::resources::namespace_id,
-                ::connetto_schema::resources::id,
-                ::connetto_schema::resources::archived
-            )
-        )
-    )]
     #[table_model(foreign_key((user_id), (::connetto_schema::users::id)))]
     #[diesel(table_name = edit_claims)]
     pub struct EditClaim {
@@ -4192,9 +4182,6 @@ pub mod edit_claims_model {
             sql_type = ::connetto_schema::authz_resource_kind::sql_types::ResourceKind
         )]
         resource_kind: ::connetto_schema::authz_resource_kind::ResourceKind,
-        ///Resource archive state maintained through cascading updates.
-        #[table_model(generated)]
-        resource_archived: bool,
         ///User editing, absent for an installation acting on its own.
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]

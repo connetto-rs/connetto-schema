@@ -206,8 +206,8 @@ UPDATE resources SET archived_at = now() WHERE namespace_id = pg_temp.namespace_
 SELECT throws_ok($query$
   INSERT INTO edit_claims (namespace_id, id, organization_namespace_id, organization_id, resource_namespace_id, resource_id, resource_kind, user_id, installation_namespace_id, installation_id, holding)
     VALUES ((SELECT authz.caller_namespace()), 'b0000000-0000-7000-8000-000000000014', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '50000000-0000-7000-8000-000000000002', 'ownable', '10000000-0000-7000-8000-000000000001', NULL, NULL, TRUE)
-$query$, '42501', NULL, 'an archived ownable cannot be claimed');
-SELECT is_empty($query$UPDATE edit_claims SET expires_at = now() WHERE id = 'b0000000-0000-7000-8000-000000000008' RETURNING 1$query$, 'a claim on an ownable archived since cannot be refreshed');
+$query$, '55000', 'an archived resource cannot be claimed', 'an archived ownable cannot be claimed');
+SELECT throws_ok($query$UPDATE edit_claims SET expires_at = now() WHERE id = 'b0000000-0000-7000-8000-000000000008'$query$, '55000', 'an archived resource cannot be claimed', 'a claim on an ownable archived since cannot be refreshed');
 SELECT isnt_empty($query$DELETE FROM edit_claims WHERE id = 'b0000000-0000-7000-8000-000000000008' RETURNING 1$query$, 'a claim on an ownable archived since can be released');
 
 RESET ROLE;

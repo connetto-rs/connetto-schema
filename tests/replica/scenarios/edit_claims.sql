@@ -65,5 +65,13 @@ INSERT INTO edit_claims (namespace_id, id, organization_namespace_id, organizati
 --! client kind=authenticated user=10000000-0000-7000-8000-000000000001 expect=23503
 INSERT INTO edit_claims (namespace_id, id, organization_namespace_id, organization_id, resource_namespace_id, resource_id, resource_kind, user_id, holding) VALUES (X'C0000000000070008000000000000001', X'B0000000000070008000000000000006', X'C0000000000070008000000000000001', X'20000000000070008000000000000001', X'C0000000000070008000000000000001', X'60000000000070008000000000000099', 'ownable', X'10000000000070008000000000000001', FALSE);
 
+-- Only the server carries the archive to the rows below the project.
+--! client kind=authenticated user=10000000-0000-7000-8000-000000000001 expect=ok diverges=resources,user_grants
+UPDATE resources SET archived_at = '2026-01-01 00:00:00.000000+00:00' WHERE namespace_id = X'C0000000000070008000000000000001' AND id = X'50000000000070008000000000000001';
+
+-- A claim on an ownable archived since cannot be refreshed, and can be released.
+--! client kind=authenticated user=10000000-0000-7000-8000-000000000001 expect=55000
+UPDATE edit_claims SET expires_at = '2126-01-01 00:00:00.000000+00:00' WHERE namespace_id = X'C0000000000070008000000000000001' AND id = X'B0000000000070008000000000000005';
+
 --! client kind=authenticated user=10000000-0000-7000-8000-000000000001 expect=ok
 DELETE FROM edit_claims WHERE namespace_id = X'C0000000000070008000000000000001' AND id = X'B0000000000070008000000000000005';

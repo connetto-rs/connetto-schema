@@ -254,7 +254,7 @@ BEGIN
 END
 $$;
 
--- Copies resource archive state during grant or edit claim insertion and grant resource reassignment.
+-- Copies resource archive state during grant insertion or resource reassignment.
 CREATE FUNCTION authz_write.copy_grant_archive() RETURNS TRIGGER
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN

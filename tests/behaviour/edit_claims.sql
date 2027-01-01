@@ -41,10 +41,13 @@ RESET ROLE;
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000002');
 SET ROLE authenticated;
 SELECT lives_ok($query$
-  INSERT INTO edit_claims (namespace_id, id, organization_namespace_id, organization_id, resource_namespace_id, resource_id, resource_kind, user_id, installation_namespace_id, installation_id, holding)
-    VALUES ((SELECT authz.caller_namespace()), 'b0000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '50000000-0000-7000-8000-000000000001', 'ownable', '10000000-0000-7000-8000-000000000002', NULL, NULL, TRUE)
+  INSERT INTO edit_claims (namespace_id, id, organization_namespace_id, organization_id, resource_namespace_id, resource_id, resource_kind, user_id, installation_namespace_id, installation_id, holding,
+      started_at, expires_at)
+    VALUES ((SELECT authz.caller_namespace()), 'b0000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '50000000-0000-7000-8000-000000000001', 'ownable', '10000000-0000-7000-8000-000000000002', NULL, NULL, TRUE,
+      now() - interval '1 year', now() + interval '1 year')
 $query$, 'a writer claims an ownable');
-SELECT is((SELECT expires_at - started_at FROM edit_claims WHERE id = 'b0000000-0000-7000-8000-000000000001'), interval '60 seconds', 'the database sets a lease of 60 seconds');
+SELECT results_eq($query$SELECT started_at, expires_at FROM edit_claims WHERE id = 'b0000000-0000-7000-8000-000000000001'$query$,
+  $expected$VALUES (now(), now() + interval '60 seconds')$expected$, 'the database sets the start and a lease of 60 seconds, whatever the editor asks');
 SELECT throws_ok($query$
   INSERT INTO edit_claims (namespace_id, id, organization_namespace_id, organization_id, resource_namespace_id, resource_id, resource_kind, user_id, installation_namespace_id, installation_id, holding)
     VALUES ((SELECT authz.caller_namespace()), 'b0000000-0000-7000-8000-000000000002', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '50000000-0000-7000-8000-000000000001', 'ownable', '10000000-0000-7000-8000-000000000002', NULL, NULL, FALSE)
@@ -57,9 +60,6 @@ SELECT throws_ok($query$
   INSERT INTO edit_claims (namespace_id, id, organization_namespace_id, organization_id, resource_namespace_id, resource_id, resource_kind, user_id, installation_namespace_id, installation_id, holding)
     VALUES ((SELECT authz.caller_namespace()), 'b0000000-0000-7000-8000-000000000003', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '50000000-0000-7000-8000-000000000002', 'ownable', '10000000-0000-7000-8000-000000000002', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '80000000-0000-7000-8000-000000000001', TRUE)
 $query$, '42501', NULL, 'a user cannot claim as an installation');
-SELECT throws_ok($query$
-  INSERT INTO edit_claims (namespace_id, id, expires_at) VALUES ((SELECT authz.caller_namespace()), gen_random_uuid(), now() + interval '1 year')
-$query$, '42501', NULL, 'an editor cannot choose the lease of a new claim');
 SELECT throws_ok($query$
   INSERT INTO edit_claims (namespace_id, id, organization_namespace_id, organization_id, resource_namespace_id, resource_id, resource_kind, user_id, installation_namespace_id, installation_id, holding)
     VALUES ((SELECT authz.caller_namespace()), 'b0000000-0000-7000-8000-000000000003', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '20000000-0000-7000-8000-000000000001', pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), '40000000-0000-7000-8000-000000000001', 'project', '10000000-0000-7000-8000-000000000002', NULL, NULL, TRUE)

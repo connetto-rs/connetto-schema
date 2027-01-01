@@ -63,9 +63,9 @@ INSERT INTO expected_access(kind,relation,readable,insertable,updatable,deletabl
   ('authenticated','claimable_tables','{*}','{}','{}',FALSE),
   ('bot_installation','claimable_tables','{*}','{}','{}',FALSE),
   ('delegated','claimable_tables','{*}','{}','{}',FALSE),
-  ('authenticated','edit_claims','{*}','{namespace_id,id,organization_namespace_id,organization_id,resource_namespace_id,resource_id,resource_kind,user_id,installation_namespace_id,installation_id,holding}','{expires_at}',TRUE),
-  ('bot_installation','edit_claims','{*}','{namespace_id,id,organization_namespace_id,organization_id,resource_namespace_id,resource_id,resource_kind,user_id,installation_namespace_id,installation_id,holding}','{expires_at}',TRUE),
-  ('delegated','edit_claims','{*}','{namespace_id,id,organization_namespace_id,organization_id,resource_namespace_id,resource_id,resource_kind,user_id,installation_namespace_id,installation_id,holding}','{expires_at}',TRUE);
+  ('authenticated','edit_claims','{*}','{namespace_id,id,organization_namespace_id,organization_id,resource_namespace_id,resource_id,resource_kind,user_id,installation_namespace_id,installation_id,holding,started_at,expires_at}','{expires_at}',TRUE),
+  ('bot_installation','edit_claims','{*}','{namespace_id,id,organization_namespace_id,organization_id,resource_namespace_id,resource_id,resource_kind,user_id,installation_namespace_id,installation_id,holding,started_at,expires_at}','{expires_at}',TRUE),
+  ('delegated','edit_claims','{*}','{namespace_id,id,organization_namespace_id,organization_id,resource_namespace_id,resource_id,resource_kind,user_id,installation_namespace_id,installation_id,holding,started_at,expires_at}','{expires_at}',TRUE);
 
 INSERT INTO expected_access
 SELECT kinds.kind, relation, readable,

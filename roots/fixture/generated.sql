@@ -393,13 +393,13 @@ CREATE TABLE public.recipes_conflicts (
   live_present BOOLEAN NOT NULL,
   fork_present BOOLEAN NOT NULL,
   base_name CHARACTER VARYING(255) CHECK (((base_name)::TEXT <> ''::TEXT)),
-  base_description TEXT CHECK (((base_description <> ''::TEXT) AND (length(base_description) <= 8192))),
+  base_description TEXT CHECK ((((base_description)::TEXT <> ''::TEXT) AND (length((base_description)::TEXT) <= 8192))),
   base_weight NUMERIC CHECK (((base_weight > (0)::NUMERIC) AND (base_weight < (10000)::NUMERIC))),
   live_name CHARACTER VARYING(255) CHECK (((live_name)::TEXT <> ''::TEXT)),
-  live_description TEXT CHECK (((live_description <> ''::TEXT) AND (length(live_description) <= 8192))),
+  live_description TEXT CHECK ((((live_description)::TEXT <> ''::TEXT) AND (length((live_description)::TEXT) <= 8192))),
   live_weight NUMERIC CHECK (((live_weight > (0)::NUMERIC) AND (live_weight < (10000)::NUMERIC))),
   fork_name CHARACTER VARYING(255) CHECK (((fork_name)::TEXT <> ''::TEXT)),
-  fork_description TEXT CHECK (((fork_description <> ''::TEXT) AND (length(fork_description) <= 8192))),
+  fork_description TEXT CHECK ((((fork_description)::TEXT <> ''::TEXT) AND (length((fork_description)::TEXT) <= 8192))),
   fork_weight NUMERIC CHECK (((fork_weight > (0)::NUMERIC) AND (fork_weight < (10000)::NUMERIC))),
   PRIMARY KEY (namespace_id, id),
   CHECK (live_present OR (base_present AND fork_present)),
@@ -695,7 +695,7 @@ CREATE TABLE public.recipe_steps_conflicts (
   base_present BOOLEAN NOT NULL,
   live_present BOOLEAN NOT NULL,
   fork_present BOOLEAN NOT NULL,
-  base_instruction TEXT CHECK (((base_instruction <> ''::TEXT) AND (length(base_instruction) <= 8192))),
+  base_instruction TEXT CHECK ((((base_instruction)::TEXT <> ''::TEXT) AND (length((base_instruction)::TEXT) <= 8192))),
   base_duration INTEGER CHECK ((base_duration > 0)),
   base_position INTEGER CHECK ((base_position >= 0)),
   base_kitchen_namespace_id UUID,
@@ -705,7 +705,7 @@ CREATE TABLE public.recipe_steps_conflicts (
   base_measured_namespace_id UUID,
   base_measured_id UUID,
   base_measured_unit TEXT CHECK (((base_measured_unit <> ''::TEXT) AND (length(base_measured_unit) <= 63))),
-  live_instruction TEXT CHECK (((live_instruction <> ''::TEXT) AND (length(live_instruction) <= 8192))),
+  live_instruction TEXT CHECK ((((live_instruction)::TEXT <> ''::TEXT) AND (length((live_instruction)::TEXT) <= 8192))),
   live_duration INTEGER CHECK ((live_duration > 0)),
   live_position INTEGER CHECK ((live_position >= 0)),
   live_kitchen_namespace_id UUID,
@@ -715,7 +715,7 @@ CREATE TABLE public.recipe_steps_conflicts (
   live_measured_namespace_id UUID,
   live_measured_id UUID,
   live_measured_unit TEXT CHECK (((live_measured_unit <> ''::TEXT) AND (length(live_measured_unit) <= 63))),
-  fork_instruction TEXT CHECK (((fork_instruction <> ''::TEXT) AND (length(fork_instruction) <= 8192))),
+  fork_instruction TEXT CHECK ((((fork_instruction)::TEXT <> ''::TEXT) AND (length((fork_instruction)::TEXT) <= 8192))),
   fork_duration INTEGER CHECK ((fork_duration > 0)),
   fork_position INTEGER CHECK ((fork_position >= 0)),
   fork_kitchen_namespace_id UUID,
@@ -2437,3 +2437,27 @@ INSERT INTO public.claimable_tables (table_schema, table_name, namespace_column,
   ('public', 'recipe_steps_conflicts', 'recipe_namespace_id', 'recipe_id'),
   ('public', 'recipes', 'namespace_id', 'id'),
   ('public', 'recipes_conflicts', 'namespace_id', 'id');
+
+INSERT INTO public.co_edited_columns (table_schema, table_name, column_name) VALUES
+  ('public', 'recipe_steps', 'instruction'),
+  ('public', 'recipes', 'description');
+
+-- Refuses a claim on a field of a row outside the claimed resource, or of one its editor cannot read.
+CREATE FUNCTION authz_write.check_claimed_field() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  IF NOT (
+    (NEW.table_schema = 'public' AND NEW.table_name = 'recipe_steps' AND NEW.column_name IN ('instruction') AND EXISTS (SELECT 1 FROM public.recipe_steps field
+      WHERE field.recipe_namespace_id = NEW.resource_namespace_id AND field.recipe_id = NEW.resource_id
+        AND field.namespace_id = NEW.row_namespace_id AND field.id = NEW.row_id))
+    OR (NEW.table_schema = 'public' AND NEW.table_name = 'recipes' AND NEW.column_name IN ('description') AND EXISTS (SELECT 1 FROM public.recipes field
+      WHERE field.namespace_id = NEW.resource_namespace_id AND field.id = NEW.resource_id
+        AND field.namespace_id = NEW.row_namespace_id AND field.id = NEW.row_id))) THEN
+    RAISE EXCEPTION 'the claimed resource holds no such field' USING ERRCODE = 'foreign_key_violation';
+  END IF;
+  RETURN NEW;
+END
+$$;
+REVOKE EXECUTE ON FUNCTION authz_write.check_claimed_field() FROM PUBLIC, authenticated;
+CREATE TRIGGER field_claims_check_field BEFORE INSERT ON public.field_claims
+  FOR EACH ROW EXECUTE FUNCTION authz_write.check_claimed_field();

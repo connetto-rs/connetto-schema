@@ -61,11 +61,17 @@ INSERT INTO expected_access(kind,relation,readable,insertable,updatable,deletabl
   ('authenticated','account_events','{*}','{}','{}',FALSE),
   ('delegated','platform_user_blocks','{*}','{}','{}',FALSE),
   ('authenticated','claimable_tables','{*}','{}','{}',FALSE),
+  ('authenticated','co_edited_columns','{*}','{}','{}',FALSE),
   ('bot_installation','claimable_tables','{*}','{}','{}',FALSE),
+  ('bot_installation','co_edited_columns','{*}','{}','{}',FALSE),
   ('delegated','claimable_tables','{*}','{}','{}',FALSE),
+  ('delegated','co_edited_columns','{*}','{}','{}',FALSE),
   ('authenticated','edit_claims','{*}','{namespace_id,id,organization_namespace_id,organization_id,resource_namespace_id,resource_id,resource_kind,user_id,installation_namespace_id,installation_id,holding,started_at,expires_at}','{expires_at}',TRUE),
   ('bot_installation','edit_claims','{*}','{namespace_id,id,organization_namespace_id,organization_id,resource_namespace_id,resource_id,resource_kind,user_id,installation_namespace_id,installation_id,holding,started_at,expires_at}','{expires_at}',TRUE),
-  ('delegated','edit_claims','{*}','{namespace_id,id,organization_namespace_id,organization_id,resource_namespace_id,resource_id,resource_kind,user_id,installation_namespace_id,installation_id,holding,started_at,expires_at}','{expires_at}',TRUE);
+  ('delegated','edit_claims','{*}','{namespace_id,id,organization_namespace_id,organization_id,resource_namespace_id,resource_id,resource_kind,user_id,installation_namespace_id,installation_id,holding,started_at,expires_at}','{expires_at}',TRUE),
+  ('authenticated','field_claims','{*}','{namespace_id,id,organization_namespace_id,organization_id,resource_namespace_id,resource_id,resource_kind,user_id,installation_namespace_id,installation_id,table_schema,table_name,column_name,row_namespace_id,row_id,started_at,expires_at}','{expires_at}',TRUE),
+  ('bot_installation','field_claims','{*}','{namespace_id,id,organization_namespace_id,organization_id,resource_namespace_id,resource_id,resource_kind,user_id,installation_namespace_id,installation_id,table_schema,table_name,column_name,row_namespace_id,row_id,started_at,expires_at}','{expires_at}',TRUE),
+  ('delegated','field_claims','{*}','{namespace_id,id,organization_namespace_id,organization_id,resource_namespace_id,resource_id,resource_kind,user_id,installation_namespace_id,installation_id,table_schema,table_name,column_name,row_namespace_id,row_id,started_at,expires_at}','{expires_at}',TRUE);
 
 INSERT INTO expected_access
 SELECT kinds.kind, relation, readable,

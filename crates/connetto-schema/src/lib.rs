@@ -3665,6 +3665,242 @@ pub mod claimable_tables_model {
 #[cfg(feature = "models")]
 pub use claimable_tables_model::*;
 #[cfg(feature = "models")]
+pub mod co_edited_columns_model {
+    #[derive(Clone, Default, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    #[derive(
+        ::diesel::Queryable,
+        ::diesel::Selectable,
+        ::diesel::Identifiable,
+        ::diesel_builders::prelude::TableModel
+    )]
+    ///Columns of type `authz.co_edited_text` in the claimable tables, written by the generator in `roots/`. A field claim names one of their values.
+    #[table_model(error = ::validation_errors::ValidationError)]
+    #[diesel(primary_key(table_schema, table_name, column_name))]
+    #[table_model(
+        foreign_key(
+            (table_schema, table_name),
+            (
+                ::connetto_schema::claimable_tables::table_schema,
+                ::connetto_schema::claimable_tables::table_name
+            )
+        )
+    )]
+    #[diesel(table_name = co_edited_columns)]
+    pub struct CoEditedColumn {
+        ///Schema of the table holding the column.
+        table_schema: String,
+        ///Name of the table holding the column.
+        table_name: String,
+        ///Name of the column within its table.
+        column_name: String,
+    }
+    impl ::diesel_builders::ValidateColumn<co_edited_columns::table_schema>
+    for <co_edited_columns::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(table_schema: &String) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if table_schema.is_empty() {
+                return Err(
+                    ::validation_errors::ValidationError::empty(
+                        <crate::co_edited_columns::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::co_edited_columns::table_schema::NAME,
+                    ),
+                );
+            }
+            if table_schema.chars().count() > 63usize {
+                return Err(
+                    ::validation_errors::ValidationError::exceeds_max_length(
+                        <crate::co_edited_columns::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::co_edited_columns::table_schema::NAME,
+                        63usize,
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::ValidateColumn<co_edited_columns::table_name>
+    for <co_edited_columns::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(table_name: &String) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if table_name.is_empty() {
+                return Err(
+                    ::validation_errors::ValidationError::empty(
+                        <crate::co_edited_columns::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::co_edited_columns::table_name::NAME,
+                    ),
+                );
+            }
+            if table_name.chars().count() > 63usize {
+                return Err(
+                    ::validation_errors::ValidationError::exceeds_max_length(
+                        <crate::co_edited_columns::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::co_edited_columns::table_name::NAME,
+                        63usize,
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::ValidateColumn<co_edited_columns::column_name>
+    for <co_edited_columns::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(column_name: &String) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if column_name.is_empty() {
+                return Err(
+                    ::validation_errors::ValidationError::empty(
+                        <crate::co_edited_columns::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::co_edited_columns::column_name::NAME,
+                    ),
+                );
+            }
+            if column_name.chars().count() > 63usize {
+                return Err(
+                    ::validation_errors::ValidationError::exceeds_max_length(
+                        <crate::co_edited_columns::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::co_edited_columns::column_name::NAME,
+                        63usize,
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl CoEditedColumn {
+        /// Returns the primary key of this row.
+        #[inline]
+        #[must_use]
+        pub fn key(&self) -> CoEditedColumnKey {
+            CoEditedColumnKey {
+                table_schema: self.table_schema.clone(),
+                table_name: self.table_name.clone(),
+                column_name: self.column_name.clone(),
+            }
+        }
+        ///Returns the key of the `claimable_tables` row that foreign key `co_edited_columns (table_schema, table_name) REFERENCES claimable_tables (table_schema, table_name)` references.
+        #[inline]
+        #[must_use]
+        pub fn claimable_table_key(&self) -> ::connetto_schema::ClaimableTableKey {
+            ::connetto_schema::ClaimableTableKey {
+                table_schema: self.table_schema.clone(),
+                table_name: self.table_name.clone(),
+            }
+        }
+    }
+    ///The primary key of a row of `co_edited_columns`.
+    #[derive(Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    pub struct CoEditedColumnKey {
+        ///The `table_schema` column of the key.
+        pub table_schema: String,
+        ///The `table_name` column of the key.
+        pub table_name: String,
+        ///The `column_name` column of the key.
+        pub column_name: String,
+    }
+    ///Sets the primary key of a `co_edited_columns` row from one key on its builder.
+    pub trait SetCoEditedColumnKey: Sized {
+        ///Sets every column of the primary key from `key`.
+        fn key_ref(&mut self, key: CoEditedColumnKey) -> &mut Self;
+        ///Sets every column of the primary key from `key`.
+        #[inline]
+        #[must_use]
+        fn key(mut self, key: CoEditedColumnKey) -> Self {
+            self.key_ref(key);
+            self
+        }
+    }
+    impl<T> SetCoEditedColumnKey for T
+    where
+        T: ::diesel::associations::HasTable<Table = co_edited_columns::table>
+            + ::diesel_builders::SetColumn<co_edited_columns::table_schema>
+            + ::diesel_builders::SetColumn<co_edited_columns::table_name>
+            + ::diesel_builders::SetColumn<co_edited_columns::column_name>,
+    {
+        #[inline]
+        fn key_ref(&mut self, key: CoEditedColumnKey) -> &mut Self {
+            ::diesel_builders::SetColumn::<
+                co_edited_columns::table_schema,
+            >::set_column(self, key.table_schema);
+            ::diesel_builders::SetColumn::<
+                co_edited_columns::table_name,
+            >::set_column(self, key.table_name);
+            ::diesel_builders::SetColumn::<
+                co_edited_columns::column_name,
+            >::set_column(self, key.column_name);
+            self
+        }
+    }
+    impl ::diesel::expression_methods::EqAll<CoEditedColumnKey>
+    for (
+        co_edited_columns::table_schema,
+        co_edited_columns::table_name,
+        co_edited_columns::column_name,
+    ) {
+        type Output = <(
+            co_edited_columns::table_schema,
+            co_edited_columns::table_name,
+            co_edited_columns::column_name,
+        ) as ::diesel::expression_methods::EqAll<(String, String, String)>>::Output;
+        #[inline]
+        fn eq_all(self, key: CoEditedColumnKey) -> Self::Output {
+            ::diesel::expression_methods::EqAll::eq_all(
+                self,
+                (key.table_schema, key.table_name, key.column_name),
+            )
+        }
+    }
+    ///Sets the `table_schema, table_name` columns of a `co_edited_columns` row from one key on its builder.
+    pub trait SetCoEditedColumnClaimableTableKey: Sized {
+        ///Sets `table_schema`, `table_name` from `key`.
+        fn claimable_table_key_ref(
+            &mut self,
+            key: ::connetto_schema::ClaimableTableKey,
+        ) -> &mut Self;
+        ///Sets `table_schema`, `table_name` from `key`.
+        #[inline]
+        #[must_use]
+        fn claimable_table_key(
+            mut self,
+            key: ::connetto_schema::ClaimableTableKey,
+        ) -> Self {
+            self.claimable_table_key_ref(key);
+            self
+        }
+    }
+    impl<T> SetCoEditedColumnClaimableTableKey for T
+    where
+        T: ::diesel_builders::SetColumn<co_edited_columns::table_schema>
+            + ::diesel_builders::SetColumn<co_edited_columns::table_name>,
+    {
+        #[inline]
+        fn claimable_table_key_ref(
+            &mut self,
+            key: ::connetto_schema::ClaimableTableKey,
+        ) -> &mut Self {
+            ::diesel_builders::SetColumn::<
+                co_edited_columns::table_schema,
+            >::set_column(self, key.table_schema);
+            ::diesel_builders::SetColumn::<
+                co_edited_columns::table_name,
+            >::set_column(self, key.table_name);
+            self
+        }
+    }
+    ::diesel::allow_tables_to_appear_in_same_query!(
+        co_edited_columns, ::connetto_schema::claimable_tables
+    );
+}
+#[cfg(feature = "models")]
+pub use co_edited_columns_model::*;
+#[cfg(feature = "models")]
 pub mod device_certificate_numbers_model {
     #[derive(Clone, Default, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
     #[derive(::serde::Serialize, ::serde::Deserialize)]
@@ -4355,6 +4591,416 @@ pub mod edit_claims_model {
 }
 #[cfg(feature = "models")]
 pub use edit_claims_model::*;
+#[cfg(feature = "models")]
+pub mod field_claims_model {
+    #[derive(Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    #[derive(
+        ::diesel::Queryable,
+        ::diesel::Selectable,
+        ::diesel::Identifiable,
+        ::diesel::Associations,
+        ::diesel_builders::prelude::TableModel
+    )]
+    ///Who is editing one co-edited field of an ownable or a fork, each claim lasting until its lease expires unless the editor refreshes it. It keeps no other editor out.
+    #[table_model(error = ::validation_errors::ValidationError)]
+    #[table_model(record_error = ::validation_errors::ValidationError)]
+    #[diesel(belongs_to(connetto_schema::User, foreign_key = user_id))]
+    #[diesel(primary_key(namespace_id, id))]
+    #[table_model(
+        foreign_key(
+            (
+                organization_namespace_id,
+                organization_id,
+                resource_namespace_id,
+                resource_id,
+                resource_kind
+            ),
+            (
+                ::connetto_schema::resources::organization_namespace_id,
+                ::connetto_schema::resources::organization_id,
+                ::connetto_schema::resources::namespace_id,
+                ::connetto_schema::resources::id,
+                ::connetto_schema::resources::kind
+            )
+        )
+    )]
+    #[table_model(
+        foreign_key(
+            (
+                organization_namespace_id,
+                organization_id,
+                installation_namespace_id,
+                installation_id
+            ),
+            (
+                ::connetto_schema::app_installations::organization_namespace_id,
+                ::connetto_schema::app_installations::organization_id,
+                ::connetto_schema::app_installations::namespace_id,
+                ::connetto_schema::app_installations::id
+            )
+        )
+    )]
+    #[table_model(foreign_key((user_id), (::connetto_schema::users::id)))]
+    #[table_model(
+        foreign_key(
+            (table_schema, table_name, column_name),
+            (
+                ::connetto_schema::co_edited_columns::table_schema,
+                ::connetto_schema::co_edited_columns::table_name,
+                ::connetto_schema::co_edited_columns::column_name
+            )
+        )
+    )]
+    #[diesel(table_name = field_claims)]
+    pub struct FieldClaim {
+        ///Namespace of the editor who created the claim.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        namespace_id: ::rosetta_uuid::Uuid,
+        ///Claim identifier within its namespace.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        id: ::rosetta_uuid::Uuid,
+        ///Namespace of the organization containing the claimed resource.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        organization_namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the organization containing the claimed resource.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        organization_id: ::rosetta_uuid::Uuid,
+        ///Namespace of the claimed resource.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        resource_namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the claimed resource.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        resource_id: ::rosetta_uuid::Uuid,
+        ///Kind of the claimed resource, `ownable` or `fork`.
+        #[diesel(
+            sql_type = ::connetto_schema::authz_resource_kind::sql_types::ResourceKind
+        )]
+        resource_kind: ::connetto_schema::authz_resource_kind::ResourceKind,
+        ///User editing, absent for an installation acting on its own.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        user_id: Option<::rosetta_uuid::Uuid>,
+        ///Namespace of the installation editing, absent for a user without an app.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        installation_namespace_id: Option<::rosetta_uuid::Uuid>,
+        ///Identifier of the installation editing, absent for a user without an app.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        installation_id: Option<::rosetta_uuid::Uuid>,
+        ///Schema of the table holding the field.
+        table_schema: String,
+        ///Name of the table holding the field.
+        table_name: String,
+        ///Co-edited column of the field.
+        column_name: String,
+        ///Namespace of the row holding the field.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        row_namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the row holding the field.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        row_id: ::rosetta_uuid::Uuid,
+        ///Time the claim was created, set by the database.
+        #[table_model(generated)]
+        #[diesel(sql_type = ::rosetta_utc::diesel_impls::TimestampUTC)]
+        started_at: ::rosetta_utc::TimestampUTC,
+        ///Time the lease ends, set by the database on creation and on every refresh.
+        #[table_model(generated)]
+        #[diesel(sql_type = ::rosetta_utc::diesel_impls::TimestampUTC)]
+        expires_at: ::rosetta_utc::TimestampUTC,
+    }
+    ::diesel_builders::prelude::unique_index!(
+        field_claims::resource_namespace_id, field_claims::resource_id,
+        field_claims::user_id, field_claims::installation_namespace_id,
+        field_claims::installation_id, field_claims::row_namespace_id,
+        field_claims::row_id, field_claims::table_schema, field_claims::table_name,
+        field_claims::column_name
+    );
+    impl ::diesel_builders::ValidateColumn<field_claims::resource_kind>
+    for <field_claims::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(
+            resource_kind: &::connetto_schema::authz_resource_kind::ResourceKind,
+        ) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if !((*resource_kind
+                == ::connetto_schema::authz_resource_kind::ResourceKind::Ownable)
+                || (*resource_kind
+                    == ::connetto_schema::authz_resource_kind::ResourceKind::Fork))
+            {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::field_claims::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[crate::field_claims::resource_kind::NAME],
+                        "resource_kind = ANY(ARRAY['ownable'::authz.resource_kind, 'fork'::authz.resource_kind])",
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::ValidateColumn<field_claims::table_schema>
+    for <field_claims::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(table_schema: &String) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if table_schema.is_empty() {
+                return Err(
+                    ::validation_errors::ValidationError::empty(
+                        <crate::field_claims::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::field_claims::table_schema::NAME,
+                    ),
+                );
+            }
+            if table_schema.chars().count() > 63usize {
+                return Err(
+                    ::validation_errors::ValidationError::exceeds_max_length(
+                        <crate::field_claims::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::field_claims::table_schema::NAME,
+                        63usize,
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::ValidateColumn<field_claims::table_name>
+    for <field_claims::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(table_name: &String) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if table_name.is_empty() {
+                return Err(
+                    ::validation_errors::ValidationError::empty(
+                        <crate::field_claims::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::field_claims::table_name::NAME,
+                    ),
+                );
+            }
+            if table_name.chars().count() > 63usize {
+                return Err(
+                    ::validation_errors::ValidationError::exceeds_max_length(
+                        <crate::field_claims::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::field_claims::table_name::NAME,
+                        63usize,
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::ValidateColumn<field_claims::column_name>
+    for <field_claims::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(column_name: &String) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if column_name.is_empty() {
+                return Err(
+                    ::validation_errors::ValidationError::empty(
+                        <crate::field_claims::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::field_claims::column_name::NAME,
+                    ),
+                );
+            }
+            if column_name.chars().count() > 63usize {
+                return Err(
+                    ::validation_errors::ValidationError::exceeds_max_length(
+                        <crate::field_claims::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::field_claims::column_name::NAME,
+                        63usize,
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::ValidateRecord<field_claims::table>
+    for <field_claims::table as ::diesel_builders::TableExt>::NewValues {
+        #[inline]
+        fn validate_record(&self) -> Result<(), ::validation_errors::ValidationError> {
+            use diesel::Column;
+            if let (Some(installation_namespace_id), Some(installation_id)) = (
+                <Self as diesel_builders::MayGetColumn<
+                    field_claims::installation_namespace_id,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    field_claims::installation_id,
+                >>::may_get_column_ref(self),
+            ) && (*installation_namespace_id).is_none() != (*installation_id).is_none()
+            {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::field_claims::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[
+                            crate::field_claims::installation_namespace_id::NAME,
+                            crate::field_claims::installation_id::NAME,
+                        ],
+                        "(installation_namespace_id IS NULL) = (installation_id IS NULL)",
+                    ),
+                );
+            }
+            if let (Some(user_id), Some(installation_id)) = (
+                <Self as diesel_builders::MayGetColumn<
+                    field_claims::user_id,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    field_claims::installation_id,
+                >>::may_get_column_ref(self),
+            ) && !((*user_id).is_some() || (*installation_id).is_some())
+            {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::field_claims::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[
+                            crate::field_claims::user_id::NAME,
+                            crate::field_claims::installation_id::NAME,
+                        ],
+                        "(user_id IS NOT NULL) OR (installation_id IS NOT NULL)",
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl FieldClaim {
+        /// Returns the primary key of this row.
+        #[inline]
+        #[must_use]
+        pub fn key(&self) -> FieldClaimKey {
+            FieldClaimKey {
+                namespace_id: self.namespace_id,
+                id: self.id,
+            }
+        }
+        ///Returns the key of the `co_edited_columns` row that foreign key `field_claims (table_schema, table_name, column_name) REFERENCES co_edited_columns (table_schema, table_name, column_name)` references.
+        #[inline]
+        #[must_use]
+        pub fn co_edited_column_key(&self) -> ::connetto_schema::CoEditedColumnKey {
+            ::connetto_schema::CoEditedColumnKey {
+                table_schema: self.table_schema.clone(),
+                table_name: self.table_name.clone(),
+                column_name: self.column_name.clone(),
+            }
+        }
+    }
+    ///The primary key of a row of `field_claims`.
+    #[derive(Copy, Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    pub struct FieldClaimKey {
+        ///The `namespace_id` column of the key.
+        pub namespace_id: ::rosetta_uuid::Uuid,
+        ///The `id` column of the key.
+        pub id: ::rosetta_uuid::Uuid,
+    }
+    ///Sets the primary key of a `field_claims` row from one key on its builder.
+    pub trait SetFieldClaimKey: Sized {
+        ///Sets every column of the primary key from `key`.
+        fn key_ref(&mut self, key: FieldClaimKey) -> &mut Self;
+        ///Sets every column of the primary key from `key`.
+        #[inline]
+        #[must_use]
+        fn key(mut self, key: FieldClaimKey) -> Self {
+            self.key_ref(key);
+            self
+        }
+    }
+    impl<T> SetFieldClaimKey for T
+    where
+        T: ::diesel::associations::HasTable<Table = field_claims::table>
+            + ::diesel_builders::SetColumn<field_claims::namespace_id>
+            + ::diesel_builders::SetColumn<field_claims::id>,
+    {
+        #[inline]
+        fn key_ref(&mut self, key: FieldClaimKey) -> &mut Self {
+            ::diesel_builders::SetColumn::<
+                field_claims::namespace_id,
+            >::set_column(self, key.namespace_id);
+            ::diesel_builders::SetColumn::<field_claims::id>::set_column(self, key.id);
+            self
+        }
+    }
+    impl ::diesel::expression_methods::EqAll<FieldClaimKey>
+    for (field_claims::namespace_id, field_claims::id) {
+        type Output = <(
+            field_claims::namespace_id,
+            field_claims::id,
+        ) as ::diesel::expression_methods::EqAll<
+            (::rosetta_uuid::Uuid, ::rosetta_uuid::Uuid),
+        >>::Output;
+        #[inline]
+        fn eq_all(self, key: FieldClaimKey) -> Self::Output {
+            ::diesel::expression_methods::EqAll::eq_all(self, (key.namespace_id, key.id))
+        }
+    }
+    ///Sets the `table_schema, table_name, column_name` columns of a `field_claims` row from one key on its builder.
+    pub trait SetFieldClaimCoEditedColumnKey: Sized {
+        ///Sets `table_schema`, `table_name`, `column_name` from `key`.
+        fn co_edited_column_key_ref(
+            &mut self,
+            key: ::connetto_schema::CoEditedColumnKey,
+        ) -> &mut Self;
+        ///Sets `table_schema`, `table_name`, `column_name` from `key`.
+        #[inline]
+        #[must_use]
+        fn co_edited_column_key(
+            mut self,
+            key: ::connetto_schema::CoEditedColumnKey,
+        ) -> Self {
+            self.co_edited_column_key_ref(key);
+            self
+        }
+    }
+    impl<T> SetFieldClaimCoEditedColumnKey for T
+    where
+        T: ::diesel_builders::SetColumn<field_claims::table_schema>
+            + ::diesel_builders::SetColumn<field_claims::table_name>
+            + ::diesel_builders::SetColumn<field_claims::column_name>,
+    {
+        #[inline]
+        fn co_edited_column_key_ref(
+            &mut self,
+            key: ::connetto_schema::CoEditedColumnKey,
+        ) -> &mut Self {
+            ::diesel_builders::SetColumn::<
+                field_claims::table_schema,
+            >::set_column(self, key.table_schema);
+            ::diesel_builders::SetColumn::<
+                field_claims::table_name,
+            >::set_column(self, key.table_name);
+            ::diesel_builders::SetColumn::<
+                field_claims::column_name,
+            >::set_column(self, key.column_name);
+            self
+        }
+    }
+    ::diesel::allow_tables_to_appear_in_same_query!(
+        field_claims, ::connetto_schema::app_installations
+    );
+    ::diesel::allow_tables_to_appear_in_same_query!(
+        field_claims, ::connetto_schema::co_edited_columns
+    );
+    ::diesel::allow_tables_to_appear_in_same_query!(
+        field_claims, ::connetto_schema::resources
+    );
+    ::diesel::allow_tables_to_appear_in_same_query!(
+        field_claims, ::connetto_schema::users
+    );
+}
+#[cfg(feature = "models")]
+pub use field_claims_model::*;
 #[cfg(feature = "models")]
 pub mod grantees_model {
     #[derive(Copy, Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]

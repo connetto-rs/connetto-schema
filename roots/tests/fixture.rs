@@ -727,7 +727,7 @@ fn unusable_children() -> [(&'static str, Finding); 4] {
 
 /// Tables under a kitchen whose rows no edit claim covers beside the finding
 /// each adds.
-fn unclaimable() -> [(&'static str, Finding); 2] {
+fn unclaimable() -> [(&'static str, Finding); 4] {
     [
         (
             "CREATE TABLE shelves (namespace_id UUID, id UUID, kitchen_namespace_id UUID, kitchen_id UUID,
@@ -753,6 +753,24 @@ fn unclaimable() -> [(&'static str, Finding); 2] {
                     "from_namespace_id, from_id".to_owned(),
                     "to_namespace_id, to_id".to_owned(),
                 ],
+            },
+        ),
+        (
+            "CREATE TABLE notices (namespace_id UUID, id UUID, body authz.co_edited_text, PRIMARY KEY (namespace_id, id));
+             GRANT UPDATE ON notices TO authenticated",
+            Finding::UnclaimableField {
+                table: "public.notices".to_owned(),
+                column: "body".to_owned(),
+            },
+        ),
+        (
+            "CREATE TABLE shelves (kitchen_namespace_id UUID, kitchen_id UUID, position INTEGER, label authz.co_edited_text,
+               PRIMARY KEY (kitchen_namespace_id, kitchen_id, position),
+               FOREIGN KEY (kitchen_namespace_id, kitchen_id) REFERENCES kitchens (namespace_id, id) ON DELETE CASCADE);
+             GRANT UPDATE ON shelves TO authenticated",
+            Finding::UnnamedField {
+                table: "public.shelves".to_owned(),
+                column: "label".to_owned(),
             },
         ),
     ]

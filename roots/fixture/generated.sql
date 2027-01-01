@@ -954,6 +954,63 @@ REVOKE EXECUTE ON FUNCTION authz_write.check_claimed_field() FROM PUBLIC, authen
 CREATE TRIGGER field_claims_check_field BEFORE INSERT ON public.field_claims
   FOR EACH ROW EXECUTE FUNCTION authz_write.check_claimed_field();
 
+GRANT SELECT, INSERT, UPDATE (state, live_updated_at) ON public.co_edited_states TO authz_freezer;
+GRANT SELECT, DELETE ON public.co_edited_states TO authz_writer;
+
+-- Refuses a state whose resource holds no such field once its transaction ends, as a client may write it before the row.
+CREATE FUNCTION authz_write.check_stored_field() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.co_edited_states stored
+    WHERE stored.resource_namespace_id = NEW.resource_namespace_id AND stored.resource_id = NEW.resource_id
+      AND stored.row_namespace_id = NEW.row_namespace_id AND stored.row_id = NEW.row_id
+      AND stored.table_schema = NEW.table_schema AND stored.table_name = NEW.table_name AND stored.column_name = NEW.column_name)
+    AND NOT (
+    (NEW.table_schema = 'public' AND NEW.table_name = 'recipe_steps' AND NEW.column_name IN ('instruction') AND EXISTS (SELECT 1 FROM public.recipe_steps field
+      WHERE field.recipe_namespace_id = NEW.resource_namespace_id AND field.recipe_id = NEW.resource_id
+        AND field.namespace_id = NEW.row_namespace_id AND field.id = NEW.row_id))
+    OR (NEW.table_schema = 'public' AND NEW.table_name = 'recipes' AND NEW.column_name IN ('description') AND EXISTS (SELECT 1 FROM public.recipes field
+      WHERE field.namespace_id = NEW.resource_namespace_id AND field.id = NEW.resource_id
+        AND field.namespace_id = NEW.row_namespace_id AND field.id = NEW.row_id))) THEN
+    RAISE EXCEPTION 'the resource of the state holds no such field' USING ERRCODE = 'foreign_key_violation';
+  END IF;
+  RETURN NULL;
+END
+$$;
+REVOKE EXECUTE ON FUNCTION authz_write.check_stored_field() FROM PUBLIC, authenticated;
+CREATE CONSTRAINT TRIGGER co_edited_states_check_field AFTER INSERT ON public.co_edited_states
+  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION authz_write.check_stored_field();
+
+-- Deletes the states of the texts of a deleted row, which no foreign key ties to it.
+CREATE FUNCTION authz_write.text_recipe_steps() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  DELETE FROM public.co_edited_states
+  WHERE resource_namespace_id = OLD.recipe_namespace_id AND resource_id = OLD.recipe_id
+    AND row_namespace_id = OLD.namespace_id AND row_id = OLD.id AND table_schema = 'public' AND table_name = 'recipe_steps';
+  RETURN NULL;
+END
+$$;
+ALTER FUNCTION authz_write.text_recipe_steps() OWNER TO authz_writer;
+REVOKE EXECUTE ON FUNCTION authz_write.text_recipe_steps() FROM PUBLIC;
+CREATE TRIGGER recipe_steps_delete_states AFTER DELETE ON public.recipe_steps
+  FOR EACH ROW EXECUTE FUNCTION authz_write.text_recipe_steps();
+
+-- Deletes the states of the texts of a deleted row, which no foreign key ties to it.
+CREATE FUNCTION authz_write.text_recipes() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  DELETE FROM public.co_edited_states
+  WHERE resource_namespace_id = OLD.namespace_id AND resource_id = OLD.id
+    AND row_namespace_id = OLD.namespace_id AND row_id = OLD.id AND table_schema = 'public' AND table_name = 'recipes';
+  RETURN NULL;
+END
+$$;
+ALTER FUNCTION authz_write.text_recipes() OWNER TO authz_writer;
+REVOKE EXECUTE ON FUNCTION authz_write.text_recipes() FROM PUBLIC;
+CREATE TRIGGER recipes_delete_states AFTER DELETE ON public.recipes
+  FOR EACH ROW EXECUTE FUNCTION authz_write.text_recipes();
+
 -- Refuses a write under an ownable or a fork another editor holds.
 -- It reads every claim, as an app whose list leaves out the claims is refused too.
 CREATE FUNCTION authz_write.held_baking_recipes() RETURNS TRIGGER

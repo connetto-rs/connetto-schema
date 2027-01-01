@@ -7,7 +7,20 @@ CREATE FUNCTION public.copy_recipes(
 LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
 #variable_conflict use_variable
 BEGIN
-  WITH copied_0 AS (
+  WITH copied_states AS (
+  INSERT INTO public.co_edited_states (resource_namespace_id, resource_id, resource_kind, organization_namespace_id, organization_id,
+    row_namespace_id, row_id, table_schema, table_name, column_name, state, live_updated_at)
+  SELECT target_namespace_id, target_id, target_kind, stored.organization_namespace_id, stored.organization_id,
+    CASE WHEN (stored.table_schema, stored.table_name) IN (('public', 'recipes')) THEN target_namespace_id ELSE stored.row_namespace_id END,
+    CASE WHEN (stored.table_schema, stored.table_name) IN (('public', 'recipes')) THEN target_id ELSE stored.row_id END,
+    stored.table_schema, stored.table_name, stored.column_name, stored.state,
+    CASE WHEN stored.resource_kind = 'ownable'::authz.resource_kind THEN stored.updated_at ELSE stored.live_updated_at END
+  FROM public.co_edited_states stored WHERE stored.resource_namespace_id = source_namespace_id AND stored.resource_id = source_id
+    AND (target_kind = 'proposal'::authz.resource_kind
+      OR (target_kind = 'fork'::authz.resource_kind AND EXISTS (SELECT 1 FROM public.resources held
+        WHERE held.namespace_id = source_namespace_id AND held.id = source_id AND authz_private.caller_holds(held, 'writer'::authz.role))))
+  ),
+  copied_0 AS (
   INSERT INTO public.parameters (owner_namespace_id, owner_id, namespace_id, id, owner_kind, organization_namespace_id, organization_id, unit, minimum, maximum)
   SELECT target_namespace_id, target_id, source.namespace_id, source.id, target_kind, source.organization_namespace_id, source.organization_id, source.unit, source.minimum, source.maximum
   FROM public.parameters source WHERE source.owner_namespace_id = source_namespace_id AND source.owner_id = source_id
@@ -885,6 +898,8 @@ BEGIN
     WHERE root.namespace_id = proposal.namespace_id AND root.id = proposal.id AND root.kind = 'proposal'::authz.resource_kind) THEN
     RAISE EXCEPTION 'no proposal % of % is readable', proposal.id, 'recipes' USING ERRCODE = 'no_data_found';
   END IF;
+  PERFORM 1 FROM public.co_edited_states stored
+  WHERE stored.resource_namespace_id = (SELECT root.live_namespace_id FROM public.recipes root WHERE root.namespace_id = proposal.namespace_id AND root.id = proposal.id) AND stored.resource_id = (SELECT root.live_id FROM public.recipes root WHERE root.namespace_id = proposal.namespace_id AND root.id = proposal.id) FOR UPDATE;
   RETURN QUERY SELECT root.live_namespace_id, root.live_id, proposal.savepoint_namespace_id, proposal.savepoint_id
   FROM public.recipes root WHERE root.namespace_id = proposal.namespace_id AND root.id = proposal.id;
 END
@@ -893,7 +908,7 @@ ALTER FUNCTION public.open_acceptance_recipes(UUID, UUID) OWNER TO authz_freezer
 REVOKE EXECUTE ON FUNCTION public.open_acceptance_recipes(UUID, UUID) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.open_acceptance_recipes(UUID, UUID) TO authenticated, bot_installation, delegated;
 
--- Closes the submission of a proposal of recipes its recipient merged.
+-- Closes the submission of a proposal of recipes its recipient merged, once the states of the texts it took are live.
 CREATE FUNCTION public.close_acceptance_recipes(proposal_namespace_id UUID, proposal_id UUID) RETURNS VOID
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
@@ -902,6 +917,50 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.recipes root
     WHERE root.namespace_id = proposal.namespace_id AND root.id = proposal.id AND root.kind = 'proposal'::authz.resource_kind) THEN
     RAISE EXCEPTION 'no proposal % of % is readable', proposal.id, 'recipes' USING ERRCODE = 'no_data_found';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.resources resource WHERE resource.namespace_id = (SELECT root.live_namespace_id FROM public.recipes root WHERE root.namespace_id = proposal.namespace_id AND root.id = proposal.id) AND resource.id = (SELECT root.live_id FROM public.recipes root WHERE root.namespace_id = proposal.namespace_id AND root.id = proposal.id)
+    AND authz_private.caller_holds(resource, 'writer'::authz.role)) THEN
+    UPDATE public.co_edited_states held SET state = stored.state, live_updated_at = NULL
+    FROM public.co_edited_states stored
+    WHERE stored.resource_namespace_id = proposal.namespace_id AND stored.resource_id = proposal.id
+      AND held.resource_namespace_id = (SELECT root.live_namespace_id FROM public.recipes root WHERE root.namespace_id = proposal.namespace_id AND root.id = proposal.id) AND held.resource_id = (SELECT root.live_id FROM public.recipes root WHERE root.namespace_id = proposal.namespace_id AND root.id = proposal.id)
+      AND held.table_schema = stored.table_schema AND held.table_name = stored.table_name AND held.column_name = stored.column_name
+      AND held.row_namespace_id = CASE WHEN (stored.table_schema, stored.table_name) IN (('public', 'recipes')) THEN (SELECT root.live_namespace_id FROM public.recipes root WHERE root.namespace_id = proposal.namespace_id AND root.id = proposal.id) ELSE stored.row_namespace_id END
+      AND held.row_id = CASE WHEN (stored.table_schema, stored.table_name) IN (('public', 'recipes')) THEN (SELECT root.live_id FROM public.recipes root WHERE root.namespace_id = proposal.namespace_id AND root.id = proposal.id) ELSE stored.row_id END
+      AND held.updated_at = stored.live_updated_at
+      AND ((stored.table_schema = 'public' AND stored.table_name = 'recipes' AND stored.column_name = 'description'
+        AND EXISTS (SELECT 1 FROM public.recipes ours, public.recipes theirs
+          WHERE ours.namespace_id = (SELECT root.live_namespace_id FROM public.recipes root WHERE root.namespace_id = proposal.namespace_id AND root.id = proposal.id) AND ours.id = (SELECT root.live_id FROM public.recipes root WHERE root.namespace_id = proposal.namespace_id AND root.id = proposal.id) AND theirs.namespace_id = proposal.namespace_id AND theirs.id = proposal.id
+            AND ours.description IS NOT DISTINCT FROM theirs.description
+            AND NOT EXISTS (SELECT 1 FROM public.recipes base
+              WHERE base.namespace_id = proposal.savepoint_namespace_id AND base.id = proposal.savepoint_id AND base.description IS NOT DISTINCT FROM theirs.description)))
+      OR (stored.table_schema = 'public' AND stored.table_name = 'recipe_steps' AND stored.column_name = 'instruction'
+        AND EXISTS (SELECT 1 FROM public.recipe_steps ours, public.recipe_steps theirs
+          WHERE ours.recipe_namespace_id = (SELECT root.live_namespace_id FROM public.recipes root WHERE root.namespace_id = proposal.namespace_id AND root.id = proposal.id) AND ours.recipe_id = (SELECT root.live_id FROM public.recipes root WHERE root.namespace_id = proposal.namespace_id AND root.id = proposal.id) AND ours.namespace_id = stored.row_namespace_id AND ours.id = stored.row_id AND theirs.recipe_namespace_id = proposal.namespace_id AND theirs.recipe_id = proposal.id AND theirs.namespace_id = stored.row_namespace_id AND theirs.id = stored.row_id
+            AND ours.instruction IS NOT DISTINCT FROM theirs.instruction
+            AND NOT EXISTS (SELECT 1 FROM public.recipe_steps base
+              WHERE base.recipe_namespace_id = proposal.savepoint_namespace_id AND base.recipe_id = proposal.savepoint_id AND base.namespace_id = stored.row_namespace_id AND base.id = stored.row_id AND base.instruction IS NOT DISTINCT FROM theirs.instruction))));
+    INSERT INTO public.co_edited_states (resource_namespace_id, resource_id, resource_kind, organization_namespace_id, organization_id,
+      row_namespace_id, row_id, table_schema, table_name, column_name, state, live_updated_at)
+    SELECT (SELECT root.live_namespace_id FROM public.recipes root WHERE root.namespace_id = proposal.namespace_id AND root.id = proposal.id), (SELECT root.live_id FROM public.recipes root WHERE root.namespace_id = proposal.namespace_id AND root.id = proposal.id), 'ownable'::authz.resource_kind, stored.organization_namespace_id, stored.organization_id,
+      CASE WHEN (stored.table_schema, stored.table_name) IN (('public', 'recipes')) THEN (SELECT root.live_namespace_id FROM public.recipes root WHERE root.namespace_id = proposal.namespace_id AND root.id = proposal.id) ELSE stored.row_namespace_id END,
+      CASE WHEN (stored.table_schema, stored.table_name) IN (('public', 'recipes')) THEN (SELECT root.live_id FROM public.recipes root WHERE root.namespace_id = proposal.namespace_id AND root.id = proposal.id) ELSE stored.row_id END,
+      stored.table_schema, stored.table_name, stored.column_name, stored.state, NULL
+    FROM public.co_edited_states stored
+    WHERE stored.resource_namespace_id = proposal.namespace_id AND stored.resource_id = proposal.id
+      AND ((stored.table_schema = 'public' AND stored.table_name = 'recipes' AND stored.column_name = 'description'
+        AND EXISTS (SELECT 1 FROM public.recipes ours, public.recipes theirs
+          WHERE ours.namespace_id = (SELECT root.live_namespace_id FROM public.recipes root WHERE root.namespace_id = proposal.namespace_id AND root.id = proposal.id) AND ours.id = (SELECT root.live_id FROM public.recipes root WHERE root.namespace_id = proposal.namespace_id AND root.id = proposal.id) AND theirs.namespace_id = proposal.namespace_id AND theirs.id = proposal.id
+            AND ours.description IS NOT DISTINCT FROM theirs.description
+            AND NOT EXISTS (SELECT 1 FROM public.recipes base
+              WHERE base.namespace_id = proposal.savepoint_namespace_id AND base.id = proposal.savepoint_id AND base.description IS NOT DISTINCT FROM theirs.description)))
+      OR (stored.table_schema = 'public' AND stored.table_name = 'recipe_steps' AND stored.column_name = 'instruction'
+        AND EXISTS (SELECT 1 FROM public.recipe_steps ours, public.recipe_steps theirs
+          WHERE ours.recipe_namespace_id = (SELECT root.live_namespace_id FROM public.recipes root WHERE root.namespace_id = proposal.namespace_id AND root.id = proposal.id) AND ours.recipe_id = (SELECT root.live_id FROM public.recipes root WHERE root.namespace_id = proposal.namespace_id AND root.id = proposal.id) AND ours.namespace_id = stored.row_namespace_id AND ours.id = stored.row_id AND theirs.recipe_namespace_id = proposal.namespace_id AND theirs.recipe_id = proposal.id AND theirs.namespace_id = stored.row_namespace_id AND theirs.id = stored.row_id
+            AND ours.instruction IS NOT DISTINCT FROM theirs.instruction
+            AND NOT EXISTS (SELECT 1 FROM public.recipe_steps base
+              WHERE base.recipe_namespace_id = proposal.savepoint_namespace_id AND base.recipe_id = proposal.savepoint_id AND base.namespace_id = stored.row_namespace_id AND base.id = stored.row_id AND base.instruction IS NOT DISTINCT FROM theirs.instruction))))
+    ON CONFLICT DO NOTHING;
   END IF;
   PERFORM authz_private.close_submission(proposal, 'accepted'::authz.submission_outcome);
 END
@@ -984,6 +1043,8 @@ BEGIN
     OR EXISTS (SELECT 1 FROM public.recipe_step_recipes_conflicts conflict WHERE conflict.recipe_namespace_id = fork.namespace_id AND conflict.recipe_id = fork.id) THEN
     RAISE EXCEPTION 'fork % holds conflicts', fork.id USING ERRCODE = 'object_not_in_prerequisite_state';
   END IF;
+  PERFORM 1 FROM public.co_edited_states stored
+  WHERE stored.resource_namespace_id = fork.namespace_id AND stored.resource_id = fork.id FOR UPDATE;
   SELECT root.live_namespace_id AS namespace_id, root.live_id AS id INTO STRICT live
   FROM public.recipes root WHERE root.namespace_id = fork.namespace_id AND root.id = fork.id;
   created := authz_private.create_savepoint(fork);
@@ -1114,6 +1175,49 @@ BEGIN
     OR (theirs.organization_namespace_id IS NOT NULL AND ours.organization_namespace_id IS NOT NULL AND ((theirs.factor IS DISTINCT FROM ours.factor AND (base.organization_namespace_id IS NULL OR (theirs.factor IS DISTINCT FROM base.factor AND ours.factor IS DISTINCT FROM base.factor)))
       OR (theirs.used_step_namespace_id IS DISTINCT FROM ours.used_step_namespace_id AND (base.organization_namespace_id IS NULL OR ((theirs.used_step_namespace_id, theirs.used_step_id) IS DISTINCT FROM (base.used_step_namespace_id, base.used_step_id) AND ((ours.used_step_namespace_id, ours.used_step_id) IS DISTINCT FROM (base.used_step_namespace_id, base.used_step_id) OR (EXISTS (SELECT 1 FROM public.recipe_step_recipes holder WHERE holder.recipe_namespace_id = fork.namespace_id AND holder.recipe_id = fork.id AND NOT (holder.step_namespace_id = ours.step_namespace_id AND holder.step_id = ours.step_id AND holder.used_recipe_namespace_id = ours.used_recipe_namespace_id AND holder.used_recipe_id = ours.used_recipe_id) AND CASE WHEN ((theirs.used_step_namespace_id, theirs.used_step_id) IS DISTINCT FROM (base.used_step_namespace_id, base.used_step_id) AND (ours.used_step_namespace_id, ours.used_step_id) IS NOT DISTINCT FROM (base.used_step_namespace_id, base.used_step_id)) THEN theirs.used_step_namespace_id ELSE ours.used_step_namespace_id END = holder.used_step_namespace_id AND CASE WHEN ((theirs.used_step_namespace_id, theirs.used_step_id) IS DISTINCT FROM (base.used_step_namespace_id, base.used_step_id) AND (ours.used_step_namespace_id, ours.used_step_id) IS NOT DISTINCT FROM (base.used_step_namespace_id, base.used_step_id)) THEN theirs.used_step_id ELSE ours.used_step_id END = holder.used_step_id))))))
       OR (theirs.used_step_id IS DISTINCT FROM ours.used_step_id AND (base.organization_namespace_id IS NULL OR ((theirs.used_step_namespace_id, theirs.used_step_id) IS DISTINCT FROM (base.used_step_namespace_id, base.used_step_id) AND ((ours.used_step_namespace_id, ours.used_step_id) IS DISTINCT FROM (base.used_step_namespace_id, base.used_step_id) OR (EXISTS (SELECT 1 FROM public.recipe_step_recipes holder WHERE holder.recipe_namespace_id = fork.namespace_id AND holder.recipe_id = fork.id AND NOT (holder.step_namespace_id = ours.step_namespace_id AND holder.step_id = ours.step_id AND holder.used_recipe_namespace_id = ours.used_recipe_namespace_id AND holder.used_recipe_id = ours.used_recipe_id) AND CASE WHEN ((theirs.used_step_namespace_id, theirs.used_step_id) IS DISTINCT FROM (base.used_step_namespace_id, base.used_step_id) AND (ours.used_step_namespace_id, ours.used_step_id) IS NOT DISTINCT FROM (base.used_step_namespace_id, base.used_step_id)) THEN theirs.used_step_namespace_id ELSE ours.used_step_namespace_id END = holder.used_step_namespace_id AND CASE WHEN ((theirs.used_step_namespace_id, theirs.used_step_id) IS DISTINCT FROM (base.used_step_namespace_id, base.used_step_id) AND (ours.used_step_namespace_id, ours.used_step_id) IS NOT DISTINCT FROM (base.used_step_namespace_id, base.used_step_id)) THEN theirs.used_step_id ELSE ours.used_step_id END = holder.used_step_id))))))));
+  IF EXISTS (SELECT 1 FROM public.resources resource WHERE resource.namespace_id = (SELECT root.live_namespace_id FROM public.recipes root WHERE root.namespace_id = fork.namespace_id AND root.id = fork.id) AND resource.id = (SELECT root.live_id FROM public.recipes root WHERE root.namespace_id = fork.namespace_id AND root.id = fork.id)
+    AND authz_private.caller_holds(resource, 'writer'::authz.role)) THEN
+    UPDATE public.co_edited_states held SET state = stored.state, live_updated_at = stored.updated_at
+    FROM public.co_edited_states stored
+    WHERE stored.resource_namespace_id = (SELECT root.live_namespace_id FROM public.recipes root WHERE root.namespace_id = fork.namespace_id AND root.id = fork.id) AND stored.resource_id = (SELECT root.live_id FROM public.recipes root WHERE root.namespace_id = fork.namespace_id AND root.id = fork.id)
+      AND held.resource_namespace_id = fork.namespace_id AND held.resource_id = fork.id
+      AND held.table_schema = stored.table_schema AND held.table_name = stored.table_name AND held.column_name = stored.column_name
+      AND held.row_namespace_id = CASE WHEN (stored.table_schema, stored.table_name) IN (('public', 'recipes')) THEN fork.namespace_id ELSE stored.row_namespace_id END
+      AND held.row_id = CASE WHEN (stored.table_schema, stored.table_name) IN (('public', 'recipes')) THEN fork.id ELSE stored.row_id END
+      AND ((stored.table_schema = 'public' AND stored.table_name = 'recipes' AND stored.column_name = 'description'
+        AND EXISTS (SELECT 1 FROM public.recipes ours, public.recipes theirs
+          WHERE ours.namespace_id = fork.namespace_id AND ours.id = fork.id AND theirs.namespace_id = (SELECT root.live_namespace_id FROM public.recipes root WHERE root.namespace_id = fork.namespace_id AND root.id = fork.id) AND theirs.id = (SELECT root.live_id FROM public.recipes root WHERE root.namespace_id = fork.namespace_id AND root.id = fork.id)
+            AND ours.description IS NOT DISTINCT FROM theirs.description
+            AND NOT EXISTS (SELECT 1 FROM public.recipes base
+              WHERE base.namespace_id = earlier.namespace_id AND base.id = earlier.id AND base.description IS NOT DISTINCT FROM theirs.description)))
+      OR (stored.table_schema = 'public' AND stored.table_name = 'recipe_steps' AND stored.column_name = 'instruction'
+        AND EXISTS (SELECT 1 FROM public.recipe_steps ours, public.recipe_steps theirs
+          WHERE ours.recipe_namespace_id = fork.namespace_id AND ours.recipe_id = fork.id AND ours.namespace_id = stored.row_namespace_id AND ours.id = stored.row_id AND theirs.recipe_namespace_id = (SELECT root.live_namespace_id FROM public.recipes root WHERE root.namespace_id = fork.namespace_id AND root.id = fork.id) AND theirs.recipe_id = (SELECT root.live_id FROM public.recipes root WHERE root.namespace_id = fork.namespace_id AND root.id = fork.id) AND theirs.namespace_id = stored.row_namespace_id AND theirs.id = stored.row_id
+            AND ours.instruction IS NOT DISTINCT FROM theirs.instruction
+            AND NOT EXISTS (SELECT 1 FROM public.recipe_steps base
+              WHERE base.recipe_namespace_id = earlier.namespace_id AND base.recipe_id = earlier.id AND base.namespace_id = stored.row_namespace_id AND base.id = stored.row_id AND base.instruction IS NOT DISTINCT FROM theirs.instruction))));
+    INSERT INTO public.co_edited_states (resource_namespace_id, resource_id, resource_kind, organization_namespace_id, organization_id,
+      row_namespace_id, row_id, table_schema, table_name, column_name, state, live_updated_at)
+    SELECT fork.namespace_id, fork.id, 'fork'::authz.resource_kind, stored.organization_namespace_id, stored.organization_id,
+      CASE WHEN (stored.table_schema, stored.table_name) IN (('public', 'recipes')) THEN fork.namespace_id ELSE stored.row_namespace_id END,
+      CASE WHEN (stored.table_schema, stored.table_name) IN (('public', 'recipes')) THEN fork.id ELSE stored.row_id END,
+      stored.table_schema, stored.table_name, stored.column_name, stored.state, stored.updated_at
+    FROM public.co_edited_states stored
+    WHERE stored.resource_namespace_id = (SELECT root.live_namespace_id FROM public.recipes root WHERE root.namespace_id = fork.namespace_id AND root.id = fork.id) AND stored.resource_id = (SELECT root.live_id FROM public.recipes root WHERE root.namespace_id = fork.namespace_id AND root.id = fork.id)
+      AND ((stored.table_schema = 'public' AND stored.table_name = 'recipes' AND stored.column_name = 'description'
+        AND EXISTS (SELECT 1 FROM public.recipes ours, public.recipes theirs
+          WHERE ours.namespace_id = fork.namespace_id AND ours.id = fork.id AND theirs.namespace_id = (SELECT root.live_namespace_id FROM public.recipes root WHERE root.namespace_id = fork.namespace_id AND root.id = fork.id) AND theirs.id = (SELECT root.live_id FROM public.recipes root WHERE root.namespace_id = fork.namespace_id AND root.id = fork.id)
+            AND ours.description IS NOT DISTINCT FROM theirs.description
+            AND NOT EXISTS (SELECT 1 FROM public.recipes base
+              WHERE base.namespace_id = earlier.namespace_id AND base.id = earlier.id AND base.description IS NOT DISTINCT FROM theirs.description)))
+      OR (stored.table_schema = 'public' AND stored.table_name = 'recipe_steps' AND stored.column_name = 'instruction'
+        AND EXISTS (SELECT 1 FROM public.recipe_steps ours, public.recipe_steps theirs
+          WHERE ours.recipe_namespace_id = fork.namespace_id AND ours.recipe_id = fork.id AND ours.namespace_id = stored.row_namespace_id AND ours.id = stored.row_id AND theirs.recipe_namespace_id = (SELECT root.live_namespace_id FROM public.recipes root WHERE root.namespace_id = fork.namespace_id AND root.id = fork.id) AND theirs.recipe_id = (SELECT root.live_id FROM public.recipes root WHERE root.namespace_id = fork.namespace_id AND root.id = fork.id) AND theirs.namespace_id = stored.row_namespace_id AND theirs.id = stored.row_id
+            AND ours.instruction IS NOT DISTINCT FROM theirs.instruction
+            AND NOT EXISTS (SELECT 1 FROM public.recipe_steps base
+              WHERE base.recipe_namespace_id = earlier.namespace_id AND base.recipe_id = earlier.id AND base.namespace_id = stored.row_namespace_id AND base.id = stored.row_id AND base.instruction IS NOT DISTINCT FROM theirs.instruction))))
+    ON CONFLICT DO NOTHING;
+  END IF;
   PERFORM authz_private.delete_unused_savepoints(fork.namespace_id, fork.id);
 END
 $$;

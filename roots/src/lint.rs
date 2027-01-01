@@ -6,7 +6,7 @@ use sqlippy::prelude::{Constrainer, DefaultConstrainer, Deployment, TargetName};
 use crate::{
     Declarations, Error, checked,
     model::{Column, Name, RootModel},
-    sql::{admits_readers, has_extensions, object, reached_by},
+    sql::{admits_readers, has_extensions, has_states, object, reached_by},
 };
 
 /// Requests of each root that run as their owner. Each refuses a caller
@@ -38,6 +38,8 @@ pub struct LintFacts {
     sets_within: Vec<(String, String)>,
     /// Each rule beside a function it is allowed on.
     allowed: Vec<(&'static str, Name)>,
+    /// Each rule beside a table it is allowed on.
+    allowed_tables: Vec<(&'static str, Name)>,
 }
 
 impl LintFacts {
@@ -53,9 +55,26 @@ impl LintFacts {
         let mut facts = Self {
             sets_within: Vec::new(),
             allowed: Vec::new(),
+            allowed_tables: Vec::new(),
         };
         for root in &model.roots {
             facts.add(root, &model.roots);
+        }
+        // A foreign key holds the table a state names to the list of co-edited columns these documents write.
+        for table in &model.claimable {
+            if !table.co_edited.is_empty() {
+                facts.allowed.push((
+                    "catalog_name_as_text",
+                    ("authz_write".to_owned(), format!("text_{}", table.name.1)),
+                ));
+            }
+        }
+        // Clients write the states of their texts, and a merge carries over those of the texts it takes.
+        if model.roots.iter().any(has_states) {
+            facts.allowed_tables.push((
+                "definer_maintained_column_client_writable",
+                ("public".to_owned(), "co_edited_states".to_owned()),
+            ));
         }
         // Both answer only roots the caller reads, and refuse any other.
         if model.roots.iter().any(|root| !reached_by(root).is_empty()) {
@@ -92,6 +111,13 @@ impl LintFacts {
                 allow("exposed_definer_over_protected_table", request);
             }
         }
+        // Each pairs the states of two copies of one row, whose tables the list of co-edited columns holds.
+        if has_states(root) {
+            for function in ["close_acceptance_", "close_refresh_"] {
+                allow("catalog_name_as_text", function);
+                allow("join_on_non_key_columns", function);
+            }
+        }
         // Each item writes one table, so that one statement copies them all from one snapshot.
         if root.members.len() > 1 {
             allow("unused_cte", "copy_");
@@ -123,13 +149,16 @@ impl LintFacts {
         deployment
     }
 
-    /// Excuses the findings the functions of the documents keep on purpose.
+    /// Excuses the findings the documents keep on purpose.
     pub fn allow(&self, constrainer: &mut DefaultConstrainer<PgDieselDatabase>) {
         for (rule, (schema, function)) in &self.allowed {
             constrainer.allow_function(
                 rule,
                 TargetName::new(function, true).with_schema(schema, true),
             );
+        }
+        for (rule, (schema, table)) in &self.allowed_tables {
+            constrainer.allow_table(rule, TargetName::new(table, true).with_schema(schema, true));
         }
     }
 }

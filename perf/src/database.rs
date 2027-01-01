@@ -58,7 +58,8 @@ impl Connection {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Revision {
     Current,
-    /// Generated tables and columns the schema lacks are left out.
+    /// The base of a comparison. Generated tables and columns the schema
+    /// lacks are left out.
     Earlier,
 }
 
@@ -314,7 +315,11 @@ fn write(
     };
     let (mut personas, mut anchors) = progress::timed(
         format_args!("generated and loaded the {} data", pass.name()),
-        || generator.write(pass, extension, &mut |batch| loader.copy(client, &batch)),
+        || {
+            generator.write(revision, pass, extension, &mut |batch| {
+                loader.copy(client, &batch)
+            })
+        },
     )?;
     let mut transaction = client.transaction()?;
     transaction.batch_execute(&format!(
@@ -334,7 +339,7 @@ fn write(
     analyze(client, "ANALYZE")?;
     let (further_personas, further_anchors) =
         progress::timed(format_args!("populated the {} data", pass.name()), || {
-            extension.populate(pass, generator, client)
+            extension.populate(revision, pass, generator, client)
         })?;
     personas.extend(further_personas);
     anchors.extend(further_anchors);

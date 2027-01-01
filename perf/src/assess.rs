@@ -58,6 +58,75 @@ impl Assertion {
     }
 }
 
+/// One of the measurements of a known query on a database, each of which the
+/// known timeout can cancel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub enum Stage {
+    /// The counted runs of the statement.
+    Statement,
+    /// The run that records the helper results and the nested plans.
+    HelperBuilds,
+    /// The runs with every policy and view in snapshot form.
+    SnapshotForm,
+}
+
+impl Stage {
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Statement => "statement",
+            Self::HelperBuilds => "helper builds",
+            Self::SnapshotForm => "snapshot form",
+        }
+    }
+}
+
+/// How long one measurement took.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct StageTime {
+    pub pass: Pass,
+    pub stage: Stage,
+    /// The least time it takes when `cut_off`.
+    pub elapsed_ms: f64,
+    /// Whether the known timeout cancelled it.
+    pub cut_off: bool,
+}
+
+/// The time of every measurement of one known query in one variant.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Stages(Vec<StageTime>);
+
+impl Stages {
+    /// Adds the time of `measurement` and returns whether it was cut off.
+    pub fn record(&mut self, pass: Pass, stage: Stage, measurement: &Measurement) -> bool {
+        let cut_off = measurement.cancelled();
+        self.0.push(StageTime {
+            pass,
+            stage,
+            elapsed_ms: measurement.elapsed.as_secs_f64() * 1000.0,
+            cut_off,
+        });
+        cut_off
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &StageTime> {
+        self.0.iter()
+    }
+
+    /// The time of `stage` on `pass`, if it ran.
+    #[must_use]
+    pub fn of(&self, pass: Pass, stage: Stage) -> Option<&StageTime> {
+        self.iter()
+            .find(|time| time.pass == pass && time.stage == stage)
+    }
+
+    /// Whether any measurement was cut off, which leaves the counts incomplete.
+    #[must_use]
+    pub fn cut_off(&self) -> bool {
+        self.iter().any(|time| time.cut_off)
+    }
+}
+
 /// What one known query in one variant measured on each database.
 #[derive(Clone, Debug, Default)]
 pub struct Observation {
@@ -69,6 +138,7 @@ pub struct Observation {
     pub builds: BTreeMap<Pass, Vec<Build>>,
     /// The plans of the statements the run nested, as `auto_explain` logs them.
     pub nested: BTreeMap<Pass, Vec<serde_json::Value>>,
+    pub stages: Stages,
 }
 
 impl Observation {
@@ -112,7 +182,7 @@ impl Observation {
 }
 
 /// A broken assertion.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Failure {
     pub assertion: Assertion,
     /// The database whose run broke it.
@@ -123,6 +193,9 @@ pub struct Failure {
     /// The tuples a growth failure's relation touched over its snapshot form.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tuples: Option<TupleGrowth>,
+    /// The measurement that did not finish.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cut_off: Option<StageTime>,
     /// The policies and views whose snapshot form alone clears it.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub cleared_by: Vec<String>,
@@ -145,6 +218,7 @@ impl Failure {
             subject: subject.to_owned(),
             detail,
             tuples: None,
+            cut_off: None,
             cleared_by: Vec::new(),
         }
     }
@@ -187,22 +261,32 @@ pub struct ArrayCheck {
 /// without failing, such as repeated calls whose cost stays flat and counts
 /// that dropped on the grown data.
 ///
+/// An observation with a measurement cut off breaks [`Assertion::Finishes`]
+/// alone, since its counts are incomplete.
+///
 /// # Panics
 ///
 /// Panics on an observation without its class.
 #[must_use]
 pub fn assess(observation: &Observation, limits: &Limits) -> (Vec<Failure>, Vec<String>) {
     let cancelled: Vec<Failure> = observation
-        .runs
+        .stages
         .iter()
-        .filter(|(_, run)| run.cancelled())
-        .map(|(pass, _)| {
-            Failure::new(
-                Assertion::Finishes,
-                *pass,
-                "statement",
-                "cancelled at the known timeout".to_owned(),
-            )
+        .filter(|time| time.cut_off)
+        .map(|time| {
+            let stage = time.stage.name();
+            Failure {
+                cut_off: Some(*time),
+                ..Failure::new(
+                    Assertion::Finishes,
+                    time.pass,
+                    stage,
+                    format!(
+                        "the {stage} measurement was cancelled at the known timeout after {:.2} ms",
+                        time.elapsed_ms
+                    ),
+                )
+            }
         })
         .collect();
     if !cancelled.is_empty() {
@@ -492,7 +576,7 @@ fn growth<'a>(
 mod tests {
     use std::collections::BTreeSet;
 
-    use super::{ArrayCheck, Assertion, Limits, Observation, assess, refusal};
+    use super::{ArrayCheck, Assertion, Limits, Observation, Stage, assess, refusal};
     use crate::{
         generate::Pass,
         measure::{Build, Measurement},
@@ -878,8 +962,9 @@ mod tests {
         );
     }
 
+    /// Whichever measurement is cut off, the counts of the others are not judged.
     #[test]
-    fn a_cancelled_run_fails_only_for_not_finishing() {
+    fn a_cancelled_measurement_fails_only_for_not_finishing() {
         let cancelled = Measurement {
             error: Some((
                 "57014".to_owned(),
@@ -887,23 +972,25 @@ mod tests {
             )),
             ..measurement(&[("public.resources", 9)], &[])
         };
-        let (failures, notes) = assess(
-            &observation(
+        for stage in [Stage::Statement, Stage::HelperBuilds, Stage::SnapshotForm] {
+            let mut observed = observation(
                 Class::PointRead,
                 measurement(&[("public.resources", 1)], &[]),
-                cancelled,
-                measurement(&[("public.resources", 1)], &[]),
-            ),
-            &limits(),
-        );
-        assert_eq!(
-            failures
-                .iter()
-                .map(|failure| (failure.assertion, failure.pass))
-                .collect::<Vec<_>>(),
-            [(Assertion::Finishes, Pass::Tenants)]
-        );
-        assert_eq!(notes, Vec::<String>::new());
+                measurement(&[("public.resources", 9)], &[]),
+                measurement(&[("public.resources", 9)], &[]),
+            );
+            assert_eq!(broken(&observed).len(), 2);
+            observed.stages.record(Pass::Tenants, stage, &cancelled);
+            let (failures, notes) = assess(&observed, &limits());
+            assert_eq!(
+                failures
+                    .iter()
+                    .map(|failure| (failure.assertion, failure.pass, failure.subject.as_str()))
+                    .collect::<Vec<_>>(),
+                [(Assertion::Finishes, Pass::Tenants, stage.name())]
+            );
+            assert_eq!(notes, Vec::<String>::new());
+        }
     }
 
     #[test]

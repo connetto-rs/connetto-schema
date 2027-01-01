@@ -35,7 +35,8 @@ pub struct Measurement {
     pub calls: BTreeMap<String, u64>,
     /// The `EXPLAIN (ANALYZE, FORMAT JSON)` plan of the statement.
     pub plan: Option<serde_json::Value>,
-    /// The time of the statement and of the checks deferred to its commit.
+    /// The time of the warm-up statement, the statement and the checks
+    /// deferred to its commit.
     #[serde(skip)]
     pub elapsed: Duration,
 }
@@ -82,9 +83,40 @@ pub struct Options<'a> {
     pub builds: bool,
     /// Records the plans of every nested statement through `auto_explain`.
     pub nested: bool,
+    /// Cancels the warm-up and the measured statement after this long each.
     pub timeout: Option<Duration>,
+    /// Cancels them at this moment when it comes before `timeout`.
+    pub deadline: Option<Instant>,
     /// A statement the persona runs uncounted before the measured one.
     pub warm: Option<&'a str>,
+}
+
+impl Options<'_> {
+    /// The statement setting the time the next statement may take.
+    fn cut_off(&self) -> String {
+        let left = self
+            .deadline
+            .map(|deadline| deadline.saturating_duration_since(Instant::now()))
+            // Zero would let the statement run without end.
+            .map(|left| left.max(Duration::from_millis(1)));
+        let milliseconds = self
+            .timeout
+            .filter(|timeout| !timeout.is_zero())
+            .into_iter()
+            .chain(left)
+            .min()
+            .map_or(0, |limit| limit.as_millis());
+        format!("SET LOCAL statement_timeout = {milliseconds}")
+    }
+}
+
+/// The SQLSTATE and message of an error the server raised.
+fn raised(error: &postgres::Error) -> Option<(String, String)> {
+    let database = error.as_db_error()?;
+    Some((
+        database.code().code().to_owned(),
+        database.message().to_owned(),
+    ))
 }
 
 /// What a run returned besides the measurement.
@@ -187,11 +219,10 @@ impl Session {
         self.connection.take_notices();
         let client = &mut self.connection.client;
         let mut transaction = client.transaction()?;
-        let timeout = options.timeout.map_or(0, |timeout| timeout.as_millis());
-        transaction.batch_execute(&format!(
+        transaction.batch_execute(
             "SET LOCAL jit = off; SET LOCAL max_parallel_workers_per_gather = 0; SET LOCAL work_mem = '64MB';
-             SET LOCAL track_functions = 'all'; SET LOCAL statement_timeout = {timeout};"
-        ))?;
+             SET LOCAL track_functions = 'all'; SET LOCAL statement_timeout = 0;",
+        )?;
         for setup in options.setup {
             transaction.batch_execute(setup)?;
         }
@@ -206,28 +237,35 @@ impl Session {
                  SET LOCAL auto_explain.log_level = 'notice';",
             )?;
         }
-        let settings =
-            persona
-                .settings
-                .iter()
-                .fold(String::new(), |mut statements, (name, value)| {
-                    let _ = write!(
-                        statements,
-                        "SELECT set_config({}, {}, true);",
-                        literal(name),
-                        literal(value)
-                    );
-                    statements
-                });
-        transaction.batch_execute(&settings)?;
+        transaction.batch_execute(&request_settings(persona))?;
+        let mut warmed = Duration::ZERO;
         if let Some(warm) = options.warm {
             transaction.batch_execute(persona.set_role_statement())?;
-            transaction.batch_execute(warm)?;
-            transaction.batch_execute("RESET ROLE")?;
+            transaction.batch_execute(&options.cut_off())?;
+            let started = Instant::now();
+            let outcome = transaction.batch_execute(warm);
+            warmed = started.elapsed();
+            if let Err(error) = outcome {
+                let failure = raised(&error).filter(|(code, _)| code == CANCELLED);
+                if failure.is_none() {
+                    return Err(error.into());
+                }
+                transaction.rollback()?;
+                return Ok(Run {
+                    measurement: Measurement {
+                        error: failure,
+                        elapsed: warmed,
+                        ..Measurement::default()
+                    },
+                    ..Run::default()
+                });
+            }
+            transaction.batch_execute("RESET ROLE; SET LOCAL statement_timeout = 0")?;
         }
         let before = snapshot(&mut transaction, &self.helper_schemas)?;
         transaction.batch_execute(persona.set_role_statement())?;
         transaction.batch_execute("SAVEPOINT measured")?;
+        transaction.batch_execute(&options.cut_off())?;
         let started = Instant::now();
         let explained = transaction.query_one(
             &format!("EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) {statement}"),
@@ -241,22 +279,18 @@ impl Session {
                 .batch_execute("SET CONSTRAINTS ALL IMMEDIATE")
                 .map(|()| row)
         });
-        let elapsed = started.elapsed();
+        let elapsed = warmed + started.elapsed();
         let (plan, error) = match outcome {
             Ok(row) => (Some(row.get::<_, serde_json::Value>(0)), None),
             Err(error) => {
-                let Some(database) = error.as_db_error() else {
+                let Some(failure) = raised(&error) else {
                     return Err(error.into());
                 };
-                let failure = (
-                    database.code().code().to_owned(),
-                    database.message().to_owned(),
-                );
                 transaction.batch_execute("ROLLBACK TO SAVEPOINT measured")?;
                 (None, Some(failure))
             }
         };
-        transaction.batch_execute("RESET ROLE")?;
+        transaction.batch_execute("RESET ROLE; SET LOCAL statement_timeout = 0")?;
         let after = snapshot(&mut transaction, &self.helper_schemas)?;
         transaction.rollback()?;
 
@@ -356,6 +390,23 @@ $perf$;
         self.wrappers = Some(wrappers);
         Ok(())
     }
+}
+
+/// The statements binding the request settings of `persona` to the
+/// transaction.
+pub(crate) fn request_settings(persona: &Persona) -> String {
+    persona
+        .settings
+        .iter()
+        .fold(String::new(), |mut statements, (name, value)| {
+            let _ = write!(
+                statements,
+                "SELECT set_config({}, {}, true);",
+                literal(name),
+                literal(value)
+            );
+            statements
+        })
 }
 
 fn snapshot(

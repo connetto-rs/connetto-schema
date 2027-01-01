@@ -10,7 +10,7 @@ use std::{
 use serde::Serialize;
 
 use crate::{
-    assess::{Assertion, Failure},
+    assess::{Assertion, Failure, Stages},
     error::Error,
     timing::{Latency, Timing},
 };
@@ -30,6 +30,8 @@ pub struct Finding {
     pub comparison: Option<String>,
     /// The policies and views whose snapshot form removes the cost.
     pub blamed: Vec<String>,
+    /// How far the search for them came when its time budget ran out.
+    pub unfinished: Option<Unfinished>,
     /// The largest helper result built for the statement.
     pub helper: Option<String>,
     /// The scan node that returned the most rows.
@@ -40,6 +42,15 @@ pub struct Finding {
     pub plans: Vec<(String, serde_json::Value)>,
     #[serde(skip)]
     pub nested: Vec<String>,
+}
+
+/// An attribution stopped at its time budget.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Unfinished {
+    /// The policies and views whose snapshot form was measured.
+    pub measured: usize,
+    /// The policies and views the statement scans.
+    pub candidates: usize,
 }
 
 /// What one SQLsmith run generated and what became of it.
@@ -63,6 +74,10 @@ pub struct KnownRun {
     pub source: String,
     pub buffers: BTreeMap<String, u64>,
     pub failed: bool,
+    pub stages: Stages,
+    /// Whether a cut-off kept a refused point read from being compared with
+    /// the admitted one.
+    pub refusal_unjudged: bool,
 }
 
 /// A known query that raised an error in one variant.
@@ -281,12 +296,19 @@ fn section(text: &mut String, index: usize, finding: &Finding) {
             .iter()
             .any(|failure| failure.assertion != Assertion::WithinLimit);
     if localized {
-        let blamed = if finding.blamed.is_empty() {
-            "no single policy or view".to_owned()
-        } else {
-            finding.blamed.join(", ")
+        let blamed = match (finding.blamed.as_slice(), &finding.unfinished) {
+            ([], None) => "no single policy or view".to_owned(),
+            ([], Some(_)) => "none of the policies and views measured".to_owned(),
+            (blamed, _) => blamed.join(", "),
         };
         let _ = writeln!(text, "- blamed: {blamed}");
+        if let Some(unfinished) = &finding.unfinished {
+            let _ = writeln!(
+                text,
+                "- the attribution ran out of its time budget after {} of {} policies and views",
+                unfinished.measured, unfinished.candidates
+            );
+        }
     }
     if let Some(helper) = &finding.helper {
         let _ = writeln!(text, "- largest helper build: `{helper}`");

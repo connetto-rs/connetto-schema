@@ -21,7 +21,8 @@ const USAGE: &str =
   [--seed <n>] [--sizes full|smoke] [--report <dir>] [--queries <dir>]...
   [--phase known|smith|all] [--smith-command <words>] [--smith-server <libpq words>]
   [--smith-max-queries <n>] [--smith-seconds <n>] [--comparison-timeout-ms <n>]
-  [--known-timeout-ms <n>] [--large-table-rows <n>] [--reduce-budget <n>]
+  [--known-timeout-ms <n>] [--attribution-budget-ms <n>]
+  [--large-table-rows <n>] [--reduce-budget <n>]
   [--helper-schema <name>]...
   [--base-template <database> [--base-queries <dir>]... [--slower-ratio <n>] [--slower-floor-ms <n>]]
 --base-template compares the known queries with those of a base revision and never runs SQLsmith.";
@@ -57,12 +58,13 @@ fn check(arguments: &Arguments, extension: &dyn Extension) -> Result<bool, Error
         let result = compare(settings, base, extension)?;
         let directory = result.write(report)?;
         println!(
-            "against {}: {} findings, {} broken known queries, {} slower, {} changed answers, report in {}",
+            "against {}: {} findings, {} broken known queries, {} slower, {} changed answers, {} measurements cut off and not compared, report in {}",
             result.base,
             result.added.len(),
             result.broken.len(),
             result.slower.len(),
             result.changed.len(),
+            result.uncompared().count(),
             directory.display()
         );
         return Ok(result.is_clean());
@@ -111,6 +113,7 @@ fn arguments(default_queries: &[PathBuf]) -> Result<Arguments, Error> {
     };
     let mut comparison_timeout = Duration::from_secs(1);
     let mut known_timeout = Duration::from_secs(60);
+    let mut attribution_budget = Duration::from_secs(600);
     let mut large_table_rows = 10_000.0;
     let mut reduce_budget = 300;
     let mut words = std::env::args().skip(1);
@@ -167,6 +170,9 @@ fn arguments(default_queries: &[PathBuf]) -> Result<Arguments, Error> {
             "--known-timeout-ms" => {
                 known_timeout = Duration::from_millis(number(&flag, &value()?)?);
             }
+            "--attribution-budget-ms" => {
+                attribution_budget = Duration::from_millis(number(&flag, &value()?)?);
+            }
             "--large-table-rows" => large_table_rows = number(&flag, &value()?)?,
             "--reduce-budget" => reduce_budget = number(&flag, &value()?)?,
             _ => return Err(Error::Argument(format!("unknown argument {flag}\n{USAGE}"))),
@@ -213,6 +219,7 @@ fn arguments(default_queries: &[PathBuf]) -> Result<Arguments, Error> {
         queries,
         helper_schemas,
         large_table_rows,
+        attribution_budget,
         reduce_budget,
         prepare: String::new(),
     };

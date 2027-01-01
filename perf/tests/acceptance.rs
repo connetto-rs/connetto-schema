@@ -5,7 +5,7 @@ use std::{
     fs,
     path::PathBuf,
     sync::{Mutex, MutexGuard, PoisonError},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use connetto_schema_perf::{
@@ -22,6 +22,7 @@ use connetto_schema_perf::{
     revision::{Base, Comparison},
     run::{Phase, Settings, compare, run},
     smith::Smith,
+    timing::{self, Cell, Outcome},
 };
 use postgres::Client;
 
@@ -87,6 +88,7 @@ fn settings(prefix: &str, prepare: &str, queries: &[(&str, &str)]) -> Settings {
         },
         comparison_timeout: Duration::from_secs(1),
         known_timeout: Duration::from_secs(60),
+        attribution_budget: Duration::from_secs(600),
         phase: Phase::Known,
         queries: vec![query_files(prefix, queries)],
         helper_schemas: Vec::new(),
@@ -282,14 +284,21 @@ fn loaded_data_and_statistics_repeat_for_the_same_seed() {
 struct Large;
 
 impl Extension for Large {
-    fn organizations(&self, _: Pass, _: &[Organization], _: &mut Batch) {}
+    fn organizations(&self, _: Revision, _: Pass, _: &[Organization], _: &mut Batch) {}
 
-    fn finish(&self, _: Pass, _: &Generator, _: &mut Batch) -> (Vec<Persona>, Vec<Anchor>) {
+    fn finish(
+        &self,
+        _: Revision,
+        _: Pass,
+        _: &Generator,
+        _: &mut Batch,
+    ) -> (Vec<Persona>, Vec<Anchor>) {
         (Vec::new(), Vec::new())
     }
 
     fn populate(
         &self,
+        _: Revision,
         pass: Pass,
         _: &Generator,
         client: &mut Client,
@@ -366,22 +375,27 @@ fn both_sides_of_a_comparison_hold_the_same_statistics_of_a_large_table() {
 struct Oversized;
 
 impl Extension for Oversized {
-    fn organizations(&self, _: Pass, _: &[Organization], _: &mut Batch) {}
+    fn organizations(&self, _: Revision, _: Pass, _: &[Organization], _: &mut Batch) {}
 
-    fn finish(&self, _: Pass, _: &Generator, _: &mut Batch) -> (Vec<Persona>, Vec<Anchor>) {
+    fn finish(
+        &self,
+        _: Revision,
+        _: Pass,
+        _: &Generator,
+        _: &mut Batch,
+    ) -> (Vec<Persona>, Vec<Anchor>) {
         (Vec::new(), Vec::new())
     }
 
     fn populate(
         &self,
+        revision: Revision,
         pass: Pass,
         _: &Generator,
         client: &mut Client,
     ) -> Result<(Vec<Persona>, Vec<Anchor>), Error> {
         if pass == Pass::Reach {
-            let compared: bool = client
-                .query_one("SELECT current_database() LIKE '%\\_compared\\_%'", &[])?
-                .get(0);
+            let compared = revision == Revision::Earlier;
             client.batch_execute(&format!(
                 "CREATE TABLE oversized (id INTEGER, value INTEGER, tags INTEGER[], note TEXT, changed INTEGER);
                  INSERT INTO oversized SELECT id, hashint4(id) % 100000, ARRAY[id % 5, id % 11],
@@ -642,14 +656,21 @@ fn a_deferred_check_is_timed_and_counts_toward_the_limit() {
 struct Populating;
 
 impl Extension for Populating {
-    fn organizations(&self, _: Pass, _: &[Organization], _: &mut Batch) {}
+    fn organizations(&self, _: Revision, _: Pass, _: &[Organization], _: &mut Batch) {}
 
-    fn finish(&self, _: Pass, _: &Generator, _: &mut Batch) -> (Vec<Persona>, Vec<Anchor>) {
+    fn finish(
+        &self,
+        _: Revision,
+        _: Pass,
+        _: &Generator,
+        _: &mut Batch,
+    ) -> (Vec<Persona>, Vec<Anchor>) {
         (Vec::new(), Vec::new())
     }
 
     fn populate(
         &self,
+        _: Revision,
         _: Pass,
         _: &Generator,
         client: &mut Client,
@@ -700,9 +721,15 @@ fn an_extension_populates_loaded_rows_and_no_load_writes_audit_rows() {
 struct Growing;
 
 impl Extension for Growing {
-    fn organizations(&self, _: Pass, _: &[Organization], _: &mut Batch) {}
+    fn organizations(&self, _: Revision, _: Pass, _: &[Organization], _: &mut Batch) {}
 
-    fn finish(&self, pass: Pass, _: &Generator, batch: &mut Batch) -> (Vec<Persona>, Vec<Anchor>) {
+    fn finish(
+        &self,
+        _: Revision,
+        pass: Pass,
+        _: &Generator,
+        batch: &mut Batch,
+    ) -> (Vec<Persona>, Vec<Anchor>) {
         if pass == Pass::Base {
             batch.push_extra(
                 "COPY public.growing (note, id) FROM STDIN",
@@ -738,18 +765,6 @@ fn a_revision_is_compared_with_its_base_and_a_copy_of_it_adds_nothing() {
     const GROWING: &str = "-- persona: broad_admin\n-- class: reach read\nSELECT id FROM growing\n";
     const FRESH: &str = "-- persona: broad_admin\n-- class: reach read\nSELECT id FROM fresh\n";
     let _loading = loading();
-    let server = server("perf_revisions");
-    let template = |name: &str, statements: &str| {
-        server
-            .create(name, "schema_template")
-            .expect("the template is created");
-        server
-            .connect(name)
-            .expect("database connects")
-            .client
-            .batch_execute(statements)
-            .expect("the template is prepared");
-    };
     template(
         "perf_revisions_old",
         "CREATE TABLE growing (id INTEGER PRIMARY KEY); GRANT SELECT ON growing TO authenticated",
@@ -1273,4 +1288,279 @@ fn an_audit_plan_cached_from_a_one_row_update_fails_and_a_hashed_one_passes() {
     assert!(rescanned(&cached), "{:#?}", cached.findings);
     let head = check("perf_transition_hash", "", &queries);
     assert!(!rescanned(&head), "{:#?}", head.findings);
+}
+
+/// Loads `filled`, whose required column differs between the sides, from a
+/// batch and from a statement.
+struct Siding;
+
+impl Extension for Siding {
+    fn organizations(&self, _: Revision, _: Pass, _: &[Organization], _: &mut Batch) {}
+
+    fn finish(
+        &self,
+        revision: Revision,
+        pass: Pass,
+        _: &Generator,
+        batch: &mut Batch,
+    ) -> (Vec<Persona>, Vec<Anchor>) {
+        if pass == Pass::Base {
+            let statement = match revision {
+                Revision::Current => "COPY public.filled (id, note) FROM STDIN",
+                Revision::Earlier => "COPY public.filled (id, dropped) FROM STDIN",
+            };
+            batch.push_extra(statement, &["1".into(), "batch".into()]);
+        }
+        (Vec::new(), Vec::new())
+    }
+
+    fn populate(
+        &self,
+        revision: Revision,
+        pass: Pass,
+        _: &Generator,
+        client: &mut Client,
+    ) -> Result<(Vec<Persona>, Vec<Anchor>), Error> {
+        if pass == Pass::Base {
+            client.batch_execute(match revision {
+                Revision::Current => "INSERT INTO filled (id, note) VALUES (2, 'statement')",
+                Revision::Earlier => "INSERT INTO filled (id, dropped) VALUES (2, 'statement')",
+            })?;
+        }
+        Ok((Vec::new(), Vec::new()))
+    }
+}
+
+/// Creates the template `name` as the schema after `statements`.
+fn template(name: &str, statements: &str) {
+    let server = server(name);
+    server
+        .create(name, "schema_template")
+        .expect("the template is created");
+    server
+        .connect(name)
+        .expect("database connects")
+        .client
+        .batch_execute(statements)
+        .expect("the template is prepared");
+}
+
+#[test]
+fn each_side_of_a_comparison_is_filled_as_its_schema_requires() {
+    const FILLED: &str = "-- persona: broad_admin\n-- class: reach read\nSELECT id FROM filled\n";
+    let _loading = loading();
+    for (name, column) in [("perf_sides_old", "dropped"), ("perf_sides_new", "note")] {
+        template(
+            name,
+            &format!(
+                "CREATE TABLE filled (id INTEGER PRIMARY KEY, {column} TEXT NOT NULL);
+                 GRANT SELECT ON filled TO authenticated"
+            ),
+        );
+    }
+    let mut settings = settings("perf_sides", "", &[("filled", FILLED)]);
+    settings.server.template = "perf_sides_new".to_owned();
+    let base = Base {
+        template: "perf_sides_old".to_owned(),
+        queries: settings.queries.clone(),
+        ratio: 1.2,
+        floor_ms: 5.0,
+    };
+    let comparison = compare(&settings, &base, &Siding).expect("both sides load");
+    let markdown = comparison.markdown();
+    assert_eq!(comparison.broken, [], "{markdown}");
+    assert_eq!(comparison.changed, [], "{markdown}");
+    assert!(
+        comparison
+            .revision_report
+            .timings
+            .iter()
+            .all(|timing| timing.outcome == Outcome::Rows(2)),
+        "{markdown}"
+    );
+}
+
+const BUILT_TWICE: &str = "-- persona: broad_admin\n-- class: reach read\nSELECT (SELECT count(*) FROM teams), count(*) FROM authz.granted_rows() once FULL JOIN authz.granted_rows() twice USING (namespace_id, id)\n";
+
+/// Creates a helper whose result grows with the reach, running `first` before
+/// it reads.
+fn granted_rows(first: &str) -> String {
+    format!(
+        "CREATE FUNCTION authz.granted_rows() RETURNS TABLE (namespace_id UUID, id UUID)
+           LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+           BEGIN
+             {first}
+             RETURN QUERY SELECT resource_namespace_id, resource_id FROM public.user_grants
+               WHERE user_id = nullif(current_setting('app.user_id', true), '')::uuid;
+           END $$;
+         GRANT EXECUTE ON FUNCTION authz.granted_rows() TO authenticated"
+    )
+}
+
+/// A cut-off while the helper builds are recorded is no difference in counts,
+/// and fails the revision alone when the base recorded them in time.
+#[test]
+fn helper_builds_cut_off_on_one_side_are_not_compared_by_their_counts() {
+    let _loading = loading();
+    template("perf_builds_quick", &granted_rows(""));
+    // `perf_authz` exists only while the builds are recorded.
+    template(
+        "perf_builds_slow",
+        &granted_rows(
+            "IF to_regnamespace('perf_authz') IS NOT NULL THEN PERFORM pg_sleep(10); END IF;",
+        ),
+    );
+    let compared = |prefix: &str, revision: &str, base: &str| {
+        let mut settings = Settings {
+            known_timeout: Duration::from_secs(3),
+            ..settings(prefix, "", &[("twice", BUILT_TWICE)])
+        };
+        settings.server.template = revision.to_owned();
+        let base = Base {
+            template: base.to_owned(),
+            queries: settings.queries.clone(),
+            ratio: 1.2,
+            floor_ms: 5.0,
+        };
+        compare(&settings, &base, &Core).expect("the comparison runs")
+    };
+
+    let base_cut = compared("perf_base_cut", "perf_builds_quick", "perf_builds_slow");
+    let markdown = base_cut.markdown();
+    assert!(
+        broken(
+            finding(&base_cut.revision_report, "known query twice (single)"),
+            Assertion::NoRepeatedReachBuild,
+            "authz.granted_rows()"
+        ),
+        "{}",
+        base_cut.revision_report.markdown()
+    );
+    assert!(base_cut.added.is_empty(), "{markdown}");
+    assert!(
+        base_cut
+            .revision_report
+            .findings
+            .iter()
+            .all(|finding| finding.blamed.is_empty() && finding.nested.is_empty()),
+        "nothing is attributed"
+    );
+    assert_eq!(base_cut.uncompared().count(), Pass::ALL.len(), "{markdown}");
+
+    let revision_cut = compared("perf_revision_cut", "perf_builds_slow", "perf_builds_quick");
+    let markdown = revision_cut.markdown();
+    assert!(
+        revision_cut.added.iter().all(|finding| finding
+            .failures
+            .iter()
+            .all(|failure| failure.assertion == Assertion::Finishes
+                && failure.subject == "helper builds")),
+        "{markdown}"
+    );
+    assert!(!revision_cut.added.is_empty(), "{markdown}");
+    assert!(
+        revision_cut.cut_off.iter().all(|cut_off| cut_off.fails),
+        "{markdown}"
+    );
+}
+
+#[test]
+fn an_attribution_out_of_time_reports_what_it_measured() {
+    let _loading = loading();
+    let report = run(
+        &Settings {
+            attribution_budget: Duration::ZERO,
+            ..settings("perf_budget", &granted_rows(""), &[("twice", BUILT_TWICE)])
+        },
+        &Core,
+    )
+    .expect("the check runs");
+    let found = finding(&report, "known query twice (single)");
+    assert!(
+        broken(
+            found,
+            Assertion::NoRepeatedReachBuild,
+            "authz.granted_rows()"
+        ),
+        "{}",
+        report.markdown()
+    );
+    let unfinished = found
+        .and_then(|finding| finding.unfinished)
+        .expect("the budget ran out");
+    assert_eq!(unfinished.measured, 0);
+    assert!(unfinished.candidates > 0);
+    assert!(
+        report.markdown().contains(&format!(
+            "time budget after 0 of {} policies and views",
+            unfinished.candidates
+        )),
+        "{}",
+        report.markdown()
+    );
+}
+
+#[test]
+fn a_warm_up_is_cut_off_and_an_answer_may_time_out_late() {
+    let server = server("perf_cut_off");
+    let mut copy = server
+        .measurement_copy(&server.template, "perf_cut_off_measurement".to_owned())
+        .expect("the copy is created");
+    let mut connection = server.connect(copy.name()).expect("database connects");
+    connection
+        .client
+        .batch_execute("CREATE SEQUENCE runs; GRANT USAGE ON SEQUENCE runs TO anon")
+        .expect("the sequence is created");
+    let persona = Persona {
+        name: "anonymous".to_owned(),
+        settings: Vec::new(),
+    };
+    // A sequence keeps its value when a run is rolled back.
+    let answers = timing::rls(
+        &mut [Cell {
+            client: &mut connection.client,
+            persona: &persona,
+            statement: "SELECT pg_sleep(CASE WHEN nextval('runs') > 8 THEN 30 ELSE 0 END)",
+        }],
+        Duration::from_secs(1),
+    )
+    .expect("a late time-out is an answer");
+    assert_eq!(answers[0].outcome, Outcome::TimedOut);
+    assert_eq!(answers[0].rls, None);
+    assert!(answers[0].timed_out_ms.is_some_and(|after| after >= 1000.0));
+
+    let mut session = Session::new(connection, &[]).expect("the session opens");
+    let options = Options {
+        timeout: Some(Duration::from_secs(1)),
+        ..Options::default()
+    };
+    let warmed = session
+        .run(
+            &persona,
+            "SELECT 1",
+            &Options {
+                warm: Some("SELECT pg_sleep(30)"),
+                ..options.clone()
+            },
+        )
+        .expect("a cut-off is a measurement");
+    assert!(warmed.measurement.cancelled());
+    assert!(warmed.measurement.elapsed >= Duration::from_secs(1));
+    let next = session
+        .run(&persona, "SELECT 1", &options)
+        .expect("the session goes on");
+    assert!(!next.measurement.cancelled());
+    let expired = session
+        .run(
+            &persona,
+            "SELECT pg_sleep(30)",
+            &Options {
+                deadline: Some(Instant::now()),
+                ..Options::default()
+            },
+        )
+        .expect("a cut-off is a measurement");
+    assert!(expired.measurement.cancelled());
+    drop(session);
+    copy.remove().expect("the copy is removed");
 }

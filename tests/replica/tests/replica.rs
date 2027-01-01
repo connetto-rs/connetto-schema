@@ -396,6 +396,14 @@ fn sqlippy_reports_nothing() {
             constrainer.allow_table("nullable_unique_column", TargetName::new(stored, false));
         }
     }
+    // A trigger fills the times of a field claim, so pg2sqlite enforces the checks of its table with triggers, which SQLippy does not read
+    if held("field_claims").is_some() {
+        for column in ["table_schema", "table_name", "column_name"] {
+            for rule in ["unbounded_text_column", "empty_text_allowed"] {
+                constrainer.allow_column(rule, TargetName::new("field_claims_rls", false), column);
+            }
+        }
+    }
     // pg2sqlite queues every deferred check in one table, as wide as the widest check, so SQLite compiles each write faster
     let deferred_checks = || TargetName::new("pg2sqlite_deferred_checks", false);
     constrainer.allow_table("numbered_columns", deferred_checks());

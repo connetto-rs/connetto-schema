@@ -6498,7 +6498,8 @@ REVOKE ALL ON TABLE field_claims
   FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
 GRANT SELECT,
   INSERT (namespace_id, id, organization_namespace_id, organization_id, resource_namespace_id, resource_id, resource_kind,
-    user_id, installation_namespace_id, installation_id, table_schema, table_name, column_name, row_namespace_id, row_id),
+    user_id, installation_namespace_id, installation_id, table_schema, table_name, column_name, row_namespace_id, row_id,
+    started_at, expires_at),
   UPDATE (expires_at), DELETE
   ON field_claims TO authenticated, bot_installation, delegated;
 CREATE POLICY field_claims_select ON field_claims FOR SELECT TO authenticated, bot_installation, delegated

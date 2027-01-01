@@ -456,6 +456,15 @@ fn granted(root: &RootModel, role: &str, alias: &str) -> String {
     )
 }
 
+/// The condition keeping out the rows of organizations blocking the caller,
+/// their columns qualified by `alias`.
+fn unblocked(alias: &str) -> String {
+    format!(
+        "NOT (({alias}{}, {alias}{}) IN (SELECT * FROM authz.blocking_organizations()))",
+        ORGANIZATION[0], ORGANIZATION[1]
+    )
+}
+
 /// Whether `caller` holds a privilege on a table of `root`.
 fn reaches(root: &RootModel, caller: &str) -> bool {
     root.members.iter().any(|member| {
@@ -559,8 +568,10 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
             out,
             "  SELECT root.{namespace}, root.{id} FROM {table} root
   WHERE {}
+    AND {}
     AND {}",
             granted(root, "reader", "root."),
+            unblocked("root."),
             scope(&root.name.1, "read")
         );
     } else {
@@ -576,10 +587,12 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
                 format!(
                     "    SELECT {}::TEXT, root.{namespace}, root.{id} FROM {} root
     WHERE {}
+      AND {}
       AND {}",
                     literal(&relation(&carrier.name)),
                     relation(&carrier.name),
                     granted(carrier, "reader", "root."),
+                    unblocked("root."),
                     scope(&carrier.name.1, "read")
                 )
             })
@@ -593,7 +606,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
         reference.{} AS carrier_namespace_id, reference.{} AS carrier_id
       FROM {} reference JOIN {} target
         ON target.{} = reference.{} AND target.{} = reference.{}
-      WHERE NOT ((target.{}, target.{}) IN (SELECT * FROM authz.blocking_organizations()))",
+      WHERE {}",
                     literal(&relation(&carried.root)),
                     literal(&relation(&carrier.name)),
                     ident(&target.root_key[0]),
@@ -606,8 +619,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
                     ident(&carried.columns[0]),
                     ident(&target.root_key[1]),
                     ident(&carried.columns[1]),
-                    ORGANIZATION[0],
-                    ORGANIZATION[1],
+                    unblocked("target."),
                 )
             })
             .collect();
@@ -651,11 +663,13 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   WHERE root.{} IN {EDITABLE}
     AND {}
     AND {}
+    AND {}
 $$;",
         root.name.1,
         relation(&root.name),
         ident(&root.kind),
         granted(root, "writer", "root."),
+        unblocked("root."),
         scope(&root.name.1, "read")
     );
     owned_function(

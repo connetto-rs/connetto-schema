@@ -2,7 +2,7 @@
 SET search_path = public, test_tools;
 BEGIN;
 \ir ../fixture.sql
-SELECT plan(9);
+SELECT plan(15);
 
 SELECT pg_temp.provision('10000000-0000-7000-8000-000000000001', '10000000-0000-7000-8000-000000000002');
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000001');
@@ -71,6 +71,23 @@ RESET ROLE;
 SET ROLE delegated;
 SELECT throws_ok($query$SELECT 1 FROM authz.pending_invitations()$query$, '42501', NULL,
   'delegated callers cannot inspect pending invitations');
+
+-- An offline client names the namespace its installation owns.
+RESET ROLE;
+SELECT pg_temp.act('10000000-0000-7000-8000-000000000001');
+SELECT pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AS admin_namespace,
+  pg_temp.namespace_of('10000000-0000-7000-8000-000000000002') AS other_namespace \gset
+SELECT format($statement$INSERT INTO app_installations (namespace_id, id, app_namespace_id, app_id, organization_namespace_id, organization_id, accepted_version, owned_namespace_id)
+  VALUES (%1$L, %%L, %1$L, '80000000-0000-7000-8000-000000000001', %1$L, '20000000-0000-7000-8000-000000000001', 1, %%L)$statement$, :'admin_namespace') AS install \gset
+SET ROLE authenticated;
+SELECT lives_ok(format(:'install', '90000000-0000-7000-8000-000000000002', 'd0000000-0000-4000-8000-000000000002'), 'an admin installs an app with the namespace it chose');
+SELECT throws_ok(format(:'install', '90000000-0000-7000-8000-000000000003', :'other_namespace'), '23505', NULL, 'an installation cannot take a user''s namespace');
+SELECT throws_ok(format(:'install', '90000000-0000-7000-8000-000000000003', 'd0000000-0000-4000-8000-000000000002'), '23505', NULL, 'an installation cannot take another installation''s namespace');
+SELECT throws_ok($statement$UPDATE app_installations SET owned_namespace_id = 'd0000000-0000-4000-8000-000000000003'$statement$, '42501', NULL, 'an admin cannot change the namespace of an installation');
+RESET ROLE;
+SELECT results_eq($query$SELECT installation.owned_namespace_id FROM app_installations installation JOIN namespaces ON namespaces.id = installation.owned_namespace_id WHERE installation.id = '90000000-0000-7000-8000-000000000002'$query$,
+  $expected$VALUES ('d0000000-0000-4000-8000-000000000002'::uuid)$expected$, 'the chosen namespace is stored and created');
+SELECT is_empty($query$SELECT 1 FROM app_installations WHERE id = '90000000-0000-7000-8000-000000000003'$query$, 'a refused installation writes no row');
 
 SET CONSTRAINTS ALL IMMEDIATE;
 RESET ROLE;

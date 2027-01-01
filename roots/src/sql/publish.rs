@@ -16,7 +16,7 @@ const PLAN: &str = "public.connetto_publication";
 const FOLLOW: &str = "
     FOR used IN SELECT * FROM public.used_roots(namespaces[place], ids[place]) found ORDER BY found.namespace_id, found.id, found.outdated LOOP
       changed[place] := changed[place] OR used.outdated;
-      SELECT known.place INTO inner_place FROM unnest(namespaces, ids) WITH ORDINALITY known (namespace_id, id, place)
+      SELECT known.place::INTEGER INTO inner_place FROM unnest(namespaces, ids) WITH ORDINALITY known (namespace_id, id, place)
       WHERE known.namespace_id = used.namespace_id AND known.id = used.id;
       IF NOT FOUND THEN
         tables := tables || used.root_table;
@@ -501,9 +501,9 @@ DECLARE
   tables TEXT[] := ARRAY[published_table];
   namespaces UUID[] := ARRAY[published_namespace_id];
   ids UUID[] := ARRAY[published_id];
-  changed BOOLEAN[] := '{{}}';
-  outers INTEGER[] := '{{}}';
-  inners INTEGER[] := '{{}}';
+  changed BOOLEAN[] := '{{}}'::BOOLEAN[];
+  outers INTEGER[] := '{{}}'::INTEGER[];
+  inners INTEGER[] := '{{}}'::INTEGER[];
   place INTEGER := 1;
   waiting INTEGER[];
   ready INTEGER[];{used_record}

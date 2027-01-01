@@ -203,14 +203,12 @@ pub(super) fn park(
     })?;
     let table = relation(&member.name);
     let name = ident(column);
-    let (parked, held) = if data_type.eq_ignore_ascii_case("BIGINT") {
-        ("highest + parked.place".to_owned(), format!("ours.{name}"))
+    let (parked, widened) = if data_type.eq_ignore_ascii_case("BIGINT") {
+        ("highest + parked.place".to_owned(), "")
     } else {
-        (
-            format!("(highest + parked.place)::{data_type}"),
-            format!("ours.{name}::BIGINT"),
-        )
+        (format!("(highest + parked.place)::{data_type}"), "::BIGINT")
     };
+    let held = format!("ours.{name}{widened}");
     let rest: Vec<String> = member
         .rest
         .iter()
@@ -230,7 +228,7 @@ pub(super) fn park(
         .collect();
     Some(format!(
         "  IF NOT changed THEN
-    SELECT greatest((SELECT max(ours.{name}) FROM {table} ours WHERE {}), (SELECT max(theirs.{name}) FROM {table} theirs WHERE {})) INTO highest;
+    highest := greatest((SELECT max(ours.{name}) FROM {table} ours WHERE {}), (SELECT max(theirs.{name}) FROM {table} theirs WHERE {})){widened};
     UPDATE {table} ours SET {name} = {parked}
     FROM (SELECT {rest}, row_number() OVER (ORDER BY {rest}) AS place FROM {table} ours, {table} theirs, {table} base WHERE {joined}
       AND {} AND {waiting}) parked

@@ -66,7 +66,7 @@ for major in "$@"; do
 
   psql -d postgres -c 'CREATE DATABASE schema_roots_tests TEMPLATE schema_template'
   psql -d schema_roots_tests -f /schema/roots/fixture/up.sql -f /schema/roots/fixture/generated.sql
-  roots=()
+  roots=(/schema/tests/behaviour/plpgsql_check.sql)
   for file in "$root"/tests/roots/*.sql; do
     roots+=("/schema/${file#"$root"/}")
   done

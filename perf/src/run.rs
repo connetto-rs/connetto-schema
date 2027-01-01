@@ -155,7 +155,7 @@ impl<'a> Databases<'a> {
                     // A policy whose subplan outgrows a hash still has to finish here to be measured.
                     client.batch_execute("SET work_mem = '512MB'")?;
                     catalog.snapshot(client, personas)?;
-                    client.batch_execute("VACUUM (FREEZE, ANALYZE)")?;
+                    database::freeze_and_analyze(client)?;
                     client.batch_execute(&format!(
                         "ALTER DATABASE {} IS_TEMPLATE true",
                         database::quote(&database)
@@ -518,23 +518,9 @@ fn draws_known_anchors(query: &Query, anchors: &[Anchor]) -> bool {
 fn note_sampling(server: &Server, report: &mut Report) -> Result<(), Error> {
     for pass in Pass::ALL {
         let mut connection = server.connect(&server.database(pass))?;
-        let sampled: bool = connection.client.query_one(
-            "SELECT EXISTS (
-               SELECT FROM pg_class relation
-               JOIN pg_namespace namespace ON namespace.oid = relation.relnamespace
-               WHERE relation.relkind = 'r'
-                 AND namespace.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
-                 AND relation.reltuples > 300 * (
-                   SELECT max(coalesce(nullif(attribute.attstattarget, -1), current_setting('default_statistics_target')::integer))
-                   FROM pg_attribute attribute
-                   WHERE attribute.attrelid = relation.oid AND attribute.attnum > 0 AND NOT attribute.attisdropped
-                 )
-             )",
-            &[],
-        )?.get(0);
-        if sampled {
+        if database::sampled(&mut connection.client)? {
             report.notes.push(
-                "`ANALYZE` samples tables larger than 300 times their statistics target, so finding identities may vary between runs.".to_owned(),
+                "`ANALYZE` samples tables larger than 3 million rows, so finding identities may vary between runs.".to_owned(),
             );
             break;
         }

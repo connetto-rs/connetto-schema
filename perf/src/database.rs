@@ -330,7 +330,7 @@ fn write(
         past = literal(PAST),
     ))?;
     transaction.commit()?;
-    client.batch_execute("ANALYZE")?;
+    analyze(client, "ANALYZE")?;
     let (further_personas, further_anchors) =
         progress::timed(format_args!("populated the {} data", pass.name()), || {
             extension.populate(pass, generator, client)
@@ -341,10 +341,87 @@ fn write(
     record(client, &personas, &anchors)?;
     progress::timed(
         format_args!("froze and analyzed the {} data", pass.name()),
-        || client.batch_execute("VACUUM (FREEZE, ANALYZE)"),
+        || freeze_and_analyze(client),
     )?;
     disable_maintenance(client)?;
     Ok(())
+}
+
+const ROWS_PER_TARGET: i64 = 300;
+const HIGHEST_TARGET: i64 = 10_000;
+
+/// Freezes and analyzes every table, as [`analyze`] does.
+///
+/// # Errors
+///
+/// Returns the error of the server.
+pub(crate) fn freeze_and_analyze(client: &mut Client) -> Result<(), Error> {
+    analyze(client, "VACUUM (FREEZE, ANALYZE)")
+}
+
+/// Runs `command`, reading every table of up to 3 million rows whole so that
+/// the same rows always give the same statistics.
+///
+/// PostgreSQL reads 300 blocks and keeps 300 rows per unit of the highest
+/// statistics target of a table. Raising the target of one column therefore
+/// widens the sample while the other columns keep their detail. The target is
+/// restored afterwards, so a copy of the database loads at the usual cost.
+fn analyze(client: &mut Client, command: &str) -> Result<(), Error> {
+    let mut raise = String::new();
+    let mut restore = String::new();
+    for table in client.query(
+        "SELECT class.oid::regclass::text, quote_ident((array_agg(attribute.attname ORDER BY attribute.attnum))[1]),
+           (array_agg(coalesce(attribute.attstattarget::integer, -1) ORDER BY attribute.attnum))[1],
+           max(coalesce(nullif(attribute.attstattarget::integer, -1), current_setting('default_statistics_target')::integer))::bigint,
+           pg_relation_size(class.oid) / current_setting('block_size')::bigint
+         FROM pg_class class
+         JOIN pg_namespace namespace ON namespace.oid = class.relnamespace
+         JOIN pg_attribute attribute ON attribute.attrelid = class.oid
+         WHERE class.relkind = 'r'
+           AND namespace.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
+           AND attribute.attnum > 0 AND NOT attribute.attisdropped AND attribute.attgenerated <> 'v'
+         GROUP BY class.oid",
+        &[],
+    )? {
+        let (relation, column): (String, String) = (table.get(0), table.get(1));
+        let (own, highest, blocks): (i32, i64, i64) = (table.get(2), table.get(3), table.get(4));
+        let rows: i64 = client
+            .query_one(&format!("SELECT count(*) FROM {relation}"), &[])?
+            .get(0);
+        let needed = (rows.max(blocks) + ROWS_PER_TARGET - 1) / ROWS_PER_TARGET;
+        if needed > highest && needed <= HIGHEST_TARGET {
+            for (statements, target) in [(&mut raise, needed), (&mut restore, own.into())] {
+                let _ = write!(
+                    statements,
+                    "ALTER TABLE {relation} ALTER COLUMN {column} SET STATISTICS {target};"
+                );
+            }
+        }
+    }
+    client.batch_execute(&raise)?;
+    client.batch_execute(command)?;
+    client.batch_execute(&restore)?;
+    Ok(())
+}
+
+/// Whether a table is too large for [`analyze`] to read whole.
+///
+/// # Errors
+///
+/// Returns the error of the server.
+pub(crate) fn sampled(client: &mut Client) -> Result<bool, Error> {
+    Ok(client
+        .query_one(
+            "SELECT EXISTS (
+               SELECT FROM pg_class class
+               JOIN pg_namespace namespace ON namespace.oid = class.relnamespace
+               WHERE class.relkind = 'r'
+                 AND namespace.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
+                 AND greatest(class.reltuples, class.relpages) > $1::bigint
+             )",
+            &[&(ROWS_PER_TARGET * HIGHEST_TARGET)],
+        )?
+        .get(0))
 }
 
 fn disable_maintenance(client: &mut Client) -> Result<(), Error> {

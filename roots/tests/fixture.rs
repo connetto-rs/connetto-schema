@@ -280,6 +280,21 @@ fn the_requests_are_in_the_server_only_document() -> Result<(), Box<dyn Error>> 
         BTreeSet::from(
             [
                 "check_claimed_field",
+                "held_baking_recipes",
+                "held_baking_recipes_conflicts",
+                "held_parameter_choices",
+                "held_parameter_choices_conflicts",
+                "held_parameters",
+                "held_parameters_conflicts",
+                "held_recipe_parameters",
+                "held_recipe_parameters_conflicts",
+                "held_recipe_step_orders",
+                "held_recipe_step_recipes",
+                "held_recipe_step_recipes_conflicts",
+                "held_recipe_steps",
+                "held_recipe_steps_conflicts",
+                "held_recipes",
+                "held_recipes_conflicts",
                 "known_parameter_choices",
                 "known_parameters",
                 "known_recipe_parameters",
@@ -398,6 +413,42 @@ fn references_reach_across_roots() -> Result<(), Box<dyn Error>> {
     fixture.apply(
         &(fs::read_to_string(helpers)? + &fs::read_to_string(directory().join("menus_check.sql"))?),
     )?;
+    lease.close()?;
+    Ok(())
+}
+
+/// A claim on either owner refuses to move a row between two, and two tables
+/// of one name cannot share the function that checks it.
+#[test]
+fn a_held_owner_neither_loses_nor_gains_a_row() -> Result<(), Box<dyn Error>> {
+    let pool = pool();
+    let lease = pool.lease()?;
+    lease
+        .create_database()?
+        .apply(&(bootstrap()? + &reader_bootstrap()))?;
+    let fixture = fixture(&lease)?;
+    fixture.apply(&fs::read_to_string(directory().join("shelves.sql"))?)?;
+    let generated = generate(&fixture.read(SCHEMAS)?, &declarations())?;
+    fixture.apply(&generated.roots)?;
+    let helpers = directory().join("../../tests/fixture.sql");
+    fixture.apply(
+        &(fs::read_to_string(helpers)?
+            + &fs::read_to_string(directory().join("shelves_check.sql"))?),
+    )?;
+    fixture.apply(
+        r#"CREATE SCHEMA "Menus";
+        CREATE TABLE "Menus".shelves (namespace_id UUID, id UUID, kitchen_namespace_id UUID, kitchen_id UUID,
+          PRIMARY KEY (namespace_id, id),
+          FOREIGN KEY (kitchen_namespace_id, kitchen_id) REFERENCES kitchens (namespace_id, id) ON DELETE CASCADE);
+        GRANT INSERT ON "Menus".shelves TO authenticated"#,
+    )?;
+    let schemas = SCHEMAS.iter().copied().chain(["Menus"]);
+    assert_eq!(
+        check(&fixture.read(schemas)?, &declarations())?,
+        [Finding::SameName {
+            name: "shelves".to_owned()
+        }]
+    );
     lease.close()?;
     Ok(())
 }

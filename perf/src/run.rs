@@ -76,6 +76,10 @@ struct Databases<'a> {
     /// The copy of each pass and form that measurements share until a write
     /// leaves dead tuples in it, since every measurement rolls back.
     copies: BTreeMap<(Pass, Form), MeasurementDatabase>,
+    /// The side whose statistics of tables too large to read whole are shared.
+    statistics: Option<Server>,
+    /// The statistics of such tables the sides do not share.
+    sampled: Vec<String>,
 }
 
 impl<'a> Databases<'a> {
@@ -102,6 +106,8 @@ impl<'a> Databases<'a> {
             catalogs: BTreeMap::new(),
             comparators: BTreeSet::new(),
             copies: BTreeMap::new(),
+            statistics: None,
+            sampled: Vec::new(),
         })
     }
 
@@ -146,6 +152,8 @@ impl<'a> Databases<'a> {
             let personas = &self.personas[&pass];
             let server = &self.server;
             let database = server.database(pass);
+            let statistics = self.statistics.as_ref();
+            let sampled = &mut self.sampled;
             let catalog = progress::timed(
                 format_args!("snapshotted the reach of {database}"),
                 || -> Result<Catalog, Error> {
@@ -156,6 +164,14 @@ impl<'a> Databases<'a> {
                     client.batch_execute("SET work_mem = '512MB'")?;
                     catalog.snapshot(client, personas)?;
                     database::freeze_and_analyze(client)?;
+                    if let Some(source) = statistics {
+                        let mut source = source.connect(&source.database(pass))?;
+                        sampled.extend(
+                            database::share_statistics(&mut source.client, client)?
+                                .into_iter()
+                                .map(|name| format!("{name} on {}", pass.name())),
+                        );
+                    }
                     client.batch_execute(&format!(
                         "ALTER DATABASE {} IS_TEMPLATE true",
                         database::quote(&database)
@@ -489,6 +505,11 @@ pub fn compare(
     progress::timed("measured the known queries on the base revision", || {
         known(&mut before, &|_, _| false)
     })?;
+    // The revision takes its statistics from these, so they have to be final.
+    for pass in Pass::ALL {
+        before.databases.catalog(pass)?;
+    }
+    revision.databases.statistics = Some(before.databases.server.clone());
     progress::timed("measured the known queries", || {
         known(&mut revision, &|source, failure| {
             !before.report.breaks(source, failure)
@@ -502,7 +523,10 @@ pub fn compare(
         note_sampling(&side.databases.server, &mut side.report)?;
     }
     let [revision, before] = sides;
-    Ok(Comparison::new(revision.report, before.report, base))
+    Ok(Comparison {
+        sampled: std::mem::take(&mut revision.databases.sampled),
+        ..Comparison::new(revision.report, before.report, base)
+    })
 }
 
 /// Whether `query` names only anchors the generator writes.
@@ -518,7 +542,7 @@ fn draws_known_anchors(query: &Query, anchors: &[Anchor]) -> bool {
 fn note_sampling(server: &Server, report: &mut Report) -> Result<(), Error> {
     for pass in Pass::ALL {
         let mut connection = server.connect(&server.database(pass))?;
-        if database::sampled(&mut connection.client)? {
+        if !database::sampled(&mut connection.client)?.is_empty() {
             report.notes.push(
                 "`ANALYZE` samples tables larger than 3 million rows, so finding identities may vary between runs.".to_owned(),
             );

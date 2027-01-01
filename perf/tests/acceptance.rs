@@ -361,6 +361,118 @@ fn both_sides_of_a_comparison_hold_the_same_statistics_of_a_large_table() {
     }
 }
 
+/// Populates a table `ANALYZE` cannot read whole, with a column whose values
+/// differ on the base side and one the base side lacks.
+struct Oversized;
+
+impl Extension for Oversized {
+    fn organizations(&self, _: Pass, _: &[Organization], _: &mut Batch) {}
+
+    fn finish(&self, _: Pass, _: &Generator, _: &mut Batch) -> (Vec<Persona>, Vec<Anchor>) {
+        (Vec::new(), Vec::new())
+    }
+
+    fn populate(
+        &self,
+        pass: Pass,
+        _: &Generator,
+        client: &mut Client,
+    ) -> Result<(Vec<Persona>, Vec<Anchor>), Error> {
+        if pass == Pass::Reach {
+            let compared: bool = client
+                .query_one("SELECT current_database() LIKE '%\\_compared\\_%'", &[])?
+                .get(0);
+            client.batch_execute(&format!(
+                "CREATE TABLE oversized (id INTEGER, value INTEGER, tags INTEGER[], note TEXT, changed INTEGER);
+                 INSERT INTO oversized SELECT id, hashint4(id) % 100000, ARRAY[id % 5, id % 11],
+                     CASE WHEN id % 3 = 0 THEN 'N' || id END, {}
+                   FROM generate_series(1, 3100000) id;
+                 CREATE INDEX oversized_lower ON oversized (lower(note)) WHERE id > 1000;",
+                if compared { 1 } else { 2 }
+            ))?;
+            if !compared {
+                client.batch_execute("ALTER TABLE oversized ADD COLUMN added INTEGER DEFAULT 3")?;
+            }
+        }
+        Ok((Vec::new(), Vec::new()))
+    }
+}
+
+#[test]
+fn sides_share_the_sampled_statistics_of_equal_columns_only() {
+    let _loading = loading();
+    let settings = settings("perf_oversized", "", &[("point", POINT_READ)]);
+    let base = Base {
+        template: settings.server.template.clone(),
+        queries: settings.queries.clone(),
+        ratio: 1.2,
+        floor_ms: 5.0,
+    };
+    let comparison = compare(&settings, &base, &Oversized).expect("the comparison runs");
+    assert_eq!(
+        comparison.sampled,
+        [
+            "public.oversized.added on reach",
+            "public.oversized.changed on reach"
+        ]
+    );
+    assert!(comparison.markdown().contains("public.oversized.changed"));
+    let earlier = server("perf_oversized_compared");
+    let statistics = |database: &str| -> Vec<(String, String)> {
+        settings
+            .server
+            .connect(database)
+            .expect("database connects")
+            .client
+            .query(
+                "SELECT tablename || '.' || attname, row_to_json(statistics)::text
+                 FROM pg_stats statistics WHERE tablename LIKE 'oversized%'
+                 UNION ALL
+                 SELECT relname, concat_ws(' ', relpages, reltuples, relallvisible)
+                 FROM pg_class WHERE relname = 'oversized_lower'
+                 ORDER BY 1",
+                &[],
+            )
+            .expect("statistics load")
+            .iter()
+            .map(|row| (row.get(0), row.get(1)))
+            .collect()
+    };
+    for (current, before) in [
+        (
+            settings.server.database(Pass::Reach),
+            earlier.database(Pass::Reach),
+        ),
+        (
+            settings.server.comparator(Pass::Reach),
+            earlier.comparator(Pass::Reach),
+        ),
+    ] {
+        let (current, before) = (statistics(&current), statistics(&before));
+        let shared: Vec<_> = current
+            .iter()
+            .filter(|column| before.contains(column))
+            .map(|(name, _)| name.as_str())
+            .collect();
+        assert_eq!(
+            shared,
+            [
+                "oversized.id",
+                "oversized.note",
+                "oversized.tags",
+                "oversized.value",
+                "oversized_lower",
+                "oversized_lower.lower"
+            ]
+        );
+        let (_, changed) = current
+            .iter()
+            .find(|(name, _)| name == "oversized.changed")
+            .expect("the changed column has statistics");
+        assert!(changed.contains(r#""most_common_vals":[2]"#), "{changed}");
+    }
+}
+
 #[test]
 fn views_of_an_extension_are_left_out_and_keyless_views_of_the_schema_refused() {
     let _loading = loading();

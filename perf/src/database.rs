@@ -11,7 +11,7 @@ use std::{
 };
 
 use parking_lot::Mutex;
-use postgres::{Client, Config, NoTls};
+use postgres::{Client, Config, NoTls, Transaction};
 
 use crate::{
     error::Error,
@@ -404,24 +404,224 @@ fn analyze(client: &mut Client, command: &str) -> Result<(), Error> {
     Ok(())
 }
 
-/// Whether a table is too large for [`analyze`] to read whole.
+/// The tables too large for [`analyze`] to read whole.
 ///
 /// # Errors
 ///
 /// Returns the error of the server.
-pub(crate) fn sampled(client: &mut Client) -> Result<bool, Error> {
+pub(crate) fn sampled(client: &mut Client) -> Result<Vec<String>, Error> {
     Ok(client
-        .query_one(
-            "SELECT EXISTS (
-               SELECT FROM pg_class class
-               JOIN pg_namespace namespace ON namespace.oid = class.relnamespace
-               WHERE class.relkind = 'r'
-                 AND namespace.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
-                 AND greatest(class.reltuples, class.relpages) > $1::bigint
-             )",
+        .query(
+            "SELECT format('%I.%I', namespace.nspname, class.relname)
+             FROM pg_class class
+             JOIN pg_namespace namespace ON namespace.oid = class.relnamespace
+             WHERE class.relkind = 'r'
+               AND namespace.nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
+               AND greatest(class.reltuples, class.relpages) > $1::bigint
+             ORDER BY 1",
             &[&(ROWS_PER_TARGET * HIGHEST_TARGET)],
         )?
-        .get(0))
+        .iter()
+        .map(|row| row.get(0))
+        .collect())
+}
+
+/// Gives each [`sampled`] table of `target` the statistics `source` holds of
+/// the same values, and returns the names of those it could not share.
+///
+/// # Errors
+///
+/// Returns the error of either server.
+pub(crate) fn share_statistics(
+    source: &mut Client,
+    target: &mut Client,
+) -> Result<Vec<String>, Error> {
+    let version: i32 = target
+        .query_one("SELECT current_setting('server_version_num')::integer", &[])?
+        .get(0);
+    let mut apart = Vec::new();
+    for table in sampled(target)? {
+        let held = Statistic::read(target, &table)?;
+        // PostgreSQL restores statistics from version 18.
+        let mut shared = if version < 180_000 {
+            Vec::new()
+        } else {
+            Statistic::read(source, &table)?
+        };
+        shared.retain(|statistic| held.contains(statistic));
+        let equal = if shared.is_empty() {
+            Vec::new()
+        } else {
+            let before = fingerprints(source, &table, &shared)?;
+            let after = fingerprints(target, &table, &shared)?;
+            // The first fingerprint is the row count, which every statistic depends on.
+            let rows = before[0] == after[0];
+            before[1..]
+                .iter()
+                .zip(&after[1..])
+                .map(|(before, after)| rows && before == after)
+                .collect()
+        };
+        let mut transaction = target.transaction()?;
+        let mut restored = Vec::new();
+        for (statistic, equal) in shared.iter().zip(equal) {
+            if equal && statistic.restore(source, &mut transaction)? {
+                restored.push(statistic);
+            }
+        }
+        if version >= 180_000 {
+            restore_sizes(source, &mut transaction, &table)?;
+        }
+        transaction.commit()?;
+        apart.extend(
+            held.iter()
+                .filter(|statistic| !restored.contains(statistic))
+                .map(|statistic| format!("{}.{}", statistic.relation, statistic.column)),
+        );
+        for row in target.query(
+            "SELECT format('%I.%I', namespace.nspname, extended.stxname)
+             FROM pg_statistic_ext extended
+             JOIN pg_namespace namespace ON namespace.oid = extended.stxnamespace
+             WHERE extended.stxrelid = to_regclass($1) ORDER BY 1",
+            &[&table],
+        )? {
+            apart.push(row.get(0));
+        }
+    }
+    Ok(apart)
+}
+
+/// What the planner knows of a column, or of an expression an index computes.
+#[derive(PartialEq, Eq)]
+struct Statistic {
+    /// The table or index that holds it.
+    relation: String,
+    column: String,
+    data_type: String,
+    /// The value in terms of a row of the table.
+    expression: String,
+    /// The rows it covers.
+    predicate: String,
+}
+
+impl Statistic {
+    /// The statistics of `table` and its indexes, none when it is missing.
+    fn read(client: &mut Client, table: &str) -> Result<Vec<Self>, Error> {
+        Ok(client
+            .query(
+                "SELECT format('%I.%I', namespace.nspname, class.relname), quote_ident(attribute.attname),
+                   format_type(attribute.atttypid, attribute.atttypmod),
+                   CASE WHEN item.indexrelid IS NULL THEN quote_ident(attribute.attname)
+                     ELSE pg_get_indexdef(class.oid, attribute.attnum, false) END,
+                   coalesce(pg_get_expr(item.indpred, item.indrelid), 'true')
+                 FROM pg_class class
+                 JOIN pg_namespace namespace ON namespace.oid = class.relnamespace
+                 LEFT JOIN pg_index item ON item.indexrelid = class.oid
+                 JOIN pg_attribute attribute ON attribute.attrelid = class.oid
+                 WHERE to_regclass($1) IN (class.oid, item.indrelid)
+                   AND attribute.attnum > 0 AND NOT attribute.attisdropped AND attribute.attgenerated <> 'v'
+                   AND (item.indexrelid IS NULL OR item.indkey[attribute.attnum - 1] = 0)
+                 ORDER BY 1, 2",
+                &[&table],
+            )?
+            .iter()
+            .map(|row| Self {
+                relation: row.get(0),
+                column: row.get(1),
+                data_type: row.get(2),
+                expression: row.get(3),
+                predicate: row.get(4),
+            })
+            .collect())
+    }
+
+    /// Replaces this statistic in `target` with that of `source`, and returns
+    /// whether the server took all of it.
+    fn restore(&self, source: &mut Client, target: &mut Transaction<'_>) -> Result<bool, Error> {
+        let statements = source.query_opt(
+            "SELECT format('SELECT pg_clear_attribute_stats(%L, %L, %L, false)', schemaname, tablename, attname),
+               format('SELECT pg_restore_attribute_stats(
+                 ''schemaname'', %L, ''relname'', %L, ''attname'', %L, ''inherited'', false,
+                 ''null_frac'', %L::real, ''avg_width'', %L::integer, ''n_distinct'', %L::real,
+                 ''most_common_vals'', %L::text, ''most_common_freqs'', %L::real[],
+                 ''histogram_bounds'', %L::text, ''correlation'', %L::real,
+                 ''most_common_elems'', %L::text, ''most_common_elem_freqs'', %L::real[],
+                 ''elem_count_histogram'', %L::real[], ''range_length_histogram'', %L::text,
+                 ''range_empty_frac'', %L::real, ''range_bounds_histogram'', %L::text)',
+                 schemaname, tablename, attname, null_frac, avg_width, n_distinct,
+                 most_common_vals, most_common_freqs, histogram_bounds, correlation,
+                 most_common_elems, most_common_elem_freqs, elem_count_histogram,
+                 range_length_histogram, range_empty_frac, range_bounds_histogram)
+             FROM pg_stats
+             WHERE format('%I.%I', schemaname, tablename) = $1 AND quote_ident(attname) = $2 AND NOT inherited",
+            &[&self.relation, &self.column],
+        )?;
+        let Some(statements) = statements else {
+            return Ok(false);
+        };
+        let mut savepoint = target.transaction()?;
+        savepoint.batch_execute(statements.get(0))?;
+        let whole = savepoint
+            .query_one(statements.get::<_, &str>(1), &[])?
+            .get(0);
+        if whole {
+            savepoint.commit()?;
+        } else {
+            savepoint.rollback()?;
+        }
+        Ok(whole)
+    }
+}
+
+/// The row count of `table`, then a digest of the values each of `statistics`
+/// describes, in any order of the rows.
+fn fingerprints(
+    client: &mut Client,
+    table: &str,
+    statistics: &[Statistic],
+) -> Result<Vec<Option<String>>, Error> {
+    let mut query = "SELECT count(*)::text".to_owned();
+    for statistic in statistics {
+        let _ = write!(
+            query,
+            ", sum(hashtextextended(({})::text, 0)::numeric) FILTER (WHERE {})::text",
+            statistic.expression, statistic.predicate
+        );
+    }
+    let _ = write!(query, " FROM {table}");
+    let row = client.query_one(&query, &[])?;
+    Ok((0..row.len()).map(|position| row.get(position)).collect())
+}
+
+/// Gives `table` and its indexes the row and page estimates of `source` where
+/// both files have the same size.
+fn restore_sizes(
+    source: &mut Client,
+    target: &mut Transaction<'_>,
+    table: &str,
+) -> Result<(), Error> {
+    for row in source.query(
+        "SELECT format('%I.%I', namespace.nspname, class.relname), pg_relation_size(class.oid),
+           format('SELECT pg_restore_relation_stats(
+             ''schemaname'', %L, ''relname'', %L, ''relpages'', %L::integer, ''reltuples'', %L::real,
+             ''relallvisible'', %L::integer, ''relallfrozen'', %L::integer)',
+             namespace.nspname, class.relname, class.relpages, class.reltuples,
+             class.relallvisible, class.relallfrozen)
+         FROM pg_class class
+         JOIN pg_namespace namespace ON namespace.oid = class.relnamespace
+         LEFT JOIN pg_index item ON item.indexrelid = class.oid
+         WHERE to_regclass($1) IN (class.oid, item.indrelid)",
+        &[&table],
+    )? {
+        let (relation, size): (String, i64) = (row.get(0), row.get(1));
+        let held: Option<i64> = target
+            .query_one("SELECT pg_relation_size(to_regclass($1))", &[&relation])?
+            .get(0);
+        if held == Some(size) {
+            target.batch_execute(row.get(2))?;
+        }
+    }
+    Ok(())
 }
 
 fn disable_maintenance(client: &mut Client) -> Result<(), Error> {

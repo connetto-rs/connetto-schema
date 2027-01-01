@@ -119,8 +119,9 @@ pub enum Finding {
         /// The declared table.
         root: String,
     },
-    /// Two roots of different schemas hold the same table name, which the
-    /// requests and the scopes of an installation cannot tell apart.
+    /// Two roots, or two tables callers write under an ownable or a fork, have
+    /// one name in different schemas. The requests, the scopes of an
+    /// installation and the checks of edit claims cannot tell them apart.
     SameName {
         /// The name.
         name: String,
@@ -298,7 +299,7 @@ impl fmt::Display for Finding {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::MissingRoot { root } => write!(formatter, "the root {root} is no table"),
-            Self::SameName { name } => write!(formatter, "several roots are named {name}"),
+            Self::SameName { name } => write!(formatter, "several tables are named {name}"),
             Self::IncompleteRoot { root, missing } => {
                 write!(formatter, "the root {root} lacks {missing}")
             }
@@ -444,6 +445,7 @@ fn read(
     let (model, mut findings) = model::read(database, declarations)?;
     findings.extend(sql::long_names(&model.roots));
     findings.extend(sql::repeated_conflict_columns(&model.roots));
+    findings.extend(sql::claims::names(&model));
     let mut names: Vec<&str> = declarations
         .roots
         .iter()
@@ -478,7 +480,10 @@ fn read(
 /// with the conflict tables it creates. The tables of
 /// [`Declarations::with_unowned`] stay out. Each of their columns of type
 /// `authz.co_edited_text` goes to `co_edited_columns`, and a trigger on
-/// `field_claims` refuses a claim on a field outside the claimed resource.
+/// `field_claims` refuses a claim on a field outside the claimed resource. A
+/// trigger on each of those tables refuses with `55006` what callers write
+/// under an ownable or a fork another editor holds, except in the columns of
+/// that type.
 ///
 /// # Errors
 ///

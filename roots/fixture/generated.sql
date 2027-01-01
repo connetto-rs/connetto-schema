@@ -949,3 +949,361 @@ $$;
 REVOKE EXECUTE ON FUNCTION authz_write.check_claimed_field() FROM PUBLIC, authenticated;
 CREATE TRIGGER field_claims_check_field BEFORE INSERT ON public.field_claims
   FOR EACH ROW EXECUTE FUNCTION authz_write.check_claimed_field();
+
+-- Refuses a write under an ownable or a fork another editor holds.
+-- It reads every claim, as an app whose list leaves out the claims is refused too.
+CREATE FUNCTION authz_write.held_baking_recipes() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.edit_claims claim
+      WHERE claim.resource_namespace_id = NEW.namespace_id AND claim.resource_id = NEW.id AND claim.holding AND claim.expires_at > now()
+        AND (claim.user_id IS DISTINCT FROM authz.user_id()
+          OR claim.installation_namespace_id IS DISTINCT FROM authz.acting_installation_namespace_id()
+          OR claim.installation_id IS DISTINCT FROM authz.acting_installation_id())) THEN
+    RAISE EXCEPTION 'another editor holds this resource' USING ERRCODE = 'object_in_use';
+  END IF;
+  RETURN NULL;
+END
+$$;
+ALTER FUNCTION authz_write.held_baking_recipes() OWNER TO authz_writer;
+REVOKE EXECUTE ON FUNCTION authz_write.held_baking_recipes() FROM PUBLIC;
+CREATE TRIGGER baking_recipes_held AFTER INSERT ON public.baking_recipes
+  FOR EACH ROW WHEN (current_user IN ('authenticated', 'bot_installation', 'delegated')) EXECUTE FUNCTION authz_write.held_baking_recipes();
+CREATE TRIGGER baking_recipes_update_held AFTER UPDATE ON public.baking_recipes
+  FOR EACH ROW WHEN (current_user IN ('authenticated', 'bot_installation', 'delegated')
+    AND (OLD.oven_temperature, OLD.oven_humidity) IS DISTINCT FROM (NEW.oven_temperature, NEW.oven_humidity))
+  EXECUTE FUNCTION authz_write.held_baking_recipes();
+
+-- Refuses a write under an ownable or a fork another editor holds.
+-- It reads every claim, as an app whose list leaves out the claims is refused too.
+CREATE FUNCTION authz_write.held_baking_recipes_conflicts() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.edit_claims claim
+      WHERE claim.resource_namespace_id = OLD.namespace_id AND claim.resource_id = OLD.id AND claim.holding AND claim.expires_at > now()
+        AND (claim.user_id IS DISTINCT FROM authz.user_id()
+          OR claim.installation_namespace_id IS DISTINCT FROM authz.acting_installation_namespace_id()
+          OR claim.installation_id IS DISTINCT FROM authz.acting_installation_id())) THEN
+    RAISE EXCEPTION 'another editor holds this resource' USING ERRCODE = 'object_in_use';
+  END IF;
+  RETURN NULL;
+END
+$$;
+ALTER FUNCTION authz_write.held_baking_recipes_conflicts() OWNER TO authz_writer;
+REVOKE EXECUTE ON FUNCTION authz_write.held_baking_recipes_conflicts() FROM PUBLIC;
+CREATE TRIGGER baking_recipes_conflicts_held AFTER DELETE ON public.baking_recipes_conflicts
+  FOR EACH ROW WHEN (current_user IN ('authenticated', 'bot_installation', 'delegated')) EXECUTE FUNCTION authz_write.held_baking_recipes_conflicts();
+
+-- Refuses a write under an ownable or a fork another editor holds.
+-- It reads every claim, as an app whose list leaves out the claims is refused too.
+CREATE FUNCTION authz_write.held_parameter_choices() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  IF (TG_OP = 'DELETE' AND EXISTS (SELECT 1 FROM public.edit_claims claim
+      WHERE claim.resource_namespace_id = OLD.owner_namespace_id AND claim.resource_id = OLD.owner_id AND claim.holding AND claim.expires_at > now()
+        AND (claim.user_id IS DISTINCT FROM authz.user_id()
+          OR claim.installation_namespace_id IS DISTINCT FROM authz.acting_installation_namespace_id()
+          OR claim.installation_id IS DISTINCT FROM authz.acting_installation_id())))
+    OR (TG_OP <> 'DELETE' AND EXISTS (SELECT 1 FROM public.edit_claims claim
+      WHERE claim.resource_namespace_id = NEW.owner_namespace_id AND claim.resource_id = NEW.owner_id AND claim.holding AND claim.expires_at > now()
+        AND (claim.user_id IS DISTINCT FROM authz.user_id()
+          OR claim.installation_namespace_id IS DISTINCT FROM authz.acting_installation_namespace_id()
+          OR claim.installation_id IS DISTINCT FROM authz.acting_installation_id()))) THEN
+    RAISE EXCEPTION 'another editor holds this resource' USING ERRCODE = 'object_in_use';
+  END IF;
+  RETURN NULL;
+END
+$$;
+ALTER FUNCTION authz_write.held_parameter_choices() OWNER TO authz_writer;
+REVOKE EXECUTE ON FUNCTION authz_write.held_parameter_choices() FROM PUBLIC;
+CREATE TRIGGER parameter_choices_held AFTER INSERT OR DELETE ON public.parameter_choices
+  FOR EACH ROW WHEN (current_user IN ('authenticated', 'bot_installation', 'delegated')) EXECUTE FUNCTION authz_write.held_parameter_choices();
+CREATE TRIGGER parameter_choices_update_held AFTER UPDATE ON public.parameter_choices
+  FOR EACH ROW WHEN (current_user IN ('authenticated', 'bot_installation', 'delegated')
+    AND (OLD.parameter_namespace_id, OLD.parameter_id, OLD.choice, OLD.rank) IS DISTINCT FROM (NEW.parameter_namespace_id, NEW.parameter_id, NEW.choice, NEW.rank))
+  EXECUTE FUNCTION authz_write.held_parameter_choices();
+
+-- Refuses a write under an ownable or a fork another editor holds.
+-- It reads every claim, as an app whose list leaves out the claims is refused too.
+CREATE FUNCTION authz_write.held_parameter_choices_conflicts() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.edit_claims claim
+      WHERE claim.resource_namespace_id = OLD.owner_namespace_id AND claim.resource_id = OLD.owner_id AND claim.holding AND claim.expires_at > now()
+        AND (claim.user_id IS DISTINCT FROM authz.user_id()
+          OR claim.installation_namespace_id IS DISTINCT FROM authz.acting_installation_namespace_id()
+          OR claim.installation_id IS DISTINCT FROM authz.acting_installation_id())) THEN
+    RAISE EXCEPTION 'another editor holds this resource' USING ERRCODE = 'object_in_use';
+  END IF;
+  RETURN NULL;
+END
+$$;
+ALTER FUNCTION authz_write.held_parameter_choices_conflicts() OWNER TO authz_writer;
+REVOKE EXECUTE ON FUNCTION authz_write.held_parameter_choices_conflicts() FROM PUBLIC;
+CREATE TRIGGER parameter_choices_conflicts_held AFTER DELETE ON public.parameter_choices_conflicts
+  FOR EACH ROW WHEN (current_user IN ('authenticated', 'bot_installation', 'delegated')) EXECUTE FUNCTION authz_write.held_parameter_choices_conflicts();
+
+-- Refuses a write under an ownable or a fork another editor holds.
+-- It reads every claim, as an app whose list leaves out the claims is refused too.
+CREATE FUNCTION authz_write.held_parameters() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  IF (TG_OP = 'DELETE' AND EXISTS (SELECT 1 FROM public.edit_claims claim
+      WHERE claim.resource_namespace_id = OLD.owner_namespace_id AND claim.resource_id = OLD.owner_id AND claim.holding AND claim.expires_at > now()
+        AND (claim.user_id IS DISTINCT FROM authz.user_id()
+          OR claim.installation_namespace_id IS DISTINCT FROM authz.acting_installation_namespace_id()
+          OR claim.installation_id IS DISTINCT FROM authz.acting_installation_id())))
+    OR (TG_OP <> 'DELETE' AND EXISTS (SELECT 1 FROM public.edit_claims claim
+      WHERE claim.resource_namespace_id = NEW.owner_namespace_id AND claim.resource_id = NEW.owner_id AND claim.holding AND claim.expires_at > now()
+        AND (claim.user_id IS DISTINCT FROM authz.user_id()
+          OR claim.installation_namespace_id IS DISTINCT FROM authz.acting_installation_namespace_id()
+          OR claim.installation_id IS DISTINCT FROM authz.acting_installation_id()))) THEN
+    RAISE EXCEPTION 'another editor holds this resource' USING ERRCODE = 'object_in_use';
+  END IF;
+  RETURN NULL;
+END
+$$;
+ALTER FUNCTION authz_write.held_parameters() OWNER TO authz_writer;
+REVOKE EXECUTE ON FUNCTION authz_write.held_parameters() FROM PUBLIC;
+CREATE TRIGGER parameters_held AFTER INSERT OR DELETE ON public.parameters
+  FOR EACH ROW WHEN (current_user IN ('authenticated', 'bot_installation', 'delegated')) EXECUTE FUNCTION authz_write.held_parameters();
+CREATE TRIGGER parameters_update_held AFTER UPDATE ON public.parameters
+  FOR EACH ROW WHEN (current_user IN ('authenticated', 'bot_installation', 'delegated')
+    AND (OLD.unit, OLD.minimum, OLD.maximum) IS DISTINCT FROM (NEW.unit, NEW.minimum, NEW.maximum))
+  EXECUTE FUNCTION authz_write.held_parameters();
+
+-- Refuses a write under an ownable or a fork another editor holds.
+-- It reads every claim, as an app whose list leaves out the claims is refused too.
+CREATE FUNCTION authz_write.held_parameters_conflicts() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.edit_claims claim
+      WHERE claim.resource_namespace_id = OLD.owner_namespace_id AND claim.resource_id = OLD.owner_id AND claim.holding AND claim.expires_at > now()
+        AND (claim.user_id IS DISTINCT FROM authz.user_id()
+          OR claim.installation_namespace_id IS DISTINCT FROM authz.acting_installation_namespace_id()
+          OR claim.installation_id IS DISTINCT FROM authz.acting_installation_id())) THEN
+    RAISE EXCEPTION 'another editor holds this resource' USING ERRCODE = 'object_in_use';
+  END IF;
+  RETURN NULL;
+END
+$$;
+ALTER FUNCTION authz_write.held_parameters_conflicts() OWNER TO authz_writer;
+REVOKE EXECUTE ON FUNCTION authz_write.held_parameters_conflicts() FROM PUBLIC;
+CREATE TRIGGER parameters_conflicts_held AFTER DELETE ON public.parameters_conflicts
+  FOR EACH ROW WHEN (current_user IN ('authenticated', 'bot_installation', 'delegated')) EXECUTE FUNCTION authz_write.held_parameters_conflicts();
+
+-- Refuses a write under an ownable or a fork another editor holds.
+-- It reads every claim, as an app whose list leaves out the claims is refused too.
+CREATE FUNCTION authz_write.held_recipe_parameters() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  IF (TG_OP = 'DELETE' AND EXISTS (SELECT 1 FROM public.edit_claims claim
+      WHERE claim.resource_namespace_id = OLD.recipe_namespace_id AND claim.resource_id = OLD.recipe_id AND claim.holding AND claim.expires_at > now()
+        AND (claim.user_id IS DISTINCT FROM authz.user_id()
+          OR claim.installation_namespace_id IS DISTINCT FROM authz.acting_installation_namespace_id()
+          OR claim.installation_id IS DISTINCT FROM authz.acting_installation_id())))
+    OR (TG_OP <> 'DELETE' AND EXISTS (SELECT 1 FROM public.edit_claims claim
+      WHERE claim.resource_namespace_id = NEW.recipe_namespace_id AND claim.resource_id = NEW.recipe_id AND claim.holding AND claim.expires_at > now()
+        AND (claim.user_id IS DISTINCT FROM authz.user_id()
+          OR claim.installation_namespace_id IS DISTINCT FROM authz.acting_installation_namespace_id()
+          OR claim.installation_id IS DISTINCT FROM authz.acting_installation_id()))) THEN
+    RAISE EXCEPTION 'another editor holds this resource' USING ERRCODE = 'object_in_use';
+  END IF;
+  RETURN NULL;
+END
+$$;
+ALTER FUNCTION authz_write.held_recipe_parameters() OWNER TO authz_writer;
+REVOKE EXECUTE ON FUNCTION authz_write.held_recipe_parameters() FROM PUBLIC;
+CREATE TRIGGER recipe_parameters_held AFTER INSERT OR DELETE ON public.recipe_parameters
+  FOR EACH ROW WHEN (current_user IN ('authenticated', 'bot_installation', 'delegated')) EXECUTE FUNCTION authz_write.held_recipe_parameters();
+CREATE TRIGGER recipe_parameters_update_held AFTER UPDATE ON public.recipe_parameters
+  FOR EACH ROW WHEN (current_user IN ('authenticated', 'bot_installation', 'delegated')
+    AND OLD.label IS DISTINCT FROM NEW.label)
+  EXECUTE FUNCTION authz_write.held_recipe_parameters();
+
+-- Refuses a write under an ownable or a fork another editor holds.
+-- It reads every claim, as an app whose list leaves out the claims is refused too.
+CREATE FUNCTION authz_write.held_recipe_parameters_conflicts() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.edit_claims claim
+      WHERE claim.resource_namespace_id = OLD.recipe_namespace_id AND claim.resource_id = OLD.recipe_id AND claim.holding AND claim.expires_at > now()
+        AND (claim.user_id IS DISTINCT FROM authz.user_id()
+          OR claim.installation_namespace_id IS DISTINCT FROM authz.acting_installation_namespace_id()
+          OR claim.installation_id IS DISTINCT FROM authz.acting_installation_id())) THEN
+    RAISE EXCEPTION 'another editor holds this resource' USING ERRCODE = 'object_in_use';
+  END IF;
+  RETURN NULL;
+END
+$$;
+ALTER FUNCTION authz_write.held_recipe_parameters_conflicts() OWNER TO authz_writer;
+REVOKE EXECUTE ON FUNCTION authz_write.held_recipe_parameters_conflicts() FROM PUBLIC;
+CREATE TRIGGER recipe_parameters_conflicts_held AFTER DELETE ON public.recipe_parameters_conflicts
+  FOR EACH ROW WHEN (current_user IN ('authenticated', 'bot_installation', 'delegated')) EXECUTE FUNCTION authz_write.held_recipe_parameters_conflicts();
+
+-- Refuses a write under an ownable or a fork another editor holds.
+-- It reads every claim, as an app whose list leaves out the claims is refused too.
+CREATE FUNCTION authz_write.held_recipe_step_orders() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  IF (TG_OP <> 'INSERT' AND EXISTS (SELECT 1 FROM public.edit_claims claim
+      WHERE claim.resource_namespace_id = OLD.recipe_namespace_id AND claim.resource_id = OLD.recipe_id AND claim.holding AND claim.expires_at > now()
+        AND (claim.user_id IS DISTINCT FROM authz.user_id()
+          OR claim.installation_namespace_id IS DISTINCT FROM authz.acting_installation_namespace_id()
+          OR claim.installation_id IS DISTINCT FROM authz.acting_installation_id())))
+    OR (TG_OP <> 'DELETE' AND EXISTS (SELECT 1 FROM public.edit_claims claim
+      WHERE claim.resource_namespace_id = NEW.recipe_namespace_id AND claim.resource_id = NEW.recipe_id AND claim.holding AND claim.expires_at > now()
+        AND (claim.user_id IS DISTINCT FROM authz.user_id()
+          OR claim.installation_namespace_id IS DISTINCT FROM authz.acting_installation_namespace_id()
+          OR claim.installation_id IS DISTINCT FROM authz.acting_installation_id()))) THEN
+    RAISE EXCEPTION 'another editor holds this resource' USING ERRCODE = 'object_in_use';
+  END IF;
+  RETURN NULL;
+END
+$$;
+ALTER FUNCTION authz_write.held_recipe_step_orders() OWNER TO authz_writer;
+REVOKE EXECUTE ON FUNCTION authz_write.held_recipe_step_orders() FROM PUBLIC;
+CREATE TRIGGER recipe_step_orders_held AFTER INSERT OR DELETE ON public.recipe_step_orders
+  FOR EACH ROW WHEN (current_user IN ('authenticated', 'bot_installation', 'delegated')) EXECUTE FUNCTION authz_write.held_recipe_step_orders();
+
+-- Refuses a write under an ownable or a fork another editor holds.
+-- It reads every claim, as an app whose list leaves out the claims is refused too.
+CREATE FUNCTION authz_write.held_recipe_step_recipes() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  IF (TG_OP = 'DELETE' AND EXISTS (SELECT 1 FROM public.edit_claims claim
+      WHERE claim.resource_namespace_id = OLD.recipe_namespace_id AND claim.resource_id = OLD.recipe_id AND claim.holding AND claim.expires_at > now()
+        AND (claim.user_id IS DISTINCT FROM authz.user_id()
+          OR claim.installation_namespace_id IS DISTINCT FROM authz.acting_installation_namespace_id()
+          OR claim.installation_id IS DISTINCT FROM authz.acting_installation_id())))
+    OR (TG_OP <> 'DELETE' AND EXISTS (SELECT 1 FROM public.edit_claims claim
+      WHERE claim.resource_namespace_id = NEW.recipe_namespace_id AND claim.resource_id = NEW.recipe_id AND claim.holding AND claim.expires_at > now()
+        AND (claim.user_id IS DISTINCT FROM authz.user_id()
+          OR claim.installation_namespace_id IS DISTINCT FROM authz.acting_installation_namespace_id()
+          OR claim.installation_id IS DISTINCT FROM authz.acting_installation_id()))) THEN
+    RAISE EXCEPTION 'another editor holds this resource' USING ERRCODE = 'object_in_use';
+  END IF;
+  RETURN NULL;
+END
+$$;
+ALTER FUNCTION authz_write.held_recipe_step_recipes() OWNER TO authz_writer;
+REVOKE EXECUTE ON FUNCTION authz_write.held_recipe_step_recipes() FROM PUBLIC;
+CREATE TRIGGER recipe_step_recipes_held AFTER INSERT OR DELETE ON public.recipe_step_recipes
+  FOR EACH ROW WHEN (current_user IN ('authenticated', 'bot_installation', 'delegated')) EXECUTE FUNCTION authz_write.held_recipe_step_recipes();
+CREATE TRIGGER recipe_step_recipes_update_held AFTER UPDATE ON public.recipe_step_recipes
+  FOR EACH ROW WHEN (current_user IN ('authenticated', 'bot_installation', 'delegated')
+    AND (OLD.factor, OLD.used_step_namespace_id, OLD.used_step_id) IS DISTINCT FROM (NEW.factor, NEW.used_step_namespace_id, NEW.used_step_id))
+  EXECUTE FUNCTION authz_write.held_recipe_step_recipes();
+
+-- Refuses a write under an ownable or a fork another editor holds.
+-- It reads every claim, as an app whose list leaves out the claims is refused too.
+CREATE FUNCTION authz_write.held_recipe_step_recipes_conflicts() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.edit_claims claim
+      WHERE claim.resource_namespace_id = OLD.recipe_namespace_id AND claim.resource_id = OLD.recipe_id AND claim.holding AND claim.expires_at > now()
+        AND (claim.user_id IS DISTINCT FROM authz.user_id()
+          OR claim.installation_namespace_id IS DISTINCT FROM authz.acting_installation_namespace_id()
+          OR claim.installation_id IS DISTINCT FROM authz.acting_installation_id())) THEN
+    RAISE EXCEPTION 'another editor holds this resource' USING ERRCODE = 'object_in_use';
+  END IF;
+  RETURN NULL;
+END
+$$;
+ALTER FUNCTION authz_write.held_recipe_step_recipes_conflicts() OWNER TO authz_writer;
+REVOKE EXECUTE ON FUNCTION authz_write.held_recipe_step_recipes_conflicts() FROM PUBLIC;
+CREATE TRIGGER recipe_step_recipes_conflicts_held AFTER DELETE ON public.recipe_step_recipes_conflicts
+  FOR EACH ROW WHEN (current_user IN ('authenticated', 'bot_installation', 'delegated')) EXECUTE FUNCTION authz_write.held_recipe_step_recipes_conflicts();
+
+-- Refuses a write under an ownable or a fork another editor holds.
+-- It reads every claim, as an app whose list leaves out the claims is refused too.
+CREATE FUNCTION authz_write.held_recipe_steps() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  IF (TG_OP = 'DELETE' AND EXISTS (SELECT 1 FROM public.edit_claims claim
+      WHERE claim.resource_namespace_id = OLD.recipe_namespace_id AND claim.resource_id = OLD.recipe_id AND claim.holding AND claim.expires_at > now()
+        AND (claim.user_id IS DISTINCT FROM authz.user_id()
+          OR claim.installation_namespace_id IS DISTINCT FROM authz.acting_installation_namespace_id()
+          OR claim.installation_id IS DISTINCT FROM authz.acting_installation_id())))
+    OR (TG_OP <> 'DELETE' AND EXISTS (SELECT 1 FROM public.edit_claims claim
+      WHERE claim.resource_namespace_id = NEW.recipe_namespace_id AND claim.resource_id = NEW.recipe_id AND claim.holding AND claim.expires_at > now()
+        AND (claim.user_id IS DISTINCT FROM authz.user_id()
+          OR claim.installation_namespace_id IS DISTINCT FROM authz.acting_installation_namespace_id()
+          OR claim.installation_id IS DISTINCT FROM authz.acting_installation_id()))) THEN
+    RAISE EXCEPTION 'another editor holds this resource' USING ERRCODE = 'object_in_use';
+  END IF;
+  RETURN NULL;
+END
+$$;
+ALTER FUNCTION authz_write.held_recipe_steps() OWNER TO authz_writer;
+REVOKE EXECUTE ON FUNCTION authz_write.held_recipe_steps() FROM PUBLIC;
+CREATE TRIGGER recipe_steps_held AFTER INSERT OR DELETE ON public.recipe_steps
+  FOR EACH ROW WHEN (current_user IN ('authenticated', 'bot_installation', 'delegated')) EXECUTE FUNCTION authz_write.held_recipe_steps();
+CREATE TRIGGER recipe_steps_update_held AFTER UPDATE ON public.recipe_steps
+  FOR EACH ROW WHEN (current_user IN ('authenticated', 'bot_installation', 'delegated')
+    AND (OLD.duration, OLD.position, OLD.kitchen_namespace_id, OLD.kitchen_id, OLD.previous_step_namespace_id, OLD.previous_step_id, OLD.measured_namespace_id, OLD.measured_id, OLD.measured_unit) IS DISTINCT FROM (NEW.duration, NEW.position, NEW.kitchen_namespace_id, NEW.kitchen_id, NEW.previous_step_namespace_id, NEW.previous_step_id, NEW.measured_namespace_id, NEW.measured_id, NEW.measured_unit))
+  EXECUTE FUNCTION authz_write.held_recipe_steps();
+
+-- Refuses a write under an ownable or a fork another editor holds.
+-- It reads every claim, as an app whose list leaves out the claims is refused too.
+CREATE FUNCTION authz_write.held_recipe_steps_conflicts() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.edit_claims claim
+      WHERE claim.resource_namespace_id = OLD.recipe_namespace_id AND claim.resource_id = OLD.recipe_id AND claim.holding AND claim.expires_at > now()
+        AND (claim.user_id IS DISTINCT FROM authz.user_id()
+          OR claim.installation_namespace_id IS DISTINCT FROM authz.acting_installation_namespace_id()
+          OR claim.installation_id IS DISTINCT FROM authz.acting_installation_id())) THEN
+    RAISE EXCEPTION 'another editor holds this resource' USING ERRCODE = 'object_in_use';
+  END IF;
+  RETURN NULL;
+END
+$$;
+ALTER FUNCTION authz_write.held_recipe_steps_conflicts() OWNER TO authz_writer;
+REVOKE EXECUTE ON FUNCTION authz_write.held_recipe_steps_conflicts() FROM PUBLIC;
+CREATE TRIGGER recipe_steps_conflicts_held AFTER DELETE ON public.recipe_steps_conflicts
+  FOR EACH ROW WHEN (current_user IN ('authenticated', 'bot_installation', 'delegated')) EXECUTE FUNCTION authz_write.held_recipe_steps_conflicts();
+
+-- Refuses a write under an ownable or a fork another editor holds.
+-- It reads every claim, as an app whose list leaves out the claims is refused too.
+CREATE FUNCTION authz_write.held_recipes() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.edit_claims claim
+      WHERE claim.resource_namespace_id = NEW.namespace_id AND claim.resource_id = NEW.id AND claim.holding AND claim.expires_at > now()
+        AND (claim.user_id IS DISTINCT FROM authz.user_id()
+          OR claim.installation_namespace_id IS DISTINCT FROM authz.acting_installation_namespace_id()
+          OR claim.installation_id IS DISTINCT FROM authz.acting_installation_id())) THEN
+    RAISE EXCEPTION 'another editor holds this resource' USING ERRCODE = 'object_in_use';
+  END IF;
+  RETURN NULL;
+END
+$$;
+ALTER FUNCTION authz_write.held_recipes() OWNER TO authz_writer;
+REVOKE EXECUTE ON FUNCTION authz_write.held_recipes() FROM PUBLIC;
+CREATE TRIGGER recipes_held AFTER INSERT ON public.recipes
+  FOR EACH ROW WHEN (current_user IN ('authenticated', 'bot_installation', 'delegated')) EXECUTE FUNCTION authz_write.held_recipes();
+CREATE TRIGGER recipes_update_held AFTER UPDATE ON public.recipes
+  FOR EACH ROW WHEN (current_user IN ('authenticated', 'bot_installation', 'delegated')
+    AND (OLD.name, OLD.weight) IS DISTINCT FROM (NEW.name, NEW.weight))
+  EXECUTE FUNCTION authz_write.held_recipes();
+
+-- Refuses a write under an ownable or a fork another editor holds.
+-- It reads every claim, as an app whose list leaves out the claims is refused too.
+CREATE FUNCTION authz_write.held_recipes_conflicts() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.edit_claims claim
+      WHERE claim.resource_namespace_id = OLD.namespace_id AND claim.resource_id = OLD.id AND claim.holding AND claim.expires_at > now()
+        AND (claim.user_id IS DISTINCT FROM authz.user_id()
+          OR claim.installation_namespace_id IS DISTINCT FROM authz.acting_installation_namespace_id()
+          OR claim.installation_id IS DISTINCT FROM authz.acting_installation_id())) THEN
+    RAISE EXCEPTION 'another editor holds this resource' USING ERRCODE = 'object_in_use';
+  END IF;
+  RETURN NULL;
+END
+$$;
+ALTER FUNCTION authz_write.held_recipes_conflicts() OWNER TO authz_writer;
+REVOKE EXECUTE ON FUNCTION authz_write.held_recipes_conflicts() FROM PUBLIC;
+CREATE TRIGGER recipes_conflicts_held AFTER DELETE ON public.recipes_conflicts
+  FOR EACH ROW WHEN (current_user IN ('authenticated', 'bot_installation', 'delegated')) EXECUTE FUNCTION authz_write.held_recipes_conflicts();

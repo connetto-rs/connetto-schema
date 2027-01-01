@@ -314,6 +314,7 @@ macro_rules! push {
     };
 }
 
+pub(crate) mod claims;
 mod merge;
 mod publish;
 mod requests;
@@ -406,6 +407,7 @@ fn claimable(out: &mut String, model: &Model) {
         rows.into_iter().collect::<Vec<_>>().join(",\n")
     );
     co_edited(out, model);
+    claims::write(out, model);
 }
 
 /// The list of co-edited columns and the check of the fields claims name.

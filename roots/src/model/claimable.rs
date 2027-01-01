@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{ForeignKey, Name, Table, pair, resources, shown};
+use super::{Equality, ForeignKey, Name, Table, pair, resources, shown};
 use crate::Finding;
 
 /// Core tables naming an ownable or a fork whose writes change none of its rows.
@@ -15,6 +15,50 @@ pub(crate) const CO_EDITED_TEXT: &str = "authz.co_edited_text";
 /// The columns a field claim names a row by.
 pub(crate) const ROW: [&str; 2] = ["namespace_id", "id"];
 
+/// A column whose change an edit claim refuses.
+#[derive(Debug, Clone)]
+pub(crate) struct Changed {
+    pub(crate) name: String,
+    /// Whether its values are compared as text, for a type `pg_catalog` has no
+    /// `=` for.
+    pub(crate) as_text: bool,
+}
+
+/// What callers write of a table.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Writes {
+    pub(crate) inserted: bool,
+    /// The columns they update, without those several editors change at once.
+    pub(crate) updated: Vec<Changed>,
+    pub(crate) deleted: bool,
+}
+
+impl Writes {
+    fn read(table: &Table) -> Self {
+        Self {
+            inserted: !table.callers.insert.is_empty(),
+            updated: table
+                .columns
+                .iter()
+                .filter(|column| {
+                    table.updatable.contains(&column.name)
+                        && !column.generated
+                        && column.data_type != CO_EDITED_TEXT
+                })
+                .map(|column| Changed {
+                    name: column.name.clone(),
+                    as_text: column.equality == Equality::Own,
+                })
+                .collect(),
+            deleted: !table.callers.delete.is_empty(),
+        }
+    }
+
+    pub(crate) fn any(&self) -> bool {
+        self.inserted || self.deleted || !self.updated.is_empty()
+    }
+}
+
 /// A table whose rows belong to an ownable or a fork.
 #[derive(Debug, Clone)]
 pub(crate) struct Claimable {
@@ -23,6 +67,7 @@ pub(crate) struct Claimable {
     pub(crate) owner: [String; 2],
     /// The columns several editors change at once.
     pub(crate) co_edited: Vec<String>,
+    pub(crate) writes: Writes,
 }
 
 /// Whether the table gets no row.
@@ -213,6 +258,7 @@ pub(super) fn read(
                     name: name.clone(),
                     owner,
                     co_edited,
+                    writes: Writes::read(table),
                 });
             }
             (None, _) => findings.push(Finding::UnnamedOwner { table: shown(name) }),

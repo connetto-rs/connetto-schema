@@ -17,7 +17,7 @@ use crate::{Declarations, Finding};
 mod claimable;
 mod keyed_checks;
 
-pub(crate) use claimable::{CO_EDITED_TEXT, Claimable, ROW};
+pub(crate) use claimable::{CO_EDITED_TEXT, Changed, Claimable, ROW, Writes};
 
 /// The roles requests reach application tables as.
 pub(crate) const CALLERS: [&str; 4] = ["authenticated", "anon", "bot_installation", "delegated"];

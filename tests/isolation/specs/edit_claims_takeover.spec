@@ -1,4 +1,4 @@
-# Editors who claim an ownable whose claim expired, at once or against its refresh. Every step runs as the superuser, so
+# Editors who claim an ownable whose claim expired, at once, against its refresh or against a purge. Every step runs as the superuser, so
 # the keys and the triggers alone decide.
 setup
 {
@@ -49,9 +49,17 @@ step second_claim {
 }
 step second_commit { COMMIT; }
 
+session purger
+step purger_begin { BEGIN; }
+step purge { SELECT authz.purge_expired_claims(); }
+step purger_commit { COMMIT; }
+
 session observer
 step claims { SELECT id, user_id, expires_at > now() AS live FROM edit_claims; }
 
 permutation first_begin second_begin first_claim second_claim first_commit second_commit claims
 permutation first_begin second_begin first_claim second_claim first_rollback second_commit claims
 permutation holder_begin second_begin holder_refresh second_claim holder_commit second_commit claims
+permutation holder_begin holder_refresh purge holder_commit claims
+permutation first_begin first_claim purge first_commit claims
+permutation purger_begin purge first_claim purger_commit claims

@@ -23,6 +23,7 @@ pub(super) fn allow(constrainer: &mut DefaultConstrainer<PgDieselDatabase>) {
         "next_device_certificate_number",
         "platform_user_block",
         "provider_tokens",
+        "purge_expired_claims",
         "purge_revoked_device_certificates",
         "record_account_event",
         "refresh_login_session",

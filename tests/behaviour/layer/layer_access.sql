@@ -30,7 +30,7 @@ INSERT INTO layer_functions VALUES ('connetto_mark_policy_changes', '{}'), ('con
 CREATE TEMP TABLE checked_roles (name TEXT PRIMARY KEY, kind BOOLEAN NOT NULL);
 INSERT INTO checked_roles SELECT role, true FROM unnest(ARRAY['anon', 'authenticated', 'bot', 'bot_installation', 'delegated']) AS roles(role);
 INSERT INTO checked_roles SELECT role, false FROM unnest(ARRAY['authz_owner', 'authz_writer', 'identity_writer', 'app_registrar',
-  'account_service', 'enrolment_service', 'account_auditor', 'abuse_service', 'connetto_sync_service', 'connetto_log_service',
+  'account_service', 'enrolment_service', 'account_auditor', 'abuse_service', 'claim_service', 'connetto_sync_service', 'connetto_log_service',
   'connetto_file_service']) AS roles(role);
 
 SELECT is(relation.relowner::regrole::text, 'connetto_layer_owner', 'connetto_layer_owner owns ' || relation.relname)

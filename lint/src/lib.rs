@@ -308,6 +308,7 @@ pub fn deployment(cluster: &PgDieselDatabase) -> Deployment {
         .with_app_role("enrolment_service")
         .with_app_role("account_auditor")
         .with_app_role("abuse_service")
+        .with_app_role("claim_service")
         .with_pooled(true)
         .with_tenant_key("public", TENANT_ROOT, ["namespace_id", "id"])
         .with_audit_function(

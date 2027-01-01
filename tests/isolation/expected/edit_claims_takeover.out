@@ -1,4 +1,4 @@
-Parsed test spec with 4 sessions
+Parsed test spec with 5 sessions
 
 starting permutation: first_begin second_begin first_claim second_claim first_commit second_commit claims
 step first_begin: BEGIN;
@@ -59,5 +59,63 @@ step claims: SELECT id, user_id, expires_at > now() AS live FROM edit_claims;
                                   id|                             user_id|live
 ------------------------------------+------------------------------------+----
 00000000-0000-0000-0000-000000000008|00000000-0000-0000-0000-000000000002|t   
+(1 row)
+
+
+starting permutation: holder_begin holder_refresh purge holder_commit claims
+step holder_begin: BEGIN;
+step holder_refresh: UPDATE edit_claims SET expires_at = now() WHERE id = '00000000-0000-0000-0000-000000000008';
+step purge: SELECT authz.purge_expired_claims();
+purge_expired_claims
+--------------------
+                   0
+(1 row)
+
+step holder_commit: COMMIT;
+step claims: SELECT id, user_id, expires_at > now() AS live FROM edit_claims;
+                                  id|                             user_id|live
+------------------------------------+------------------------------------+----
+00000000-0000-0000-0000-000000000008|00000000-0000-0000-0000-000000000002|t   
+(1 row)
+
+
+starting permutation: first_begin first_claim purge first_commit claims
+step first_begin: BEGIN;
+step first_claim: 
+  INSERT INTO edit_claims (namespace_id, id, organization_namespace_id, organization_id, resource_namespace_id, resource_id, resource_kind, user_id, holding)
+  VALUES ((SELECT owned_namespace_id FROM users WHERE id = '00000000-0000-0000-0000-000000000006'), '00000000-0000-0000-0000-000000000009', (SELECT owned_namespace_id FROM users WHERE id = '00000000-0000-0000-0000-000000000002'), '00000000-0000-0000-0000-000000000001', (SELECT owned_namespace_id FROM users WHERE id = '00000000-0000-0000-0000-000000000002'), '00000000-0000-0000-0000-000000000005', 'ownable', '00000000-0000-0000-0000-000000000006', TRUE);
+
+step purge: SELECT authz.purge_expired_claims();
+purge_expired_claims
+--------------------
+                   0
+(1 row)
+
+step first_commit: COMMIT;
+step claims: SELECT id, user_id, expires_at > now() AS live FROM edit_claims;
+                                  id|                             user_id|live
+------------------------------------+------------------------------------+----
+00000000-0000-0000-0000-000000000009|00000000-0000-0000-0000-000000000006|t   
+(1 row)
+
+
+starting permutation: purger_begin purge first_claim purger_commit claims
+step purger_begin: BEGIN;
+step purge: SELECT authz.purge_expired_claims();
+purge_expired_claims
+--------------------
+                   1
+(1 row)
+
+step first_claim: 
+  INSERT INTO edit_claims (namespace_id, id, organization_namespace_id, organization_id, resource_namespace_id, resource_id, resource_kind, user_id, holding)
+  VALUES ((SELECT owned_namespace_id FROM users WHERE id = '00000000-0000-0000-0000-000000000006'), '00000000-0000-0000-0000-000000000009', (SELECT owned_namespace_id FROM users WHERE id = '00000000-0000-0000-0000-000000000002'), '00000000-0000-0000-0000-000000000001', (SELECT owned_namespace_id FROM users WHERE id = '00000000-0000-0000-0000-000000000002'), '00000000-0000-0000-0000-000000000005', 'ownable', '00000000-0000-0000-0000-000000000006', TRUE);
+ <waiting ...>
+step purger_commit: COMMIT;
+step first_claim: <... completed>
+step claims: SELECT id, user_id, expires_at > now() AS live FROM edit_claims;
+                                  id|                             user_id|live
+------------------------------------+------------------------------------+----
+00000000-0000-0000-0000-000000000009|00000000-0000-0000-0000-000000000006|t   
 (1 row)
 

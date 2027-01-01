@@ -38,7 +38,7 @@ SELECT ok(NOT role.rolsuper AND NOT pg_has_role(role.oid,'pg_write_all_data','ME
   role.rolname || ' has no builtin data authority or superuser status')
 FROM pg_roles role WHERE role.rolname IN ('anon','authenticated','bot','bot_installation','delegated',
   'authz_owner','authz_writer','identity_writer','app_registrar',
-  'account_service','enrolment_service','account_auditor','abuse_service');
+  'account_service','enrolment_service','account_auditor','abuse_service','claim_service');
 SET ROLE account_service;
 SELECT authz.create_login_session('30000000-0000-7000-8000-000000000002','10000000-0000-7000-8000-000000000002',sha256('audit refresh'::bytea),now()+interval '1 hour',now()+interval '1 day','oidc','https://issuer.example',NULL);
 SELECT authz.refresh_login_session('30000000-0000-7000-8000-000000000002',sha256('audit refresh'::bytea),sha256('audit next'::bytea),now()+interval '2 hours');

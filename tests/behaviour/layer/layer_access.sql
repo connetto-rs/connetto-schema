@@ -24,7 +24,8 @@ INSERT INTO layer_relations (name, service, callers) VALUES ('connetto_file_mani
 CREATE TEMP TABLE layer_functions (name TEXT PRIMARY KEY, executors TEXT[] NOT NULL);
 INSERT INTO layer_functions VALUES ('connetto_mark_policy_changes', '{}'), ('connetto_writers_stamp_retirement', '{}'),
   ('connetto_sync_events_check_subtype', '{}'),
-  ('connetto_durable_retirements_stamp_retirement', '{}'), ('connetto_file_owner', '{authenticated,delegated}');
+  ('connetto_durable_retirements_stamp_retirement', '{}'), ('connetto_file_owner', '{authenticated,delegated}'),
+  ('connetto_share_links_create_key', '{}'), ('connetto_app_installations_create_key', '{}');
 
 CREATE TEMP TABLE checked_roles (name TEXT PRIMARY KEY, kind BOOLEAN NOT NULL);
 INSERT INTO checked_roles SELECT role, true FROM unnest(ARRAY['anon', 'authenticated', 'bot', 'bot_installation', 'delegated']) AS roles(role);

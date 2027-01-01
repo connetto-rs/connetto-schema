@@ -116,15 +116,10 @@ CROSS JOIN (VALUES
   ('connetto_file_attachments', '{*}'::TEXT[],
     '{organization_namespace_id,organization_id,resource_namespace_id,resource_id,file_id,attached_by_user_id,attached_by_key}'::TEXT[],
     TRUE),
-  ('connetto_file_manifests', '{id,file_id,total_len,committed,lost,created_at}', '{}', FALSE)
+  ('connetto_file_manifests', '{id,file_id,total_len,committed,lost,created_at}', '{}', FALSE),
+  ('connetto_file_principal_keys', '{*}', '{}', FALSE)
 ) AS file_access(relation, readable, insertable, deletable)
 WHERE to_regclass('public.' || relation) IS NOT NULL;
-INSERT INTO expected_access (kind, relation, readable, insertable)
-SELECT kind, 'connetto_file_principal_keys', '{*}', insertable
-FROM (VALUES ('anon', '{share_link_namespace_id,share_link_id}'::TEXT[]), ('authenticated', '{share_link_namespace_id,share_link_id}'),
-  ('bot_installation', '{installation_namespace_id,installation_id}'), ('delegated', '{installation_namespace_id,installation_id}'))
-  AS key_access(kind, insertable)
-WHERE to_regclass('public.connetto_file_principal_keys') IS NOT NULL;
 
 
 CREATE TEMP VIEW application_relations AS

@@ -295,6 +295,32 @@ CREATE TRIGGER resources_copy_archive BEFORE INSERT ON resources
 CREATE TRIGGER resources_move_copy_archive BEFORE UPDATE ON resources
   FOR EACH ROW WHEN ((OLD.parent_namespace_id, OLD.parent_id) IS DISTINCT FROM (NEW.parent_namespace_id, NEW.parent_id))
   EXECUTE FUNCTION authz_write.copy_resource_archive();
+-- Refuses a move the writer may not make. A folder or project needs the admin role on its old and new parent, an ownable
+-- the writer role on both, and other kinds stay where they are. A resource archived before and after the update stays too.
+-- It reads both parents with the writer's rights, and the server's own roles move freely.
+CREATE FUNCTION authz_write.check_resource_move() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  needed authz.role := CASE WHEN NEW.kind = 'ownable'::authz.resource_kind THEN 'writer'::authz.role ELSE 'admin'::authz.role END;
+BEGIN
+  IF current_user IN ('authenticated', 'bot_installation', 'delegated') AND (
+    NEW.kind NOT IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind, 'ownable'::authz.resource_kind)
+    OR (OLD.archived_at IS NOT NULL AND NEW.archived_at IS NOT NULL)
+    OR (SELECT count(*) FROM public.resources parent
+      WHERE ((parent.namespace_id = OLD.parent_namespace_id AND parent.id = OLD.parent_id)
+          OR (parent.namespace_id = NEW.parent_namespace_id AND parent.id = NEW.parent_id))
+        AND ((parent.organization_namespace_id, parent.organization_id, parent.kind) IN (SELECT * FROM authz.organization_kinds_with(needed))
+          OR (parent.namespace_id, parent.id) IN (SELECT * FROM authz.residual_read_resources(needed, true)))) < 2
+  ) THEN
+    RAISE EXCEPTION 'resource % may not move to that parent', NEW.id USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  RETURN NEW;
+END
+$$;
+-- Before resource reparenting, checks the writer may move it from its old parent to the new one.
+CREATE TRIGGER resources_check_move BEFORE UPDATE ON resources
+  FOR EACH ROW WHEN ((OLD.parent_namespace_id, OLD.parent_id) IS DISTINCT FROM (NEW.parent_namespace_id, NEW.parent_id))
+  EXECUTE FUNCTION authz_write.check_resource_move();
 -- Before parent archive state updates, refreshes the resource's inherited archive state.
 CREATE TRIGGER resources_update_inherit_archive BEFORE UPDATE OF parent_archived ON resources
   FOR EACH ROW WHEN (OLD.parent_archived IS DISTINCT FROM NEW.parent_archived)
@@ -967,6 +993,7 @@ ALTER FUNCTION authz.stamp_revoked_at() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.copy_resource_archive() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.copy_grant_archive() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.check_grant_resource() OWNER TO authz_writer;
+ALTER FUNCTION authz_write.check_resource_move() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.check_team_member_organization() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.inherit_resource_archive() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.lock_organization(UUID, UUID) OWNER TO authz_writer;

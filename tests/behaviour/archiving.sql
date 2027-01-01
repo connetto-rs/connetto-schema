@@ -16,7 +16,7 @@ SELECT pg_temp.create_ownable('60000000-0000-7000-8000-000000000001', pg_temp.na
 SET CONSTRAINTS ALL IMMEDIATE;
 SET CONSTRAINTS ALL DEFERRED;
 
-UPDATE resource_moves SET parent_namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), parent_id = '50000000-0000-7000-8000-000000000002' WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AND id = '60000000-0000-7000-8000-000000000001';
+UPDATE resources SET parent_namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), parent_id = '50000000-0000-7000-8000-000000000002' WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AND id = '60000000-0000-7000-8000-000000000001';
 SELECT results_eq($query$SELECT parent_id FROM resources WHERE kind = 'ownable'$query$, $expected$VALUES ('50000000-0000-7000-8000-000000000002'::uuid)$expected$, 'ownable moves to the destination project');
 
 UPDATE resources SET archived_at = now() WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AND id = '40000000-0000-7000-8000-000000000001';

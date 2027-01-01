@@ -7,7 +7,6 @@ CREATE ROLE app_registrar NOLOGIN;
 CREATE ROLE identity_writer NOLOGIN;
 CREATE ROLE authz_owner NOLOGIN BYPASSRLS;
 CREATE ROLE authz_writer NOLOGIN BYPASSRLS;
-CREATE ROLE authz_mover NOLOGIN;
 CREATE ROLE authz_freezer NOLOGIN BYPASSRLS;
 CREATE ROLE account_service NOLOGIN;
 CREATE ROLE enrolment_service NOLOGIN;
@@ -16,7 +15,7 @@ CREATE ROLE abuse_service NOLOGIN;
 
 CREATE SCHEMA authz;
 REVOKE ALL ON SCHEMA authz FROM PUBLIC;
-GRANT USAGE ON SCHEMA authz TO anon, authenticated, bot_installation, bot, delegated, authz_owner, authz_mover, identity_writer, app_registrar;
+GRANT USAGE ON SCHEMA authz TO anon, authenticated, bot_installation, bot, delegated, authz_owner, identity_writer, app_registrar;
 
 -- Ordered access levels for resource grants and installation role ceilings.
 CREATE TYPE authz.role AS ENUM ('reader', 'writer', 'admin');
@@ -93,7 +92,7 @@ ALTER TABLE platform_operators ENABLE ROW LEVEL SECURITY;
 ALTER TABLE platform_operators FORCE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE namespaces, grantees, users, platform_operators
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
 
 CREATE TABLE organizations (
   namespace_id UUID NOT NULL,
@@ -228,7 +227,7 @@ ALTER TABLE team_members ENABLE ROW LEVEL SECURITY;
 ALTER TABLE team_members FORCE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE organizations, invitations, memberships, teams, team_members
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
 
 CREATE TABLE resources (
   namespace_id UUID NOT NULL,
@@ -324,7 +323,7 @@ ALTER TABLE resources ENABLE ROW LEVEL SECURITY;
 ALTER TABLE resources FORCE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE resources
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
 
 CREATE TABLE savepoints (
   namespace_id UUID NOT NULL,
@@ -446,7 +445,7 @@ ALTER TABLE submission_decisions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE submission_decisions FORCE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE savepoints, proposals, revisions, submission_decisions
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
 
 CREATE TABLE grants (
   resource_namespace_id UUID NOT NULL,
@@ -571,7 +570,7 @@ ALTER TABLE user_blocks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE user_blocks FORCE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE grants, user_grants, share_links, user_blocks
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
 
 CREATE TABLE apps (
   namespace_id UUID NOT NULL,
@@ -827,7 +826,7 @@ ALTER TABLE app_blocks FORCE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE apps, app_wake_endpoints, app_registration_codes, app_list_versions, app_list_entries,
   app_installations, installation_permissions, installation_blocks, installation_optional_tables, agent_consents, app_blocks
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
 
 CREATE TABLE audit_events (
   id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -897,9 +896,9 @@ ALTER TABLE platform_audit_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE platform_audit_events FORCE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE audit_events, platform_audit_events
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
 REVOKE ALL ON SEQUENCE audit_events_id_seq, platform_audit_events_id_seq
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
 
 CREATE SCHEMA authz_private;
 REVOKE ALL ON SCHEMA authz_private FROM PUBLIC;
@@ -2076,7 +2075,7 @@ CREATE POLICY team_members_delete ON team_members FOR DELETE TO authenticated, b
 
 GRANT SELECT, INSERT (namespace_id, id, kind, organization_namespace_id, organization_id, parent_namespace_id, parent_id, parent_kind,
     created_by_id, archived_at, writers_can_share),
-  UPDATE (archived_at, writers_can_share), DELETE
+  UPDATE (parent_namespace_id, parent_id, archived_at, writers_can_share), DELETE
   ON resources TO authenticated;
 CREATE POLICY resources_select ON resources FOR SELECT TO authenticated, anon, bot_installation, delegated
   USING ((kind = 'ownable'::authz.resource_kind
@@ -2120,39 +2119,6 @@ CREATE POLICY resources_delete ON resources FOR DELETE TO authenticated, bot_ins
     AND (kind IN ('organization'::authz.resource_kind, 'ownable'::authz.resource_kind, 'fork'::authz.resource_kind)
       OR (kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind)
         AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('admin')))));
-
--- Exposes readable, unarchived resources eligible for moves by users, installations and delegated agents.
--- The index columns of both reader sets drive a bitmap scan, which the exact reader test then filters.
-CREATE VIEW resource_moves WITH (check_option = cascaded, security_barrier = true) AS
-SELECT namespace_id, id, kind, parent_namespace_id, parent_id, parent_kind
-FROM resources
-WHERE ((organization_namespace_id = ANY (ARRAY(SELECT organization.namespace_id FROM authz.organization_kinds_with('reader') organization))
-      AND organization_id = ANY (ARRAY(SELECT organization.id FROM authz.organization_kinds_with('reader') organization)))
-    OR (namespace_id = ANY (ARRAY(SELECT residual.namespace_id FROM authz.residual_read_resources('reader', true) residual))
-      AND id = ANY (ARRAY(SELECT residual.id FROM authz.residual_read_resources('reader', true) residual))))
-  AND ((organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.organization_kinds_with('reader'))
-    OR (namespace_id, id) IN (SELECT * FROM authz.residual_read_resources('reader', true)))
-  AND NOT archived AND NOT parent_archived
-  AND (
-    (kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind)
-      AND ((organization_namespace_id, organization_id, parent_kind) IN (SELECT * FROM authz.organization_kinds_with('admin'))
-        OR (parent_namespace_id, parent_id) IN (SELECT * FROM authz.residual_read_resources('admin', true))))
-    OR (kind = 'ownable'::authz.resource_kind
-      AND ((organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.organization_kinds_with('admin'))
-        OR (namespace_id, id) IN (SELECT * FROM authz.residual_read_resources('admin', true)))
-      AND ((organization_namespace_id, organization_id, parent_kind) IN (SELECT * FROM authz.organization_kinds_with('writer'))
-        OR (parent_namespace_id, parent_id) IN (SELECT * FROM authz.residual_read_resources('writer', true))))
-  );
-REVOKE ALL ON TABLE resource_moves
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
-ALTER VIEW resource_moves OWNER TO authz_mover;
-GRANT SELECT, UPDATE (parent_namespace_id, parent_id) ON resources TO authz_mover;
-GRANT SELECT, UPDATE (parent_namespace_id, parent_id) ON resource_moves TO authenticated, bot_installation, delegated;
-CREATE POLICY resources_move_read ON resources FOR SELECT TO authz_mover
-  USING ((SELECT authz.scope_allows('resource_moves', 'read'::authz.list_verb)));
-CREATE POLICY resources_move_update ON resources FOR UPDATE TO authz_mover
-  USING ((SELECT authz.scope_allows('resource_moves', 'update'::authz.list_verb)))
-  WITH CHECK ((SELECT authz.scope_allows('resource_moves', 'update'::authz.list_verb)));
 
 -- A copy record shows with the resource of its copy.
 GRANT SELECT ON savepoints, proposals, revisions, submission_decisions TO authenticated;
@@ -2593,7 +2559,7 @@ GRANT SELECT, INSERT, UPDATE (team_role), DELETE ON team_members TO bot_installa
 
 GRANT SELECT, INSERT (namespace_id, id, kind, organization_namespace_id, organization_id, parent_namespace_id, parent_id, parent_kind,
     created_by_installation_namespace_id, created_by_installation_id, archived_at, writers_can_share),
-  UPDATE (archived_at, writers_can_share), DELETE
+  UPDATE (parent_namespace_id, parent_id, archived_at, writers_can_share), DELETE
   ON resources TO bot_installation;
 
 GRANT SELECT,
@@ -2660,7 +2626,7 @@ GRANT SELECT, INSERT, UPDATE (team_role), DELETE ON team_members TO delegated;
 
 GRANT SELECT, INSERT (namespace_id, id, kind, organization_namespace_id, organization_id, parent_namespace_id, parent_id, parent_kind,
     created_by_id, created_by_installation_namespace_id, created_by_installation_id, archived_at, writers_can_share),
-  UPDATE (archived_at, writers_can_share), DELETE
+  UPDATE (parent_namespace_id, parent_id, archived_at, writers_can_share), DELETE
   ON resources TO delegated;
 
 GRANT SELECT,
@@ -3712,6 +3678,32 @@ CREATE TRIGGER resources_copy_archive BEFORE INSERT ON resources
 CREATE TRIGGER resources_move_copy_archive BEFORE UPDATE ON resources
   FOR EACH ROW WHEN ((OLD.parent_namespace_id, OLD.parent_id) IS DISTINCT FROM (NEW.parent_namespace_id, NEW.parent_id))
   EXECUTE FUNCTION authz_write.copy_resource_archive();
+-- Refuses a move the writer may not make. A folder or project needs the admin role on its old and new parent, an ownable
+-- the writer role on both, and other kinds stay where they are. A resource archived before and after the update stays too.
+-- It reads both parents with the writer's rights, and the server's own roles move freely.
+CREATE FUNCTION authz_write.check_resource_move() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  needed authz.role := CASE WHEN NEW.kind = 'ownable'::authz.resource_kind THEN 'writer'::authz.role ELSE 'admin'::authz.role END;
+BEGIN
+  IF current_user IN ('authenticated', 'bot_installation', 'delegated') AND (
+    NEW.kind NOT IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind, 'ownable'::authz.resource_kind)
+    OR (OLD.archived_at IS NOT NULL AND NEW.archived_at IS NOT NULL)
+    OR (SELECT count(*) FROM public.resources parent
+      WHERE ((parent.namespace_id = OLD.parent_namespace_id AND parent.id = OLD.parent_id)
+          OR (parent.namespace_id = NEW.parent_namespace_id AND parent.id = NEW.parent_id))
+        AND ((parent.organization_namespace_id, parent.organization_id, parent.kind) IN (SELECT * FROM authz.organization_kinds_with(needed))
+          OR (parent.namespace_id, parent.id) IN (SELECT * FROM authz.residual_read_resources(needed, true)))) < 2
+  ) THEN
+    RAISE EXCEPTION 'resource % may not move to that parent', NEW.id USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  RETURN NEW;
+END
+$$;
+-- Before resource reparenting, checks the writer may move it from its old parent to the new one.
+CREATE TRIGGER resources_check_move BEFORE UPDATE ON resources
+  FOR EACH ROW WHEN ((OLD.parent_namespace_id, OLD.parent_id) IS DISTINCT FROM (NEW.parent_namespace_id, NEW.parent_id))
+  EXECUTE FUNCTION authz_write.check_resource_move();
 -- Before parent archive state updates, refreshes the resource's inherited archive state.
 CREATE TRIGGER resources_update_inherit_archive BEFORE UPDATE OF parent_archived ON resources
   FOR EACH ROW WHEN (OLD.parent_archived IS DISTINCT FROM NEW.parent_archived)
@@ -4384,6 +4376,7 @@ ALTER FUNCTION authz.stamp_revoked_at() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.copy_resource_archive() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.copy_grant_archive() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.check_grant_resource() OWNER TO authz_writer;
+ALTER FUNCTION authz_write.check_resource_move() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.check_team_member_organization() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.inherit_resource_archive() OWNER TO authz_writer;
 ALTER FUNCTION authz_write.lock_organization(UUID, UUID) OWNER TO authz_writer;
@@ -4574,7 +4567,7 @@ COMMENT ON COLUMN platform_user_blocks.session_id IS 'Login session the blocked 
 ALTER TABLE platform_user_blocks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE platform_user_blocks FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE platform_user_blocks
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
 GRANT SELECT, INSERT, UPDATE (expires_at), DELETE ON platform_user_blocks TO authenticated;
 GRANT SELECT ON platform_user_blocks TO delegated, authz_owner;
 CREATE POLICY platform_user_blocks_operator_select ON platform_user_blocks FOR SELECT TO authenticated
@@ -4599,7 +4592,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 $$;
 ALTER FUNCTION authz.user_unblocked() OWNER TO authz_owner;
 REVOKE ALL ON FUNCTION authz.user_unblocked()
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
 GRANT EXECUTE ON FUNCTION authz.user_unblocked() TO authenticated, bot_installation, delegated;
 
 -- Inserting or deleting a platform user block records its row image in the platform audit log.
@@ -4754,11 +4747,6 @@ CREATE POLICY platform_user_blocks_platform_user_block_update ON platform_user_b
 
 CREATE POLICY platform_user_blocks_platform_user_block_delete ON platform_user_blocks AS RESTRICTIVE FOR DELETE TO authenticated, delegated
   USING ((SELECT authz.user_unblocked()));
-
-CREATE POLICY resources_mover_platform_user_block ON resources AS RESTRICTIVE FOR ALL TO authz_mover
-  USING ((SELECT authz.caller_kind()) NOT IN ('authenticated','delegated') OR (SELECT authz.user_unblocked()))
-  WITH CHECK ((SELECT authz.caller_kind()) NOT IN ('authenticated','delegated') OR (SELECT authz.user_unblocked()));
-GRANT EXECUTE ON FUNCTION authz.user_unblocked() TO authz_mover;
 
 GRANT USAGE ON SCHEMA authz TO account_service, enrolment_service, account_auditor, abuse_service;
 -- Attestation assurance levels recorded for enrolled device public keys.
@@ -4967,11 +4955,11 @@ ALTER TABLE account_events FORCE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE login_sessions, login_provider_tokens, device_enrolments, device_enrolment_scopes, device_certificates,
   device_certificate_numbers, revoked_device_certificates, account_events
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar,
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, identity_writer, app_registrar,
   account_service, enrolment_service, account_auditor, abuse_service;
 REVOKE UPDATE, DELETE, TRUNCATE ON account_events FROM authz_owner, authz_writer;
 REVOKE ALL ON SEQUENCE account_events_id_seq
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar,
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, identity_writer, app_registrar,
   account_service, enrolment_service, account_auditor, abuse_service;
 GRANT SELECT, INSERT, UPDATE, DELETE ON login_sessions, login_provider_tokens, device_enrolments, device_enrolment_scopes, device_certificates,
   revoked_device_certificates TO authz_owner;
@@ -5219,7 +5207,7 @@ REVOKE ALL ON FUNCTION authz.create_login_session(UUID,UUID,BYTEA,TIMESTAMPTZ,TI
   authz.provider_tokens(UUID), authz.delete_provider_tokens(UUID),
   authz.record_account_event(authz.account_operation,UUID,UUID,UUID,UUID,UUID,UUID,UUID,TEXT,UUID,UUID,UUID,UUID,TEXT,TEXT,TEXT),
   authz.account_events_for_session(UUID)
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar,
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, identity_writer, app_registrar,
   account_service, enrolment_service, account_auditor, abuse_service;
 GRANT EXECUTE ON FUNCTION authz.create_login_session(UUID,UUID,BYTEA,TIMESTAMPTZ,TIMESTAMPTZ,TEXT,TEXT,TEXT),
   authz.login_session(UUID), authz.login_sessions_of(UUID), authz.lock_login_session(UUID),
@@ -5454,7 +5442,7 @@ REVOKE ALL ON FUNCTION authz_private.check_device_scope(TEXT), authz_private.rep
   authz.next_device_certificate_number(BYTEA), authz.revoked_device_certificates(BYTEA,authz.clock_duration),
   authz.purge_revoked_device_certificates(authz.clock_duration), authz.devices_for_user(UUID), authz.device_enrolment(BYTEA),
   authz.device_certificates_for_key(BYTEA), authz.device_enrolment_scopes(BYTEA), authz_private.retain_deleted_device_certificates()
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar,
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, identity_writer, app_registrar,
   account_service, enrolment_service, account_auditor, abuse_service;
 GRANT EXECUTE ON FUNCTION authz.enrol_device(UUID,UUID,BYTEA,authz.device_attestation,TEXT), authz.renew_device(BYTEA,UUID,UUID,TEXT),
   authz.issue_device_certificate(BYTEA,BYTEA,BYTEA,TIMESTAMPTZ), authz.revoke_device(BYTEA),
@@ -5769,7 +5757,7 @@ END
 $$;
 ALTER FUNCTION authz_write.record_login_session_audit_event() OWNER TO authz_writer;
 REVOKE ALL ON FUNCTION authz_write.record_login_session_audit_event()
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar,
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, identity_writer, app_registrar,
   account_service, enrolment_service, account_auditor, abuse_service;
 
 -- Inserting or deleting a login session audits its row image without its refresh hash and verified email.
@@ -5797,7 +5785,7 @@ ALTER FUNCTION authz_private.record_login_event() OWNER TO authz_owner;
 REVOKE ALL ON FUNCTION authz.impose_platform_user_block(UUID,TIMESTAMPTZ,TEXT,UUID), authz.lift_platform_user_block(UUID),
   authz.platform_user_block(UUID), authz_private.lock_platform_user_block(), authz_private.end_blocked_sessions(),
   authz_private.record_platform_user_block_event(), authz_private.record_login_event()
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar,
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, identity_writer, app_registrar,
   account_service, enrolment_service, account_auditor, abuse_service;
 GRANT EXECUTE ON FUNCTION authz.impose_platform_user_block(UUID,TIMESTAMPTZ,TEXT,UUID),authz.lift_platform_user_block(UUID),
   authz.platform_user_block(UUID) TO abuse_service;
@@ -6161,7 +6149,7 @@ ALTER TABLE claimable_tables ENABLE ROW LEVEL SECURITY;
 ALTER TABLE claimable_tables FORCE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE claimable_tables
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
 GRANT SELECT ON claimable_tables TO authenticated, bot_installation, delegated;
 CREATE POLICY claimable_tables_select ON claimable_tables FOR SELECT TO authenticated, bot_installation, delegated
   USING (TRUE);
@@ -6300,7 +6288,7 @@ CREATE TRIGGER edit_claims_refresh BEFORE UPDATE OF expires_at ON edit_claims
   FOR EACH ROW EXECUTE FUNCTION authz_write.refresh_edit_claim();
 
 REVOKE ALL ON TABLE edit_claims
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
 GRANT SELECT,
   INSERT (namespace_id, id, organization_namespace_id, organization_id, resource_namespace_id, resource_id, resource_kind,
     user_id, installation_namespace_id, installation_id, holding, started_at, expires_at),
@@ -6384,7 +6372,7 @@ ALTER TABLE co_edited_columns ENABLE ROW LEVEL SECURITY;
 ALTER TABLE co_edited_columns FORCE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE co_edited_columns
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
 GRANT SELECT ON co_edited_columns TO authenticated, bot_installation, delegated;
 CREATE POLICY co_edited_columns_select ON co_edited_columns FOR SELECT TO authenticated, bot_installation, delegated
   USING (TRUE);
@@ -6495,7 +6483,7 @@ CREATE TRIGGER field_claims_refresh BEFORE UPDATE OF expires_at ON field_claims
   FOR EACH ROW EXECUTE FUNCTION authz_write.refresh_edit_claim();
 
 REVOKE ALL ON TABLE field_claims
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
 GRANT SELECT,
   INSERT (namespace_id, id, organization_namespace_id, organization_id, resource_namespace_id, resource_id, resource_kind,
     user_id, installation_namespace_id, installation_id, table_schema, table_name, column_name, row_namespace_id, row_id,

@@ -34,10 +34,6 @@ INSERT INTO user_grants (resource_id, resource_kind, organization_id, role, orga
 INSERT INTO user_grants (resource_id, resource_kind, organization_id, role, organization_namespace_id, user_id, resource_namespace_id) VALUES (X'50000000000070008000000000000002', 'project', X'20000000000070008000000000000001', 'reader', X'C0000000000070008000000000000001', X'10000000000070008000000000000003', X'C0000000000070008000000000000001');
 INSERT INTO user_grants (resource_id, resource_kind, organization_id, role, organization_namespace_id, user_id, resource_namespace_id) VALUES (X'50000000000070008000000000000003', 'project', X'20000000000070008000000000000001', 'admin', X'C0000000000070008000000000000001', X'10000000000070008000000000000002', X'C0000000000070008000000000000001');
 
--- The move view cannot delete a resource.
---! client kind=authenticated user=10000000-0000-7000-8000-000000000002 expect=42501
-DELETE FROM resource_moves WHERE namespace_id = X'C0000000000070008000000000000001' AND id = X'60000000000070008000000000000001';
-
 -- A direct admin deletes an ownable and the server removes its grants.
 --! client kind=authenticated user=10000000-0000-7000-8000-000000000002 expect=ok diverges=user_grants
 DELETE FROM resources WHERE namespace_id = X'C0000000000070008000000000000001' AND id = X'60000000000070008000000000000001';

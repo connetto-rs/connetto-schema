@@ -24,8 +24,7 @@ FROM (VALUES
   ('invitations', '{namespace_id,id,organization_namespace_id,organization_id,email,expires_at,invited_by_id}', '{}', TRUE),
   ('teams', '{*}', '{parent_namespace_id,parent_id}', TRUE),
   ('team_members', '{*}', '{team_role}', TRUE),
-  ('resources', '{namespace_id,id,kind,organization_namespace_id,organization_id,parent_namespace_id,parent_id,parent_kind,created_by_id,archived_at,writers_can_share}', '{archived_at,writers_can_share}', TRUE),
-  ('resource_moves', '{}', '{parent_namespace_id,parent_id}', FALSE),
+  ('resources', '{namespace_id,id,kind,organization_namespace_id,organization_id,parent_namespace_id,parent_id,parent_kind,created_by_id,archived_at,writers_can_share}', '{parent_namespace_id,parent_id,archived_at,writers_can_share}', TRUE),
   ('savepoints', '{}', '{}', FALSE),
   ('proposals', '{}', '{}', FALSE),
   ('revisions', '{}', '{}', FALSE),
@@ -87,7 +86,7 @@ FROM expected_access
 CROSS JOIN unnest(ARRAY['bot_installation', 'delegated']) AS kinds(kind)
 WHERE expected_access.kind = 'authenticated'
   AND relation IN ('namespaces', 'grantees', 'users', 'organizations', 'memberships', 'teams', 'team_members',
-    'resources', 'resource_moves', 'savepoints', 'proposals', 'revisions', 'submission_decisions', 'grants', 'user_grants',
+    'resources', 'savepoints', 'proposals', 'revisions', 'submission_decisions', 'grants', 'user_grants',
     'user_blocks', 'installation_blocks', 'audit_events');
 
 INSERT INTO expected_access (kind, relation, readable)
@@ -252,7 +251,7 @@ ORDER BY kind, routine.oid::regprocedure::TEXT;
 SELECT ok(NOT has_table_privilege(kind, 'namespaces', 'DELETE'),
   kind || ' cannot delete a permanent namespace')
 FROM unnest(ARRAY['anon', 'authenticated', 'bot', 'bot_installation', 'delegated',
-  'authz_owner', 'authz_writer', 'authz_mover', 'identity_writer', 'app_registrar']) AS kinds(kind);
+  'authz_owner', 'authz_writer', 'identity_writer', 'app_registrar']) AS kinds(kind);
 
 SELECT * FROM finish();
 ROLLBACK;

@@ -23,7 +23,7 @@ INSERT INTO resources (id, kind, organization_namespace_id, organization_id, par
 
 -- An ownable moves to the destination project.
 --! client kind=authenticated user=10000000-0000-7000-8000-000000000001 expect=ok
-UPDATE resource_moves SET parent_namespace_id = X'C0000000000070008000000000000001', parent_id = X'50000000000070008000000000000002' WHERE namespace_id = X'C0000000000070008000000000000001' AND id = X'60000000000070008000000000000001';
+UPDATE resources SET parent_namespace_id = X'C0000000000070008000000000000001', parent_id = X'50000000000070008000000000000002' WHERE namespace_id = X'C0000000000070008000000000000001' AND id = X'60000000000070008000000000000001';
 
 -- Archived projects cannot enable sharing.
 -- Only the server carries the archive into the copies of the rows below it.

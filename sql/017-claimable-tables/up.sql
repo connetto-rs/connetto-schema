@@ -15,7 +15,7 @@ ALTER TABLE claimable_tables ENABLE ROW LEVEL SECURITY;
 ALTER TABLE claimable_tables FORCE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE claimable_tables
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
 GRANT SELECT ON claimable_tables TO authenticated, bot_installation, delegated;
 CREATE POLICY claimable_tables_select ON claimable_tables FOR SELECT TO authenticated, bot_installation, delegated
   USING (TRUE);

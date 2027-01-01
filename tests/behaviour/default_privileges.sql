@@ -7,7 +7,7 @@ SELECT ok(NOT has_table_privilege(kind, relation.oid, privilege),
   format('%s cannot %s %s', kind, privilege, relation.relname))
 FROM pg_class relation
 JOIN pg_namespace namespace ON namespace.oid = relation.relnamespace
-CROSS JOIN unnest(ARRAY['anon', 'authenticated', 'bot', 'bot_installation', 'delegated', 'authz_mover', 'identity_writer', 'app_registrar']) AS kinds(kind)
+CROSS JOIN unnest(ARRAY['anon', 'authenticated', 'bot', 'bot_installation', 'delegated', 'identity_writer', 'app_registrar']) AS kinds(kind)
 CROSS JOIN unnest(ARRAY['TRUNCATE', 'REFERENCES', 'TRIGGER', 'MAINTAIN']) AS privileges(privilege)
 WHERE namespace.nspname = 'public' AND relation.relkind IN ('r', 'p')
 ORDER BY relation.relname, kind, privilege;
@@ -16,7 +16,7 @@ SELECT ok(NOT has_sequence_privilege(kind, relation.oid, privilege),
   format('%s cannot %s sequence %s', kind, privilege, relation.relname))
 FROM pg_class relation
 JOIN pg_namespace namespace ON namespace.oid = relation.relnamespace
-CROSS JOIN unnest(ARRAY['anon', 'authenticated', 'bot', 'bot_installation', 'delegated', 'authz_mover', 'identity_writer', 'app_registrar']) AS kinds(kind)
+CROSS JOIN unnest(ARRAY['anon', 'authenticated', 'bot', 'bot_installation', 'delegated', 'identity_writer', 'app_registrar']) AS kinds(kind)
 CROSS JOIN unnest(ARRAY['SELECT', 'UPDATE', 'USAGE']) AS privileges(privilege)
 WHERE namespace.nspname = 'public' AND relation.relkind = 'S'
 ORDER BY relation.relname, kind, privilege;

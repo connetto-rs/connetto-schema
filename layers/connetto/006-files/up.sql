@@ -151,10 +151,10 @@ ALTER TABLE connetto_file_attachments FORCE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE connetto_file_manifests, connetto_file_manifest_chunks, connetto_file_chunks, connetto_file_traffic_days,
   connetto_file_principal_keys, connetto_file_attachments
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, authz_mover, identity_writer, app_registrar,
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, identity_writer, app_registrar,
   account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service, connetto_file_service;
 REVOKE ALL ON SEQUENCE connetto_file_manifests_id_seq
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, authz_mover, identity_writer, app_registrar,
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, identity_writer, app_registrar,
   account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service, connetto_file_service;
 
 -- The file service declares, commits, reconciles and reclaims uploads and meters traffic.
@@ -206,7 +206,7 @@ $$;
 ALTER FUNCTION public.connetto_share_links_create_key() OWNER TO connetto_layer_owner;
 ALTER FUNCTION public.connetto_app_installations_create_key() OWNER TO connetto_layer_owner;
 REVOKE ALL ON FUNCTION public.connetto_share_links_create_key(), public.connetto_app_installations_create_key()
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, authz_mover, identity_writer, app_registrar,
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, identity_writer, app_registrar,
   account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service, connetto_file_service;
 -- After a share link is created, gives it a key.
 CREATE TRIGGER connetto_share_links_create_key AFTER INSERT ON share_links
@@ -266,6 +266,6 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path = pg_catalog, pg_temp AS $$
 $$;
 ALTER FUNCTION public.connetto_file_owner(BYTEA) OWNER TO connetto_layer_owner;
 REVOKE ALL ON FUNCTION public.connetto_file_owner(BYTEA)
-  FROM PUBLIC, bot, authz_owner, authz_writer, authz_mover, identity_writer, app_registrar,
+  FROM PUBLIC, bot, authz_owner, authz_writer, identity_writer, app_registrar,
   account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service, connetto_file_service;
 GRANT EXECUTE ON FUNCTION public.connetto_file_owner(BYTEA) TO authenticated, delegated;

@@ -1055,70 +1055,25 @@ fn organizations_with_joining_every_grant_fails_and_reading_organization_grants_
 }
 
 #[test]
-fn resource_moves_fails_for_building_its_admin_set_twice_and_passes_built_once() {
-    const MOVES: &str = "-- persona: broad_admin\n-- class: reach read\nSELECT namespace_id, id, parent_namespace_id, parent_id FROM resource_moves\n";
+fn a_view_scanning_every_resource_fails_and_an_index_driven_one_passes() {
+    const READABLE: &str = "-- persona: member\n-- class: reach read\nSELECT namespace_id, id FROM readable_resources\n";
     let _loading = loading();
-    let twice = check("perf_moves_twice", "", &[("moves", MOVES)]);
-    assert!(
-        broken(
-            finding(&twice, "known query moves (single)"),
-            Assertion::NoRepeatedReachBuild,
-            "authz.organization_kinds_with(admin)"
-        ),
-        "{:#?}",
-        twice.findings
+    let source = "known query readable (single)";
+    let view = |condition: &str| {
+        format!(
+            "CREATE VIEW readable_resources WITH (security_barrier = true) AS
+              SELECT namespace_id, id FROM resources
+              WHERE {condition}
+                AND ((organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.organization_kinds_with('reader'))
+                  OR (namespace_id, id) IN (SELECT * FROM authz.residual_read_resources('reader', true)));
+            GRANT SELECT ON readable_resources TO authenticated"
+        )
+    };
+    let scanned = check(
+        "perf_view_scanned",
+        &view("NOT archived"),
+        &[("readable", READABLE)],
     );
-    let once = "ALTER VIEW resource_moves RESET (check_option);
-        CREATE OR REPLACE VIEW resource_moves WITH (security_barrier = true) AS
-        SELECT resource.namespace_id, resource.id, resource.kind, resource.parent_namespace_id, resource.parent_id, resource.parent_kind
-        FROM resources resource
-        CROSS JOIN (SELECT ARRAY(SELECT ROW(pair.namespace_id, pair.id, pair.kind)
-          FROM authz.organization_kinds_with('admin'::authz.role) pair) AS pairs OFFSET 0) admin
-        WHERE ((resource.organization_namespace_id, resource.organization_id, resource.kind)
-            IN (SELECT * FROM authz.organization_kinds_with('reader'::authz.role))
-          OR (resource.namespace_id, resource.id) IN (SELECT * FROM authz.residual_read_resources('reader', true)))
-          AND NOT resource.archived AND NOT resource.parent_archived
-          AND ((resource.kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind)
-              AND (ROW(resource.organization_namespace_id, resource.organization_id, resource.parent_kind) = ANY (admin.pairs)
-                OR (resource.parent_namespace_id, resource.parent_id) IN (SELECT * FROM authz.residual_read_resources('admin', true))))
-            OR (resource.kind = 'ownable'::authz.resource_kind
-              AND (ROW(resource.organization_namespace_id, resource.organization_id, resource.kind) = ANY (admin.pairs)
-                OR (resource.namespace_id, resource.id) IN (SELECT * FROM authz.residual_read_resources('admin', true)))
-              AND ((resource.organization_namespace_id, resource.organization_id, resource.parent_kind)
-                  IN (SELECT * FROM authz.organization_kinds_with('writer'::authz.role))
-                OR (resource.parent_namespace_id, resource.parent_id) IN (SELECT * FROM authz.residual_read_resources('writer', true)))))";
-    let built_once = check("perf_moves_once", once, &[("moves", MOVES)]);
-    assert!(
-        !broken(
-            finding(&built_once, "known query moves (single)"),
-            Assertion::NoRepeatedReachBuild,
-            "authz.organization_kinds_with(admin)"
-        ),
-        "{:#?}",
-        built_once.findings
-    );
-}
-
-#[test]
-fn resource_moves_scanning_every_resource_fails_and_index_driven_passes() {
-    const MOVES: &str = "-- persona: member\n-- class: reach read\nSELECT namespace_id, id, parent_namespace_id, parent_id FROM resource_moves\n";
-    let _loading = loading();
-    let source = "known query moves (single)";
-    let scanning = "CREATE OR REPLACE VIEW resource_moves WITH (check_option = cascaded, security_barrier = true) AS
-        SELECT namespace_id, id, kind, parent_namespace_id, parent_id, parent_kind
-        FROM resources
-        WHERE ((organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.organization_kinds_with('reader'))
-            OR (namespace_id, id) IN (SELECT * FROM authz.residual_read_resources('reader', true)))
-          AND NOT archived AND NOT parent_archived
-          AND ((kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind)
-              AND ((organization_namespace_id, organization_id, parent_kind) IN (SELECT * FROM authz.organization_kinds_with('admin'))
-                OR (parent_namespace_id, parent_id) IN (SELECT * FROM authz.residual_read_resources('admin', true))))
-            OR (kind = 'ownable'::authz.resource_kind
-              AND ((organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.organization_kinds_with('admin'))
-                OR (namespace_id, id) IN (SELECT * FROM authz.residual_read_resources('admin', true)))
-              AND ((organization_namespace_id, organization_id, parent_kind) IN (SELECT * FROM authz.organization_kinds_with('writer'))
-                OR (parent_namespace_id, parent_id) IN (SELECT * FROM authz.residual_read_resources('writer', true)))))";
-    let scanned = check("perf_moves_scanned", scanning, &[("moves", MOVES)]);
     assert!(
         broken(
             finding(&scanned, source),
@@ -1128,7 +1083,17 @@ fn resource_moves_scanning_every_resource_fails_and_index_driven_passes() {
         "{:#?}",
         scanned.findings
     );
-    let index_driven = check("perf_moves_driven", "", &[("moves", MOVES)]);
+    let index_driven = check(
+        "perf_view_driven",
+        &view(
+            "NOT archived
+                AND ((organization_namespace_id = ANY (ARRAY(SELECT organization.namespace_id FROM authz.organization_kinds_with('reader') organization))
+                    AND organization_id = ANY (ARRAY(SELECT organization.id FROM authz.organization_kinds_with('reader') organization)))
+                  OR (namespace_id = ANY (ARRAY(SELECT residual.namespace_id FROM authz.residual_read_resources('reader', true) residual))
+                    AND id = ANY (ARRAY(SELECT residual.id FROM authz.residual_read_resources('reader', true) residual))))",
+        ),
+        &[("readable", READABLE)],
+    );
     assert!(
         !broken(
             finding(&index_driven, source),
@@ -1273,10 +1238,7 @@ fn sharing_reads_bulk_writes_and_moves_hash_the_sets_they_test() {
                 "ownables",
                 include_str!("../queries/broad_admin_create_ownables.sql"),
             ),
-            (
-                "moves",
-                include_str!("../queries/broad_admin_resource_moves.sql"),
-            ),
+            ("moves", include_str!("../queries/broad_admin_move.sql")),
         ],
     );
     assert!(head.broken.is_empty(), "{:#?}", head.broken);

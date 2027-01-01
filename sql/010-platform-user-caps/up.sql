@@ -143,8 +143,3 @@ CREATE POLICY platform_user_blocks_platform_user_block_update ON platform_user_b
 
 CREATE POLICY platform_user_blocks_platform_user_block_delete ON platform_user_blocks AS RESTRICTIVE FOR DELETE TO authenticated, delegated
   USING ((SELECT authz.user_unblocked()));
-
-CREATE POLICY resources_mover_platform_user_block ON resources AS RESTRICTIVE FOR ALL TO authz_mover
-  USING ((SELECT authz.caller_kind()) NOT IN ('authenticated','delegated') OR (SELECT authz.user_unblocked()))
-  WITH CHECK ((SELECT authz.caller_kind()) NOT IN ('authenticated','delegated') OR (SELECT authz.user_unblocked()));
-GRANT EXECUTE ON FUNCTION authz.user_unblocked() TO authz_mover;

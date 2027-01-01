@@ -101,8 +101,8 @@ RESET ROLE;
 -- The admin of folder 1 only
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000004');
 SET ROLE authenticated;
-SELECT is(pg_temp.failure($statement$UPDATE resource_moves SET parent_namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), parent_id = '40000000-0000-7000-8000-000000000001' WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AND id = '60000000-0000-7000-8000-000000000002'$statement$),
-  pg_temp.failure($statement$UPDATE resource_moves SET parent_namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), parent_id = '40000000-0000-7000-8000-000000000001' WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AND id = 'e0000000-0000-7000-8000-000000000001'$statement$),
+SELECT is(pg_temp.failure($statement$UPDATE resources SET parent_namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), parent_id = '40000000-0000-7000-8000-000000000001' WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AND id = '60000000-0000-7000-8000-000000000002'$statement$),
+  pg_temp.failure($statement$UPDATE resources SET parent_namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001'), parent_id = '40000000-0000-7000-8000-000000000001' WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AND id = 'e0000000-0000-7000-8000-000000000001'$statement$),
   'moving an unreadable ownable matches moving a missing resource');
 RESET ROLE;
 

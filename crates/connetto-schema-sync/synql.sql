@@ -36,7 +36,7 @@ ALTER TABLE connetto_policy_changes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE connetto_policy_changes FORCE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE connetto_epoch, connetto_policy_changes
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, authz_mover, identity_writer, app_registrar,
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, identity_writer, app_registrar,
   account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service, connetto_file_service;
 GRANT SELECT, INSERT (system_identifier), UPDATE (system_identifier) ON connetto_epoch TO connetto_sync_service;
 GRANT SELECT ON connetto_policy_changes TO connetto_sync_service;
@@ -53,7 +53,7 @@ LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 $$;
 ALTER FUNCTION public.connetto_mark_policy_changes() OWNER TO connetto_layer_owner;
 REVOKE ALL ON FUNCTION public.connetto_mark_policy_changes()
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, authz_mover, identity_writer, app_registrar,
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, identity_writer, app_registrar,
   account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service, connetto_file_service;
 
 -- Delivery paths that settle a write, `direct` from its author, `restore` from an archive and `courier` through another account.
@@ -173,10 +173,10 @@ ALTER TABLE connetto_courier_notices ENABLE ROW LEVEL SECURITY;
 ALTER TABLE connetto_courier_notices FORCE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE connetto_writers, connetto_settlements, connetto_session_writers, connetto_courier_notices
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, authz_mover, identity_writer, app_registrar,
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, identity_writer, app_registrar,
   account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service, connetto_file_service;
 REVOKE ALL ON SEQUENCE connetto_writers_id_seq, connetto_courier_notices_id_seq
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, authz_mover, identity_writer, app_registrar,
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, identity_writer, app_registrar,
   account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service, connetto_file_service;
 GRANT SELECT, INSERT (user_id, session_id, device_key, retired_at, secret_hash), UPDATE (frontier, head, retired_at)
   ON connetto_writers TO connetto_sync_service;
@@ -272,10 +272,10 @@ ALTER TABLE connetto_sync_event_downloads ENABLE ROW LEVEL SECURITY;
 ALTER TABLE connetto_sync_event_downloads FORCE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE connetto_sync_events, connetto_sync_event_writes, connetto_sync_event_downloads
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, authz_mover, identity_writer, app_registrar,
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, identity_writer, app_registrar,
   account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service, connetto_file_service;
 REVOKE ALL ON SEQUENCE connetto_sync_events_id_seq
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, authz_mover, identity_writer, app_registrar,
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, identity_writer, app_registrar,
   account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service, connetto_file_service;
 GRANT SELECT, INSERT (operation, session_id, user_id, operator_id, courier_user_id, file_id)
   ON connetto_sync_events TO connetto_sync_service;
@@ -524,7 +524,7 @@ ALTER TABLE connetto_durable_failures FORCE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE connetto_oplog_entries, connetto_oplog_commits, connetto_oplog_xids, connetto_oplog_refusals, connetto_oplog_rules,
   connetto_durable_receipts, connetto_durable_instances, connetto_durable_retirements, connetto_durable_unread_changes, connetto_durable_failures
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, authz_mover, identity_writer, app_registrar,
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, identity_writer, app_registrar,
   account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service, connetto_file_service;
 GRANT SELECT, INSERT (major, commit_lsn, xid, ordinal, table_name, op, pk, is_tombstone, event, payload), DELETE
   ON connetto_oplog_entries TO connetto_log_service;
@@ -1135,10 +1135,10 @@ ALTER TABLE connetto_file_attachments FORCE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE connetto_file_manifests, connetto_file_manifest_chunks, connetto_file_chunks, connetto_file_traffic_days,
   connetto_file_principal_keys, connetto_file_attachments
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, authz_mover, identity_writer, app_registrar,
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, identity_writer, app_registrar,
   account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service, connetto_file_service;
 REVOKE ALL ON SEQUENCE connetto_file_manifests_id_seq
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, authz_mover, identity_writer, app_registrar,
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, identity_writer, app_registrar,
   account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service, connetto_file_service;
 
 -- The file service declares, commits, reconciles and reclaims uploads and meters traffic.
@@ -1190,7 +1190,7 @@ $$;
 ALTER FUNCTION public.connetto_share_links_create_key() OWNER TO connetto_layer_owner;
 ALTER FUNCTION public.connetto_app_installations_create_key() OWNER TO connetto_layer_owner;
 REVOKE ALL ON FUNCTION public.connetto_share_links_create_key(), public.connetto_app_installations_create_key()
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, authz_mover, identity_writer, app_registrar,
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, identity_writer, app_registrar,
   account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service, connetto_file_service;
 -- After a share link is created, gives it a key.
 CREATE TRIGGER connetto_share_links_create_key AFTER INSERT ON share_links
@@ -1250,7 +1250,7 @@ LANGUAGE sql STABLE SECURITY INVOKER SET search_path = pg_catalog, pg_temp AS $$
 $$;
 ALTER FUNCTION public.connetto_file_owner(BYTEA) OWNER TO connetto_layer_owner;
 REVOKE ALL ON FUNCTION public.connetto_file_owner(BYTEA)
-  FROM PUBLIC, bot, authz_owner, authz_writer, authz_mover, identity_writer, app_registrar,
+  FROM PUBLIC, bot, authz_owner, authz_writer, identity_writer, app_registrar,
   account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service, connetto_file_service;
 GRANT EXECUTE ON FUNCTION public.connetto_file_owner(BYTEA) TO authenticated, delegated;
 

@@ -511,6 +511,12 @@ fn allow(constrainer: &mut DefaultConstrainer<PgDieselDatabase>) {
         "exposed_definer_over_protected_table",
         table("caller_grantees").with_schema("authz", false),
     );
-    // Callers move resources through this owner-rights view with a cascaded check option.
-    constrainer.allow_view("owner_rights_view_exposed", table("resource_moves"));
+    // A policy cannot compare the old parent with the new one, so a trigger holds the rules of a move
+    constrainer.allow_table("authorization_in_trigger", table("resources"));
+    // The same trigger refuses a hidden parent and a missing one alike before the key is checked
+    constrainer.allow_foreign_key(
+        "foreign_key_existence_oracle",
+        table("resources"),
+        "resources_parent_archive_fkey",
+    );
 }

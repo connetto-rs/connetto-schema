@@ -10,6 +10,7 @@ pg_diesel = { git = "https://github.com/connetto-rs/pg_diesel", branch = "main",
 sql-traits = { git = "https://github.com/connetto-rs/sql-traits", branch = "main" }
 sqlippy = { git = "https://github.com/connetto-rs/SQLippy", branch = "main" }
 sqlparser = { git = "https://github.com/apache/datafusion-sqlparser-rs", branch = "main", features = ["visitor"] }
+sqlparser-expr-eval = { git = "https://github.com/connetto-rs/sqlparser-expr-eval", branch = "main" }
 thiserror = "2"
 
 [dev-dependencies]

@@ -155,6 +155,7 @@ dependencies = [
  "sql-traits",
  "sqlippy",
  "sqlparser",
+ "sqlparser-expr-eval",
  "thiserror",
 ]
 
@@ -327,9 +328,9 @@ dependencies = [
 
 [[package]]
 name = "downcast-rs"
-version = "2.0.2"
+version = "2.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "117240f60069e65410b3ae1bb213295bd828f707b5bec6596a1afc8793ce0cbc"
+checksum = "d0eaaf739237e9374ec2c82fa543bf1f14f3fad8554753bdd263482de7ade9c3"
 
 [[package]]
 name = "dsl_auto_type"
@@ -1102,7 +1103,7 @@ checksum = "b6aa7f1a21ff270100763253ce249fb77ec7838eb9cf1607f9ce5c900478484e"
 [[package]]
 name = "sql-traits"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/sql-traits?branch=main#71640f6b0b0ac9eb8b82aed4f313b2fdaf5949eb"
+source = "git+https://github.com/connetto-rs/sql-traits?branch=main#de4fae4e80c376dd4dff559ba0b34f7cc6f429dc"
 dependencies = [
  "geometric-traits",
  "once_cell",
@@ -1135,7 +1136,7 @@ dependencies = [
 [[package]]
 name = "sqlippy"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/SQLippy?branch=main#bd43633b2da471e25cbb2ff2b5d7198dec774fd7"
+source = "git+https://github.com/connetto-rs/SQLippy?branch=main#2393d9029ad6db69bc42b03405f1bba7f6e2d73a"
 dependencies = [
  "heck",
  "inflection-rs",
@@ -1176,7 +1177,7 @@ dependencies = [
 [[package]]
 name = "sqlparser-expr-eval"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/sqlparser-expr-eval?branch=main#bcc309ec1614b244b51d097117dfbe3200f7b96f"
+source = "git+https://github.com/connetto-rs/sqlparser-expr-eval?branch=main#2779b2f93c2d00f8c24581064518ace857bba480"
 dependencies = [
  "quine-mc_cluskey",
  "recursive",
@@ -1295,18 +1296,18 @@ dependencies = [
 
 [[package]]
 name = "thiserror"
-version = "2.0.28"
+version = "2.0.29"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4dc5c747d4823c24c0773989248e657999da4f3e6eba09d54d797c5f3f74dced"
+checksum = "c1dfcc3ba68cfafb6c61ba4d65260ba1bc77fc3491e9f6f29de85a9f48131259"
 dependencies = [
  "thiserror-impl",
 ]
 
 [[package]]
 name = "thiserror-impl"
-version = "2.0.28"
+version = "2.0.29"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "285a655135c72c8fd80c76908cedb9aeff76faef0b3dc113efee16578a50aa0d"
+checksum = "eadf10195abdb4749cc4199321ffc9da4ec62c481aa6d067817aa9ae5b730a15"
 dependencies = [
  "proc-macro2",
  "quote",

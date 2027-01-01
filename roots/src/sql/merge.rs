@@ -3,7 +3,7 @@
 //! `ours` receives what `theirs` changed from `base`. Acceptance merges a
 //! proposal into the live row and refresh merges the live row into a fork.
 
-use std::{collections::BTreeSet, fmt::Write as _};
+use std::fmt::Write as _;
 
 use super::{has_conflicts, ident, list, literal, object, referenced, relation, requests::Request};
 use crate::model::{Follows, Member, ORGANIZATION, Role, RootModel};
@@ -204,7 +204,8 @@ fn names(follows: &Follows, row: &str, target_row: &str) -> String {
 
 /// Whether the row `matched` is outside the rows of `side` that `seed` selects
 /// and those a key within the table leads to from them, one after another.
-/// `step` joins a row `reached` to the row `next` a key leads to.
+/// `step` joins a row `reached` to the row `next` a key leads to, both of one
+/// organization.
 fn outside(
     member: &Member,
     side: &str,
@@ -233,14 +234,25 @@ fn outside(
     let steps = member
         .within
         .iter()
-        .map(|follows| format!("({})", step(follows)))
+        .map(|follows| {
+            let carried = |column: &str| {
+                follows
+                    .pairs
+                    .iter()
+                    .any(|(host, target)| host == column && target == column)
+            };
+            let organization = ORGANIZATION.into_iter().filter(|column| !carried(column));
+            let mut conditions = vec![step(follows)];
+            conditions.extend(same(member, organization, "reached", "next"));
+            format!("({})", conditions.join(" AND "))
+        })
         .collect::<Vec<_>>()
         .join(" OR ");
     format!(
         "NOT EXISTS (SELECT 1 FROM (WITH RECURSIVE reach ({}) AS (
       SELECT {} FROM {table} {side} WHERE {seed}
       UNION SELECT {} FROM reach, {table} next WHERE {} AND EXISTS (
-        SELECT 1 FROM {table} reached WHERE {} AND {} AND {} AND ({steps}))
+        SELECT 1 FROM {table} reached WHERE {} AND {} AND ({steps}))
     ) SELECT * FROM reach) held WHERE {})",
         list(&member.rest),
         key(side),
@@ -248,7 +260,6 @@ fn outside(
         rows_of_side("next"),
         rows_of_side("reached"),
         same(member, rest(), "reached", "reach").join(" AND "),
-        same(member, ORGANIZATION, "reached", "next").join(" AND "),
         same(member, rest(), "held", matched).join(" AND "),
     )
 }
@@ -416,7 +427,6 @@ fn update(
     joined.extend(matching(member, "theirs", "ours"));
     joined.extend(matching(member, "base", "ours"));
     let joined = joined.join(" AND ");
-    let any = |conditions: Vec<String>| conditions.join("\n      OR ");
     refuse_fixed(out, member, &fixed, &joined, &free);
     if writable.is_empty() {
         return None;
@@ -432,11 +442,7 @@ fn update(
             )
         })
         .collect();
-    let mut conditions: Vec<String> = writable.iter().map(|(_, decides)| taken(decides)).collect();
-    // The columns of one reference share one condition.
-    let mut seen = BTreeSet::new();
-    conditions.retain(|condition| seen.insert(condition.clone()));
-    let changed = any(conditions);
+    let changed = any_distinct(writable.iter().map(|(_, decides)| taken(decides)));
     counted(
         out,
         root,
@@ -455,10 +461,9 @@ fn update(
             .filter_map(|column| unique::park(member, column, &joined, &free, &value)),
     );
     held.map(|_| {
-        let left = guarded.iter().map(|column| free(column)).collect();
+        let left = any_distinct(guarded.iter().map(|column| free(column)));
         format!(
-            "SELECT 1 FROM {table} ours, {table} theirs, {table} base WHERE {joined}\n    AND ({})",
-            any(left)
+            "SELECT 1 FROM {table} ours, {table} theirs, {table} base WHERE {joined}\n    AND ({left})"
         )
     })
 }
@@ -877,6 +882,18 @@ fn all(first: &str, conditions: impl IntoIterator<Item = String>) -> String {
         joined.push_str(&condition);
     }
     joined
+}
+
+/// Any of `conditions` on lines of their own, each written once. The columns
+/// taken together share one condition.
+fn any_distinct(conditions: impl IntoIterator<Item = String>) -> String {
+    let mut distinct: Vec<String> = Vec::new();
+    for condition in conditions {
+        if !distinct.contains(&condition) {
+            distinct.push(condition);
+        }
+    }
+    distinct.join("\n      OR ")
 }
 
 /// Any of `conditions`, after `first`.

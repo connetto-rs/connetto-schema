@@ -46,6 +46,8 @@ pub(crate) struct Column {
     pub(crate) collation: Option<String>,
     pub(crate) nullable: bool,
     pub(crate) generated: bool,
+    /// Whether its values hold fields of their own.
+    pub(crate) composite: bool,
     equality: Equality,
     /// The literal a constant generated column holds.
     constant: Option<String>,
@@ -527,6 +529,34 @@ fn shared_checks(
     Ok(shared)
 }
 
+/// Reads `column` of `table`.
+fn read_column(
+    table: &<PgDieselDatabase as DatabaseLike>::Table,
+    column: &<PgDieselDatabase as DatabaseLike>::Column,
+    database: &PgDieselDatabase,
+) -> Result<Column, LookupError> {
+    let data_type = column.data_type(database);
+    let stored = data_type.base_type(database).unwrap_or(data_type);
+    let mut checks = keyed_checks::own_checks(column, database)?;
+    keyed_checks::add_keyed_checks(table, column, &mut checks, database)?;
+    Ok(Column {
+        name: column.stored_column_name().into_owned(),
+        data_type: data_type.spelled(database).to_string(),
+        collation: match column.collation(database)? {
+            ColumnCollation::Named(named) if named.name().name() != "default" => {
+                Some(named.name().to_string())
+            }
+            _ => None,
+        },
+        composite: stored.structure_kind(database).is_some(),
+        equality: equality(data_type, database),
+        nullable: column.is_nullable(database)?,
+        generated: column.generation_expression().is_some(),
+        constant: column.generated_constant().map(ToString::to_string),
+        checks,
+    })
+}
+
 /// Reads every table of `database`.
 fn tables(database: &PgDieselDatabase) -> Result<BTreeMap<Name, Table>, LookupError> {
     let mut tables = BTreeMap::new();
@@ -543,23 +573,7 @@ fn tables(database: &PgDieselDatabase) -> Result<BTreeMap<Name, Table>, LookupEr
             if is_uuid(column.data_type(database), database) {
                 uuids.insert(column.stored_column_name().into_owned());
             }
-            let mut checks = keyed_checks::own_checks(column, database)?;
-            keyed_checks::add_keyed_checks(table, column, &mut checks, database)?;
-            columns.push(Column {
-                name: column.stored_column_name().into_owned(),
-                data_type: column.data_type(database).spelled(database).to_string(),
-                collation: match column.collation(database)? {
-                    ColumnCollation::Named(named) if named.name().name() != "default" => {
-                        Some(named.name().to_string())
-                    }
-                    _ => None,
-                },
-                equality: equality(column.data_type(database), database),
-                nullable: column.is_nullable(database)?,
-                generated: column.generation_expression().is_some(),
-                constant: column.generated_constant().map(ToString::to_string),
-                checks,
-            });
+            columns.push(read_column(table, column, database)?);
         }
         let foreign_keys = foreign_keys(table, database)?;
         let mut callers = Callers::default();

@@ -8,6 +8,7 @@
 use std::{collections::BTreeSet, ops::ControlFlow};
 
 use sqlparser::ast::{Expr, visit_expressions};
+use sqlparser_expr_eval::{predicate::conjuncts, syntax::unnest};
 
 use super::{DIFFERS, EQUALS, compare_taken, merged, or, row_key, rows_of, rows_under, same};
 use crate::{
@@ -62,6 +63,20 @@ pub(super) fn guarded(member: &Member) -> BTreeSet<&str> {
         .collect()
 }
 
+/// Whether comparing the parts of `key` by `=` already refuses the rows
+/// `conjunct` refuses. A composite value with an empty field equals itself, yet
+/// `IS NOT NULL` is false on it.
+fn implied(member: &Member, key: &UniqueKey, conjunct: &Expr) -> bool {
+    let Expr::IsNotNull { expr: value, .. } = conjunct else {
+        return false;
+    };
+    let value = unnest(value);
+    key.nulls_distinct
+        && matches!(value, Expr::Identifier(name)
+            if member.columns.iter().any(|column| column.name == name.value && !column.composite))
+        && parts(member, key).any(|part| part == value)
+}
+
 /// Whether two rows hold one value of `key`.
 fn share(member: &Member, key: &UniqueKey, left: Value<'_>, right: Value<'_>) -> Vec<String> {
     let mut conditions: Vec<String> = parts(member, key)
@@ -78,10 +93,17 @@ fn share(member: &Member, key: &UniqueKey, left: Value<'_>, right: Value<'_>) ->
             }
         })
         .collect();
-    if let Some(predicate) = &key.predicate {
-        for side in [left, right] {
-            conditions.push(format!("({})", renamed(predicate, side)));
-        }
+    let open: Vec<&Expr> = key
+        .predicate
+        .iter()
+        .flat_map(conjuncts)
+        .filter(|conjunct| !implied(member, key, conjunct))
+        .collect();
+    for side in [left, right] {
+        conditions.extend(
+            open.iter()
+                .map(|conjunct| format!("({})", renamed(conjunct, side))),
+        );
     }
     conditions
 }

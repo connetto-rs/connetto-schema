@@ -2,7 +2,7 @@
 SET search_path = public, test_tools;
 BEGIN;
 \ir setup/recipes.sql
-SELECT plan(24);
+SELECT plan(28);
 UPDATE user_grants SET role = 'writer' WHERE resource_id = :'soup' AND user_id = :'reader';
 
 CREATE FUNCTION pg_temp.choice_id(number INTEGER) RETURNS UUID LANGUAGE sql AS $$ SELECT ('a1000000-0000-7000-8000-' || lpad(number::text, 12, '0'))::uuid $$;
@@ -140,6 +140,34 @@ SELECT results_eq(format('SELECT row_key[2]::uuid, column_name FROM accept_recip
   $$VALUES (pg_temp.choice_id(24), 'choice'), (pg_temp.choice_id(25), 'choice')$$, 'only the swapped texts diverge');
 SELECT results_eq(format('SELECT * FROM pg_temp.ranks(%L, %L)', :'soup', 'r'), $$VALUES ('r1', 2), ('r2', 3), ('r3', 1)$$, 'and nothing is written');
 RESET ROLE;
+
+-- A proposal gives the step a row follows to another row, and the next one leaves both rows following none.
+CREATE FUNCTION pg_temp.followed(root UUID) RETURNS TABLE (step UUID, used UUID) LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$
+  SELECT step_id, used_step_id FROM recipe_step_recipes WHERE recipe_id = root ORDER BY step_id
+$$;
+SELECT pg_temp.act(:'author');
+SET ROLE authenticated;
+SELECT fork_namespace, fork AS id FROM pg_temp.fork_soup() \gset h_
+UPDATE recipe_step_recipes SET used_step_namespace_id = NULL, used_step_id = NULL WHERE recipe_id = :'h_id' AND step_id = :'season';
+INSERT INTO recipe_step_recipes (recipe_namespace_id, recipe_id, step_namespace_id, step_id, used_recipe_namespace_id, used_recipe_id, root_kind,
+  organization_namespace_id, organization_id, used_step_namespace_id, used_step_id)
+VALUES (:'h_fork_namespace', :'h_id', :'namespace', :'boil', :'namespace', :'bread_revision', 'fork', :'namespace', :'organization', :'namespace', :'boil');
+SELECT id AS proposal FROM submit_recipes(:'h_fork_namespace', :'h_id', ARRAY[:'reader']::uuid[], '{}', '{}') \gset h_
+SELECT pg_temp.act(:'reader');
+SELECT is_empty(format('SELECT * FROM accept_recipes(%L, %L)', :'h_fork_namespace', :'h_proposal'), 'a proposal giving a followed step to another row is accepted');
+RESET ROLE;
+SELECT results_eq(format('SELECT * FROM pg_temp.followed(%L)', :'soup'), format('VALUES (%1$L::uuid, %1$L::uuid), (%2$L, NULL)', :'boil', :'season'),
+  'and the live recipe follows it from there');
+SELECT pg_temp.act(:'author');
+SET ROLE authenticated;
+SELECT fork_namespace, fork AS id FROM pg_temp.fork_soup() \gset i_
+UPDATE recipe_step_recipes SET used_step_namespace_id = NULL, used_step_id = NULL WHERE recipe_id = :'i_id' AND step_id = :'boil';
+SELECT id AS proposal FROM submit_recipes(:'i_fork_namespace', :'i_id', ARRAY[:'reader']::uuid[], '{}', '{}') \gset i_
+SELECT pg_temp.act(:'reader');
+SELECT is_empty(format('SELECT * FROM accept_recipes(%L, %L)', :'i_fork_namespace', :'i_proposal'), 'a second row following none is accepted');
+RESET ROLE;
+SELECT results_eq(format('SELECT * FROM pg_temp.followed(%L)', :'soup'), format('VALUES (%L::uuid, NULL::uuid), (%L, NULL)', :'boil', :'season'),
+  'and stands beside the first');
 
 SELECT * FROM finish();
 ROLLBACK;

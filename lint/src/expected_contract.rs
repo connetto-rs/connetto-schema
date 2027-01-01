@@ -122,6 +122,7 @@ const PARENT_KEYS: &[(&str, &str)] = &[
 
 /// The key an insert into each table names, checked past the read cap of a caller whose list holds the insert alone.
 const INSERT_ONLY_KEYS: &[(&str, &str)] = &[
+    ("co_edited_states", "co_edited_states_pkey"),
     ("edit_claims", "edit_claims_holder_key"),
     (
         "edit_claims",
@@ -137,6 +138,7 @@ const INSERT_ONLY_KEYS: &[(&str, &str)] = &[
 
 /// The parent an insert into each table names, checked past the read cap of a caller whose list holds the insert alone.
 const INSERT_ONLY_PARENTS: &[(&str, &str)] = &[
+    ("co_edited_states", "co_edited_states_column_fkey"),
     ("edit_claims", "edit_claims_installation_fkey"),
     ("edit_claims", "edit_claims_user_id_fkey"),
     ("field_claims", "field_claims_column_fkey"),

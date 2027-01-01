@@ -75,6 +75,7 @@ pub const TENANT_TABLES: &[&str] = &[
     "audit_events",
     "edit_claims",
     "field_claims",
+    "co_edited_states",
 ];
 
 /// Lint groups raised to [`Level::Warn`] beside the default ones.
@@ -467,10 +468,11 @@ fn allow(constrainer: &mut DefaultConstrainer<PgDieselDatabase>) {
         "team_members_organization_namespace_id_organization_id_use_fkey",
         ReferentialEvent::Delete,
     );
-    // Deleting a resource, an archived root included, takes its subtree, its grants, its edit claims and the records of its copies
+    // Deleting a resource, an archived root included, takes its subtree, its grants, its edit claims, the states of its texts and the records of its copies
     for (key_table, key) in [
         ("edit_claims", "edit_claims_resource_fkey"),
         ("field_claims", "field_claims_resource_fkey"),
+        ("co_edited_states", "co_edited_states_resource_fkey"),
         ("grants", "grants_resource_fkey"),
         ("user_grants", "user_grants_resource_fkey"),
         ("resources", "resources_parent_fkey"),
@@ -507,6 +509,12 @@ fn allow(constrainer: &mut DefaultConstrainer<PgDieselDatabase>) {
     }
     // An audit event outlives the resource it concerns, so no foreign key checks that resource
     constrainer.allow_table("polymorphic_reference", table("audit_events"));
+    // It repeats the version of the live state a fork's state contains, which only the client merging the two knows
+    constrainer.allow_column(
+        "client_chosen_timestamp",
+        table("co_edited_states"),
+        "live_updated_at",
+    );
     // A bearer reads back only the link ids it presented, kept while unrevoked and unexpired, which share_links_select shows it
     constrainer.allow_function(
         "exposed_definer_over_protected_table",

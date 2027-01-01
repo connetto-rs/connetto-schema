@@ -1099,6 +1099,26 @@ dropped GRANT: SQLite has no role or privilege model, so there is nothing for th
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+the replica leaves the check of foreign key co_edited_states_column_fkey on co_edited_states to the server, since co_edited_columns_select, co_edited_columns_bot_block, co_edited_columns_bot_read, co_edited_columns_delegated_consent, co_edited_columns_platform_user_block may hide rows of co_edited_columns from the acting role
+the replica leaves the check of foreign key co_edited_states_resource_fkey on co_edited_states to the server, since resources_select, resources_bot_block, resources_bot_read, resources_delegated_consent, resources_platform_user_block may hide rows of resources from the acting role
+downgraded affected row count at table co_edited_states from the rows written to zero: The replica holds the table as a view whose INSTEAD OF triggers do the write, and SQLite leaves the rows such a trigger writes out of changes(). RETURNING on the view answers every row the statement visits, those a policy keeps from being written included. Read the rows back to learn what a write did.
+dropped COMMENT: SQLite has no catalog or settings statement, and reporting state cannot affect a result.
+dropped COMMENT: SQLite has no catalog or settings statement, and reporting state cannot affect a result.
+dropped COMMENT: SQLite has no catalog or settings statement, and reporting state cannot affect a result.
+dropped COMMENT: SQLite has no catalog or settings statement, and reporting state cannot affect a result.
+dropped COMMENT: SQLite has no catalog or settings statement, and reporting state cannot affect a result.
+dropped COMMENT: SQLite has no catalog or settings statement, and reporting state cannot affect a result.
+dropped COMMENT: SQLite has no catalog or settings statement, and reporting state cannot affect a result.
+dropped COMMENT: SQLite has no catalog or settings statement, and reporting state cannot affect a result.
+dropped COMMENT: SQLite has no catalog or settings statement, and reporting state cannot affect a result.
+dropped COMMENT: SQLite has no catalog or settings statement, and reporting state cannot affect a result.
+dropped COMMENT: SQLite has no catalog or settings statement, and reporting state cannot affect a result.
+dropped COMMENT: SQLite has no catalog or settings statement, and reporting state cannot affect a result.
+dropped COMMENT: SQLite has no catalog or settings statement, and reporting state cannot affect a result.
+dropped COMMENT: SQLite has no catalog or settings statement, and reporting state cannot affect a result.
+dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped CREATE ROLE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.

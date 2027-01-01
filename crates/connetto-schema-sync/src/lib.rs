@@ -54,6 +54,7 @@ pub const PUBLISHED_TABLES: &[&str] = &[
     "public.edit_claims",
     "public.co_edited_columns",
     "public.field_claims",
+    "public.co_edited_states",
     "public.connetto_policy_changes",
     "public.connetto_writers",
     "public.connetto_settlements",

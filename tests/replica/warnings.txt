@@ -12,6 +12,7 @@ dropped CREATE ROLE: SQLite has no role or privilege model, so there is nothing 
 dropped CREATE ROLE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped CREATE ROLE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped CREATE ROLE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped CREATE ROLE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 downgraded affected row count at table namespaces from the rows written to zero: The replica holds the table as a view whose INSTEAD OF triggers do the write, and SQLite leaves the rows such a trigger writes out of changes(). RETURNING on the view answers every row the statement visits, those a policy keeps from being written included. Read the rows back to learn what a write did.
@@ -1091,6 +1092,12 @@ dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothi
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped CREATE FUNCTION: SQLite has no statement that defines a function. A trigger function's body is inlined into the triggers that call it, and any other function must be registered by the host through SQLite's C API.
+dropped ALTER FUNCTION: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped CREATE ROLE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.

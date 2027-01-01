@@ -12,3 +12,4 @@ CREATE ROLE account_service NOLOGIN;
 CREATE ROLE enrolment_service NOLOGIN;
 CREATE ROLE account_auditor NOLOGIN;
 CREATE ROLE abuse_service NOLOGIN;
+CREATE ROLE claim_service NOLOGIN;

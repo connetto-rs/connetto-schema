@@ -193,3 +193,27 @@ CREATE POLICY field_claims_bot_delete ON field_claims AS RESTRICTIVE FOR DELETE 
 CREATE POLICY field_claims_platform_user_block ON field_claims AS RESTRICTIVE FOR ALL TO authenticated, delegated
   USING ((SELECT authz.user_unblocked()))
   WITH CHECK ((SELECT authz.user_unblocked()));
+
+-- Deletes the expired claims of every resource for `claim_service` and returns how many. Each deployment schedules the
+-- call. It skips a claim another transaction is refreshing or replacing, so it never deadlocks with an editor.
+CREATE FUNCTION authz.purge_expired_claims() RETURNS BIGINT
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  purged_edits BIGINT;
+  purged_fields BIGINT;
+BEGIN
+  DELETE FROM public.edit_claims WHERE (namespace_id, id) IN (
+    SELECT claim.namespace_id, claim.id FROM public.edit_claims claim WHERE claim.expires_at <= now() FOR UPDATE SKIP LOCKED);
+  GET DIAGNOSTICS purged_edits = ROW_COUNT;
+  DELETE FROM public.field_claims WHERE (namespace_id, id) IN (
+    SELECT claim.namespace_id, claim.id FROM public.field_claims claim WHERE claim.expires_at <= now() FOR UPDATE SKIP LOCKED);
+  GET DIAGNOSTICS purged_fields = ROW_COUNT;
+  RETURN purged_edits + purged_fields;
+END
+$$;
+ALTER FUNCTION authz.purge_expired_claims() OWNER TO authz_writer;
+-- Locking a row takes the right to update a column of it.
+GRANT UPDATE (expires_at) ON edit_claims, field_claims TO authz_writer;
+REVOKE EXECUTE ON FUNCTION authz.purge_expired_claims() FROM PUBLIC;
+GRANT USAGE ON SCHEMA authz TO claim_service;
+GRANT EXECUTE ON FUNCTION authz.purge_expired_claims() TO claim_service;

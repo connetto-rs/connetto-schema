@@ -158,10 +158,8 @@ SELECT pg_temp.act(NULL);
 SELECT set_config('app.link_ids', jsonb_build_array(jsonb_build_object('namespace_id', namespace_id, 'id', 'a0000000-0000-7000-8000-000000000003'))::TEXT,
   false) FROM places;
 SET ROLE anon;
-SELECT throws_ok($$INSERT INTO connetto_file_principal_keys (share_link_namespace_id, share_link_id)
-    SELECT namespace_id, 'a0000000-0000-7000-8000-000000000004' FROM places$$, '42501', NULL, 'a share link takes no key for another link');
-SELECT lives_ok($$INSERT INTO connetto_file_principal_keys (share_link_namespace_id, share_link_id)
-    SELECT namespace_id, 'a0000000-0000-7000-8000-000000000003' FROM places$$, 'a share link takes its key');
+SELECT results_eq('SELECT share_link_namespace_id, share_link_id, installation_id FROM connetto_file_principal_keys',
+  $$SELECT namespace_id, 'a0000000-0000-7000-8000-000000000003'::UUID, NULL::UUID FROM places$$, 'a share link reads the key created with it');
 SELECT set_config('test.link_key', id::TEXT, false) FROM connetto_file_principal_keys;
 SELECT lives_ok($$INSERT INTO connetto_file_attachments (organization_namespace_id, organization_id, resource_namespace_id, resource_id,
     file_id, attached_by_key) SELECT namespace_id, '20000000-0000-7000-8000-000000000001', namespace_id,
@@ -176,19 +174,14 @@ SELECT set_config('app.app_namespace_id', namespace_id::TEXT, false), set_config
   set_config('app.bot_list', 'resources:read,connetto_file_attachments:read,connetto_file_attachments:insert,connetto_file_manifests:read', false)
   FROM places;
 SET ROLE bot_installation;
-SELECT throws_ok($$INSERT INTO connetto_file_principal_keys (installation_namespace_id, installation_id)
-    SELECT namespace_id, '90000000-0000-7000-8000-000000000001' FROM places$$, '42501', NULL,
-  'an installation whose app list leaves out the key table takes no key');
+SELECT is_empty('SELECT FROM connetto_file_principal_keys', 'an installation whose app list leaves out the key table reads no key');
 RESET ROLE;
 SELECT set_config('app.bot_list', 'resources:read,connetto_file_attachments:read,connetto_file_attachments:insert,connetto_file_manifests:read,'
-  || 'connetto_file_principal_keys:read,connetto_file_principal_keys:insert', false);
+  || 'connetto_file_principal_keys:read', false);
 SET ROLE bot_installation;
-SELECT is_empty('SELECT FROM connetto_file_principal_keys', 'an installation reads no key of a share link');
-SELECT throws_ok($$INSERT INTO connetto_file_principal_keys (installation_namespace_id, installation_id)
-    SELECT namespace_id, '90000000-0000-7000-8000-000000000002' FROM places$$, '42501', NULL,
-  'an installation takes no key for another installation');
-SELECT lives_ok($$INSERT INTO connetto_file_principal_keys (installation_namespace_id, installation_id)
-    SELECT namespace_id, '90000000-0000-7000-8000-000000000001' FROM places$$, 'an installation takes its key');
+SELECT results_eq('SELECT installation_namespace_id, installation_id, share_link_id FROM connetto_file_principal_keys',
+  $$SELECT namespace_id, '90000000-0000-7000-8000-000000000001'::UUID, NULL::UUID FROM places$$,
+  'an installation reads the key created with it and none of a share link');
 SELECT set_config('test.installation_key', id::TEXT, false) FROM connetto_file_principal_keys;
 SELECT throws_ok($$INSERT INTO connetto_file_attachments (organization_namespace_id, organization_id, resource_namespace_id, resource_id,
     file_id, attached_by_key) SELECT namespace_id, '20000000-0000-7000-8000-000000000001', namespace_id,
@@ -245,6 +238,22 @@ SET ROLE connetto_file_service;
 DELETE FROM connetto_file_manifests WHERE uploader_user_id = '10000000-0000-7000-8000-000000000003';
 SELECT results_eq('SELECT count(*) FROM connetto_file_manifest_chunks', $$VALUES (2::BIGINT)$$, 'deleting an upload deletes its chunks');
 RESET ROLE;
+
+-- A principal keeps one key through deletion and creation under the same id, and takes a new one with another id.
+SET CONSTRAINTS ALL DEFERRED;
+DELETE FROM share_links WHERE id = 'a0000000-0000-7000-8000-000000000003';
+SELECT lives_ok($$INSERT INTO share_links (namespace_id, id, organization_namespace_id, organization_id, created_by_id)
+    SELECT namespace_id, 'a0000000-0000-7000-8000-000000000003', namespace_id, '20000000-0000-7000-8000-000000000001',
+      '10000000-0000-7000-8000-000000000001' FROM places$$, 'a share link is created again under the id of a deleted one');
+SELECT results_eq($$SELECT id FROM connetto_file_principal_keys WHERE share_link_id = 'a0000000-0000-7000-8000-000000000003'$$,
+  $$VALUES (current_setting('test.link_key')::UUID)$$, 'a share link created again keeps its key');
+UPDATE share_links SET id = 'a0000000-0000-7000-8000-000000000005' WHERE id = 'a0000000-0000-7000-8000-000000000003';
+SELECT results_eq($$SELECT count(*) FROM connetto_file_principal_keys WHERE share_link_id = 'a0000000-0000-7000-8000-000000000005'$$,
+  $$VALUES (1::BIGINT)$$, 'a share link that takes another id holds a key');
+DELETE FROM installation_permissions;
+UPDATE app_installations SET id = '90000000-0000-7000-8000-000000000005' WHERE id = '90000000-0000-7000-8000-000000000001';
+SELECT results_eq($$SELECT count(*) FROM connetto_file_principal_keys WHERE installation_id = '90000000-0000-7000-8000-000000000005'$$,
+  $$VALUES (1::BIGINT)$$, 'an installation that takes another id holds a key');
 
 SELECT * FROM finish();
 ROLLBACK;

@@ -2370,7 +2370,7 @@ pub mod connetto_file_principal_keys_model {
     #[table_model(record_error = ::validation_errors::ValidationError)]
     #[diesel(table_name = connetto_file_principal_keys)]
     pub struct ConnettoFilePrincipalKey {
-        ///Database-generated key.
+        ///Key the server generates with the share link or installation.
         #[table_model(default = ::rosetta_uuid::Uuid::new_v4())]
         #[infallible]
         #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]

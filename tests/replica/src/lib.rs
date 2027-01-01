@@ -128,6 +128,7 @@ pub const SERVER_DERIVED_TABLES: &[&str] = &[
     "app_list_versions",
     "audit_events",
     "connetto_file_manifests",
+    "connetto_file_principal_keys",
     "device_certificate_numbers",
     "device_certificates",
     "device_enrolment_scopes",

@@ -1083,7 +1083,7 @@ CREATE TABLE connetto_file_principal_keys (
   UNIQUE NULLS NOT DISTINCT (share_link_namespace_id, share_link_id, installation_namespace_id, installation_id)
 );
 COMMENT ON TABLE connetto_file_principal_keys IS 'An opaque key standing for one share link or one installation in the attachments it makes, readable by its principal and the file service.';
-COMMENT ON COLUMN connetto_file_principal_keys.id IS 'Database-generated key.';
+COMMENT ON COLUMN connetto_file_principal_keys.id IS 'Key the server generates with the share link or installation.';
 COMMENT ON COLUMN connetto_file_principal_keys.share_link_namespace_id IS 'Namespace of the share link the key stands for.';
 COMMENT ON COLUMN connetto_file_principal_keys.share_link_id IS 'Share link the key stands for, within its namespace.';
 COMMENT ON COLUMN connetto_file_principal_keys.installation_namespace_id IS 'Namespace of the installation the key stands for.';
@@ -1156,21 +1156,59 @@ CREATE POLICY connetto_file_manifest_chunks_file_service ON connetto_file_manife
 CREATE POLICY connetto_file_chunks_file_service ON connetto_file_chunks TO connetto_file_service USING (true) WITH CHECK (true);
 CREATE POLICY connetto_file_traffic_days_file_service ON connetto_file_traffic_days TO connetto_file_service USING (true) WITH CHECK (true);
 
--- A share link or an installation takes and reads its own key, and the file service resolves every key.
--- An installation reaches its key only when its app list allows reading and inserting this table.
+-- The server gives every share link and installation its key. A share link or an installation reads its own key, and the file
+-- service resolves every key. An installation reads its key only when its app list allows reading this table.
 GRANT SELECT ON connetto_file_principal_keys TO anon, authenticated, bot_installation, delegated, connetto_file_service;
-GRANT INSERT (share_link_namespace_id, share_link_id) ON connetto_file_principal_keys TO anon, authenticated;
-GRANT INSERT (installation_namespace_id, installation_id) ON connetto_file_principal_keys TO bot_installation, delegated;
 CREATE POLICY connetto_file_principal_keys_select ON connetto_file_principal_keys FOR SELECT TO anon, authenticated
   USING ((share_link_namespace_id, share_link_id) IN (SELECT * FROM authz.link_ids()));
-CREATE POLICY connetto_file_principal_keys_insert ON connetto_file_principal_keys FOR INSERT TO anon, authenticated
-  WITH CHECK ((share_link_namespace_id, share_link_id) IN (SELECT * FROM authz.link_ids()));
 CREATE POLICY connetto_file_principal_keys_select_acting ON connetto_file_principal_keys FOR SELECT TO bot_installation, delegated
   USING ((installation_namespace_id, installation_id) IN (SELECT authz.acting_installation_namespace_id(), authz.acting_installation_id()));
-CREATE POLICY connetto_file_principal_keys_insert_acting ON connetto_file_principal_keys FOR INSERT TO bot_installation, delegated
-  WITH CHECK ((installation_namespace_id, installation_id)
-    IN (SELECT authz.acting_installation_namespace_id(), authz.acting_installation_id()));
 CREATE POLICY connetto_file_principal_keys_file_service ON connetto_file_principal_keys FOR SELECT TO connetto_file_service USING (true);
+CREATE POLICY connetto_file_principal_keys_owner_select ON connetto_file_principal_keys FOR SELECT TO connetto_layer_owner USING (true);
+CREATE POLICY connetto_file_principal_keys_owner_insert ON connetto_file_principal_keys FOR INSERT TO connetto_layer_owner WITH CHECK (true);
+
+-- Creates the key of a share link. A link created again under the id of a deleted one keeps that key.
+CREATE FUNCTION public.connetto_share_links_create_key() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  INSERT INTO public.connetto_file_principal_keys (share_link_namespace_id, share_link_id)
+    SELECT NEW.namespace_id, NEW.id WHERE NOT EXISTS (SELECT FROM public.connetto_file_principal_keys AS held
+      WHERE held.share_link_namespace_id = NEW.namespace_id AND held.share_link_id = NEW.id);
+  RETURN NULL;
+END
+$$;
+-- Creates the key of an installation. An installation created again under the id of a deleted one keeps that key.
+CREATE FUNCTION public.connetto_app_installations_create_key() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  INSERT INTO public.connetto_file_principal_keys (installation_namespace_id, installation_id)
+    SELECT NEW.namespace_id, NEW.id WHERE NOT EXISTS (SELECT FROM public.connetto_file_principal_keys AS held
+      WHERE held.installation_namespace_id = NEW.namespace_id AND held.installation_id = NEW.id);
+  RETURN NULL;
+END
+$$;
+ALTER FUNCTION public.connetto_share_links_create_key() OWNER TO connetto_layer_owner;
+ALTER FUNCTION public.connetto_app_installations_create_key() OWNER TO connetto_layer_owner;
+REVOKE ALL ON FUNCTION public.connetto_share_links_create_key(), public.connetto_app_installations_create_key()
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, authz_mover, identity_writer, app_registrar,
+  account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service, connetto_file_service;
+-- After a share link is created, gives it a key.
+CREATE TRIGGER connetto_share_links_create_key AFTER INSERT ON share_links
+  FOR EACH ROW EXECUTE FUNCTION public.connetto_share_links_create_key();
+-- After a share link takes another id, gives it a key.
+CREATE TRIGGER connetto_share_links_key_changed AFTER UPDATE ON share_links
+  FOR EACH ROW WHEN (OLD.namespace_id IS DISTINCT FROM NEW.namespace_id OR OLD.id IS DISTINCT FROM NEW.id)
+  EXECUTE FUNCTION public.connetto_share_links_create_key();
+-- After an installation is created, gives it a key.
+CREATE TRIGGER connetto_app_installations_create_key AFTER INSERT ON app_installations
+  FOR EACH ROW EXECUTE FUNCTION public.connetto_app_installations_create_key();
+-- After an installation takes another id, gives it a key.
+CREATE TRIGGER connetto_app_installations_key_changed AFTER UPDATE ON app_installations
+  FOR EACH ROW WHEN (OLD.namespace_id IS DISTINCT FROM NEW.namespace_id OR OLD.id IS DISTINCT FROM NEW.id)
+  EXECUTE FUNCTION public.connetto_app_installations_create_key();
+-- Share links and installations older than this layer take their keys here.
+INSERT INTO connetto_file_principal_keys (share_link_namespace_id, share_link_id) SELECT namespace_id, id FROM share_links;
+INSERT INTO connetto_file_principal_keys (installation_namespace_id, installation_id) SELECT namespace_id, id FROM app_installations;
 
 -- Callers attach files under their own identity or key to ownable resources they write and read the attachments of resources they read.
 GRANT SELECT, INSERT (organization_namespace_id, organization_id, resource_namespace_id, resource_id, file_id, attached_by_user_id,

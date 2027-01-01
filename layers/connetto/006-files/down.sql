@@ -1,3 +1,8 @@
 DROP FUNCTION public.connetto_file_owner(BYTEA);
+DROP TRIGGER connetto_app_installations_key_changed ON app_installations;
+DROP TRIGGER connetto_app_installations_create_key ON app_installations;
+DROP TRIGGER connetto_share_links_key_changed ON share_links;
+DROP TRIGGER connetto_share_links_create_key ON share_links;
+DROP FUNCTION public.connetto_app_installations_create_key(), public.connetto_share_links_create_key();
 DROP TABLE connetto_file_attachments, connetto_file_principal_keys, connetto_file_traffic_days, connetto_file_chunks, connetto_file_manifest_chunks, connetto_file_manifests;
 DROP TYPE connetto_chunk_state;

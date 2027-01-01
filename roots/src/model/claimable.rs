@@ -100,13 +100,24 @@ fn own<'tables>(
     }
 }
 
-/// The tables a caller writes under an ownable or a fork, with a finding for
-/// each whose rows do not name one owner.
-pub(super) fn read(tables: &BTreeMap<Name, Table>, findings: &mut Vec<Finding>) -> Vec<Claimable> {
-    let Some(resource) = tables.get(&resources()) else {
-        return Vec::new();
-    };
-    let own = own(tables, resource);
+/// Whether callers insert, update or delete rows of `table`.
+fn written(table: &Table) -> bool {
+    let callers = &table.callers;
+    !(callers.insert.is_empty() && callers.update.is_empty() && callers.delete.is_empty())
+}
+
+/// The columns naming each owner of a row, for the tables whose rows are
+/// deleted with an ownable or a fork, and those of `unowned` among such tables.
+fn owners<'tables>(
+    tables: &'tables BTreeMap<Name, Table>,
+    resource: &Table,
+    own: &BTreeSet<&'tables Name>,
+    unowned: &BTreeSet<&Name>,
+) -> (
+    BTreeMap<&'tables Name, BTreeSet<[String; 2]>>,
+    BTreeSet<&'tables Name>,
+) {
+    let mut left_out = BTreeSet::new();
     let mut owners: BTreeMap<&Name, BTreeSet<[String; 2]>> = own
         .iter()
         .filter_map(|name| Some((*name, BTreeSet::from([pair(&tables[*name].primary_key)?]))))
@@ -139,19 +150,53 @@ pub(super) fn read(tables: &BTreeMap<Name, Table>, findings: &mut Vec<Finding>) 
                 }
             }
             found.retain(|owner| !elsewhere.contains(owner));
-            if (under || !found.is_empty()) && owners.get(name) != Some(&found) {
+            if !under && found.is_empty() {
+                continue;
+            }
+            if unowned.contains(name) {
+                left_out.insert(name);
+            } else if owners.get(name) != Some(&found) {
                 owners.insert(name, found);
                 changed = true;
             }
         }
         if !changed {
-            break;
+            return (owners, left_out);
         }
     }
+}
+
+/// The tables a caller writes under an ownable or a fork, with a finding for
+/// each whose rows do not name one owner and is not among `unowned`, and for
+/// each of `unowned` that is among `copied` or needs no declaration.
+pub(super) fn read(
+    tables: &BTreeMap<Name, Table>,
+    unowned: &BTreeSet<Name>,
+    copied: &BTreeSet<&Name>,
+    findings: &mut Vec<Finding>,
+) -> Vec<Claimable> {
+    let Some(resource) = tables.get(&resources()) else {
+        return Vec::new();
+    };
+    let own = own(tables, resource);
+    let (refused, unowned): (BTreeSet<&Name>, BTreeSet<&Name>) = unowned
+        .iter()
+        .partition(|name| own.contains(name) || copied.contains(name));
+    let (owners, left_out) = owners(tables, resource, &own, &unowned);
+    findings.extend(
+        refused
+            .into_iter()
+            .map(|name| Finding::OwnedUnowned { table: shown(name) }),
+    );
+    findings.extend(
+        unowned
+            .into_iter()
+            .filter(|name| !(left_out.contains(name) && written(&tables[*name])))
+            .map(|name| Finding::UnusedUnowned { table: shown(name) }),
+    );
     let mut claimable = Vec::new();
     for (name, owners) in owners {
-        let callers = &tables[name].callers;
-        if callers.insert.is_empty() && callers.update.is_empty() && callers.delete.is_empty() {
+        if !written(&tables[name]) {
             continue;
         }
         let mut owners = owners.into_iter();

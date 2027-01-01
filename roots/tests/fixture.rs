@@ -913,6 +913,74 @@ fn claimable_or_unwritten() -> [&'static str; 4] {
     ]
 }
 
+/// Changes of the fixture beside a table declared unowned after each and the
+/// findings that leaves.
+fn declared_unowned() -> [(String, &'static str, Vec<Finding>); 8] {
+    let deliveries = |columns: &str, rest: &str| {
+        format!(
+            "CREATE TABLE deliveries (namespace_id UUID, id UUID, from_namespace_id UUID, from_id UUID, to_namespace_id UUID, to_id UUID, {columns}
+               PRIMARY KEY (namespace_id, id),
+               FOREIGN KEY (from_namespace_id, from_id) REFERENCES kitchens (namespace_id, id) ON DELETE CASCADE,
+               FOREIGN KEY (to_namespace_id, to_id) REFERENCES kitchens (namespace_id, id) ON DELETE CASCADE);
+             {rest}"
+        )
+    };
+    let owned = |table: &str| {
+        vec![Finding::OwnedUnowned {
+            table: table.to_owned(),
+        }]
+    };
+    let unused = |table: &str| {
+        vec![Finding::UnusedUnowned {
+            table: table.to_owned(),
+        }]
+    };
+    [
+        (
+            deliveries("", "GRANT INSERT ON deliveries TO authenticated"),
+            "deliveries",
+            Vec::new(),
+        ),
+        (
+            deliveries(
+                "",
+                "CREATE TABLE delivery_lines (namespace_id UUID, id UUID, delivery_namespace_id UUID, delivery_id UUID,
+                   PRIMARY KEY (namespace_id, id),
+                   FOREIGN KEY (delivery_namespace_id, delivery_id) REFERENCES deliveries (namespace_id, id) ON DELETE CASCADE);
+                 GRANT INSERT ON deliveries, delivery_lines TO authenticated",
+            ),
+            "deliveries",
+            Vec::new(),
+        ),
+        (
+            deliveries(
+                "note authz.co_edited_text,",
+                "GRANT UPDATE ON deliveries TO authenticated",
+            ),
+            "deliveries",
+            vec![Finding::UnclaimableField {
+                table: "public.deliveries".to_owned(),
+                column: "note".to_owned(),
+            }],
+        ),
+        (
+            deliveries("", "GRANT SELECT ON deliveries TO authenticated"),
+            "deliveries",
+            unused("public.deliveries"),
+        ),
+        (
+            "CREATE TABLE notices (namespace_id UUID, id UUID, PRIMARY KEY (namespace_id, id));
+             GRANT INSERT ON notices TO authenticated"
+                .to_owned(),
+            "notices",
+            unused("public.notices"),
+        ),
+        (String::new(), "absent", unused("public.absent")),
+        (String::new(), "recipe_steps", owned("public.recipe_steps")),
+        (String::new(), "kitchens", owned("public.kitchens")),
+    ]
+}
+
 /// Tables referencing `parameters` whose rows belong to no copy of a recipe.
 fn tables_outside_copies() -> [&'static str; 4] {
     [
@@ -997,6 +1065,22 @@ fn each_unusable_key_is_reported() -> Result<(), Box<dyn Error>> {
             [],
             "{change}"
         );
+    }
+    let documents = generate(&fixture.read(SCHEMAS)?, &declarations())?;
+    for (change, table, expected) in declared_unowned() {
+        let database = lease.create_database_from(&fixture)?;
+        if !change.is_empty() {
+            database.apply(&change)?;
+        }
+        let database = database.read(SCHEMAS)?;
+        let declarations = declarations().with_unowned("public", table);
+        assert_eq!(check(&database, &declarations)?, expected, "{change}");
+        if expected.is_empty() {
+            assert!(
+                generate(&database, &declarations)? == documents,
+                "the unowned {table} changes what is generated"
+            );
+        }
     }
     // The order of another recipe's steps closes no cycle with the steps of this one.
     let onto_another_root = "ALTER TABLE recipe_steps

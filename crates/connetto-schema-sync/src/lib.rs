@@ -51,6 +51,7 @@ pub const PUBLISHED_TABLES: &[&str] = &[
     "public.revoked_device_certificates",
     "public.account_events",
     "public.claimable_tables",
+    "public.edit_claims",
     "public.connetto_policy_changes",
     "public.connetto_writers",
     "public.connetto_settlements",

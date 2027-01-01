@@ -49,6 +49,7 @@ BEGIN
     ALTER TABLE public.revoked_device_certificates REPLICA IDENTITY DEFAULT;
     ALTER TABLE public.account_events REPLICA IDENTITY DEFAULT;
     ALTER TABLE public.claimable_tables REPLICA IDENTITY DEFAULT;
+    ALTER TABLE public.edit_claims REPLICA IDENTITY DEFAULT;
     ALTER TABLE public.connetto_file_principal_keys REPLICA IDENTITY DEFAULT;
     ALTER TABLE public.connetto_file_attachments REPLICA IDENTITY DEFAULT;
   END IF;

@@ -62,7 +62,10 @@ INSERT INTO expected_access(kind,relation,readable,insertable,updatable,deletabl
   ('delegated','platform_user_blocks','{*}','{}','{}',FALSE),
   ('authenticated','claimable_tables','{*}','{}','{}',FALSE),
   ('bot_installation','claimable_tables','{*}','{}','{}',FALSE),
-  ('delegated','claimable_tables','{*}','{}','{}',FALSE);
+  ('delegated','claimable_tables','{*}','{}','{}',FALSE),
+  ('authenticated','edit_claims','{*}','{namespace_id,id,organization_namespace_id,organization_id,resource_namespace_id,resource_id,resource_kind,user_id,installation_namespace_id,installation_id,holding}','{expires_at}',TRUE),
+  ('bot_installation','edit_claims','{*}','{namespace_id,id,organization_namespace_id,organization_id,resource_namespace_id,resource_id,resource_kind,user_id,installation_namespace_id,installation_id,holding}','{expires_at}',TRUE),
+  ('delegated','edit_claims','{*}','{namespace_id,id,organization_namespace_id,organization_id,resource_namespace_id,resource_id,resource_kind,user_id,installation_namespace_id,installation_id,holding}','{expires_at}',TRUE);
 
 INSERT INTO expected_access
 SELECT kinds.kind, relation, readable,
@@ -189,7 +192,7 @@ INSERT INTO expected_helpers
 SELECT kind, signature
 FROM unnest(ARRAY['authenticated', 'bot_installation', 'delegated']) AS kinds(kind)
 CROSS JOIN unnest(ARRAY['authz.newest_revision_of(uuid,uuid)', 'authz.newest_revisions(uuid[],uuid[])',
-  'authz.require_visible_recipients(uuid[],uuid[],uuid[])']) AS helpers(signature);
+  'authz.require_visible_recipients(uuid[],uuid[],uuid[])', 'authz.edit_claim_expiry()']) AS helpers(signature);
 INSERT INTO expected_helpers VALUES
   ('anon', 'authz.visible_apps()'), ('authenticated', 'authz.visible_apps()'),
   ('app_registrar', 'authz.redeem_registration_code(bytea,bytea,jsonb)'),

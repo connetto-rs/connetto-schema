@@ -73,6 +73,7 @@ pub const TENANT_TABLES: &[&str] = &[
     "installation_optional_tables",
     "agent_consents",
     "audit_events",
+    "edit_claims",
 ];
 
 /// Lint groups raised to [`Level::Warn`] beside the default ones.
@@ -464,8 +465,9 @@ fn allow(constrainer: &mut DefaultConstrainer<PgDieselDatabase>) {
         "team_members_organization_namespace_id_organization_id_use_fkey",
         ReferentialEvent::Delete,
     );
-    // Deleting a resource, an archived root included, takes its subtree, its grants and the records of its copies
+    // Deleting a resource, an archived root included, takes its subtree, its grants, its edit claims and the records of its copies
     for (key_table, key) in [
+        ("edit_claims", "edit_claims_resource_fkey"),
         ("grants", "grants_resource_fkey"),
         ("user_grants", "user_grants_resource_fkey"),
         ("resources", "resources_parent_fkey"),

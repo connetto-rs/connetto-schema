@@ -360,6 +360,33 @@ impl Organization {
             .map(|position| self.resources[position].kind)
     }
 
+    /// Writes the founder's claim on every fourth ownable, one in four of them live.
+    fn claims(&self, batch: &mut Batch) {
+        for (position, ownable) in self.ownables.iter().enumerate().step_by(4) {
+            let number = u64::try_from(position).expect("a position fits");
+            batch.push(
+                Table::EditClaims,
+                &[
+                    self.user_namespaces[0].into(),
+                    Id::new(Kind::Claim, self.group, number).into(),
+                    self.namespace.into(),
+                    self.id.into(),
+                    self.resource_namespace(*ownable).into(),
+                    (*ownable).into(),
+                    "ownable".into(),
+                    self.founder().into(),
+                    true.into(),
+                    PAST.into(),
+                    if position % 16 == 8 {
+                        FUTURE.into()
+                    } else {
+                        PAST.into()
+                    },
+                ],
+            );
+        }
+    }
+
     /// Writes every row of the organization into `batch`.
     #[expect(
         clippy::too_many_lines,
@@ -522,6 +549,7 @@ impl Organization {
             emit_user_grant(batch, self.namespace, self.id, grant);
             self.audit(batch, clock, "user_grants", grant.resource);
         }
+        self.claims(batch);
         let blocked = self.deactivated.first().copied();
         if let Some(blocked) = blocked {
             batch.push(

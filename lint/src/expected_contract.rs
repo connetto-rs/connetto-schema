@@ -57,6 +57,7 @@ const OWNED_CHILDREN: &[(&str, &str)] = &[
         "apps",
         "apps_organization_namespace_id_organization_id_fkey",
     ),
+    ("edit_claims", "edit_claims_installation_fkey"),
     (
         "installation_optional_tables",
         "installation_optional_tables_organization_namespace_id_org_fkey",
@@ -120,6 +121,11 @@ const PARENT_KEYS: &[(&str, &str)] = &[
 
 /// The key an insert into each table names, checked past the read cap of a caller whose list holds the insert alone.
 const INSERT_ONLY_KEYS: &[(&str, &str)] = &[
+    ("edit_claims", "edit_claims_holder_key"),
+    (
+        "edit_claims",
+        "edit_claims_resource_namespace_id_resource_id_user_id_insta_key",
+    ),
     ("grants", "grants_pkey"),
     ("installation_blocks", "installation_blocks_pkey"),
     ("team_members", "team_members_pkey"),
@@ -129,6 +135,8 @@ const INSERT_ONLY_KEYS: &[(&str, &str)] = &[
 
 /// The parent an insert into each table names, checked past the read cap of a caller whose list holds the insert alone.
 const INSERT_ONLY_PARENTS: &[(&str, &str)] = &[
+    ("edit_claims", "edit_claims_installation_fkey"),
+    ("edit_claims", "edit_claims_user_id_fkey"),
     ("resources", "resources_parent_fkey"),
     (
         "teams",

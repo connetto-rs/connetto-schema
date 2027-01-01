@@ -4101,6 +4101,261 @@ pub mod device_enrolments_model {
 #[cfg(feature = "models")]
 pub use device_enrolments_model::*;
 #[cfg(feature = "models")]
+pub mod edit_claims_model {
+    #[derive(Copy, Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    #[derive(
+        ::diesel::Queryable,
+        ::diesel::Selectable,
+        ::diesel::Identifiable,
+        ::diesel::Associations,
+        ::diesel_builders::prelude::TableModel
+    )]
+    ///Who is editing an ownable or a fork, each claim lasting until its lease expires unless the editor refreshes it.
+    #[table_model(error = ::validation_errors::ValidationError)]
+    #[table_model(record_error = ::validation_errors::ValidationError)]
+    #[diesel(belongs_to(connetto_schema::User, foreign_key = user_id))]
+    #[diesel(primary_key(namespace_id, id))]
+    #[table_model(
+        foreign_key(
+            (
+                organization_namespace_id,
+                organization_id,
+                resource_namespace_id,
+                resource_id,
+                resource_kind
+            ),
+            (
+                ::connetto_schema::resources::organization_namespace_id,
+                ::connetto_schema::resources::organization_id,
+                ::connetto_schema::resources::namespace_id,
+                ::connetto_schema::resources::id,
+                ::connetto_schema::resources::kind
+            )
+        )
+    )]
+    #[table_model(
+        foreign_key(
+            (
+                organization_namespace_id,
+                organization_id,
+                installation_namespace_id,
+                installation_id
+            ),
+            (
+                ::connetto_schema::app_installations::organization_namespace_id,
+                ::connetto_schema::app_installations::organization_id,
+                ::connetto_schema::app_installations::namespace_id,
+                ::connetto_schema::app_installations::id
+            )
+        )
+    )]
+    #[table_model(foreign_key((user_id), (::connetto_schema::users::id)))]
+    #[diesel(table_name = edit_claims)]
+    pub struct EditClaim {
+        ///Namespace of the editor who created the claim.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        namespace_id: ::rosetta_uuid::Uuid,
+        ///Claim identifier within its namespace.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        id: ::rosetta_uuid::Uuid,
+        ///Namespace of the organization containing the claimed resource.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        organization_namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the organization containing the claimed resource.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        organization_id: ::rosetta_uuid::Uuid,
+        ///Namespace of the claimed resource.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        resource_namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the claimed resource.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        resource_id: ::rosetta_uuid::Uuid,
+        ///Kind of the claimed resource, `ownable` or `fork`.
+        #[diesel(
+            sql_type = ::connetto_schema::authz_resource_kind::sql_types::ResourceKind
+        )]
+        resource_kind: ::connetto_schema::authz_resource_kind::ResourceKind,
+        ///User editing, absent for an installation acting on its own.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        user_id: Option<::rosetta_uuid::Uuid>,
+        ///Namespace of the installation editing, absent for a user without an app.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        installation_namespace_id: Option<::rosetta_uuid::Uuid>,
+        ///Identifier of the installation editing, absent for a user without an app.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        installation_id: Option<::rosetta_uuid::Uuid>,
+        ///Whether the claim keeps other editors out. A claim that does not hold only shows its editor.
+        #[infallible]
+        holding: bool,
+        ///Time the claim was created, set by the database.
+        #[table_model(generated)]
+        #[diesel(sql_type = ::rosetta_utc::diesel_impls::TimestampUTC)]
+        started_at: ::rosetta_utc::TimestampUTC,
+        ///Time the lease ends, set by the database on creation and on every refresh.
+        #[table_model(generated)]
+        #[diesel(sql_type = ::rosetta_utc::diesel_impls::TimestampUTC)]
+        expires_at: ::rosetta_utc::TimestampUTC,
+    }
+    ::diesel_builders::prelude::unique_index!(
+        edit_claims::resource_namespace_id, edit_claims::resource_id,
+        edit_claims::user_id, edit_claims::installation_namespace_id,
+        edit_claims::installation_id
+    );
+    impl ::diesel_builders::ValidateColumn<edit_claims::resource_kind>
+    for <edit_claims::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(
+            resource_kind: &::connetto_schema::authz_resource_kind::ResourceKind,
+        ) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if !((*resource_kind
+                == ::connetto_schema::authz_resource_kind::ResourceKind::Ownable)
+                || (*resource_kind
+                    == ::connetto_schema::authz_resource_kind::ResourceKind::Fork))
+            {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::edit_claims::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[crate::edit_claims::resource_kind::NAME],
+                        "resource_kind = ANY(ARRAY['ownable'::authz.resource_kind, 'fork'::authz.resource_kind])",
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::ValidateRecord<edit_claims::table>
+    for <edit_claims::table as ::diesel_builders::TableExt>::NewValues {
+        #[inline]
+        fn validate_record(&self) -> Result<(), ::validation_errors::ValidationError> {
+            use diesel::Column;
+            if let (Some(installation_namespace_id), Some(installation_id)) = (
+                <Self as diesel_builders::MayGetColumn<
+                    edit_claims::installation_namespace_id,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    edit_claims::installation_id,
+                >>::may_get_column_ref(self),
+            ) && (*installation_namespace_id).is_none() != (*installation_id).is_none()
+            {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::edit_claims::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[
+                            crate::edit_claims::installation_namespace_id::NAME,
+                            crate::edit_claims::installation_id::NAME,
+                        ],
+                        "(installation_namespace_id IS NULL) = (installation_id IS NULL)",
+                    ),
+                );
+            }
+            if let (Some(user_id), Some(installation_id)) = (
+                <Self as diesel_builders::MayGetColumn<
+                    edit_claims::user_id,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    edit_claims::installation_id,
+                >>::may_get_column_ref(self),
+            ) && !((*user_id).is_some() || (*installation_id).is_some())
+            {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::edit_claims::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[
+                            crate::edit_claims::user_id::NAME,
+                            crate::edit_claims::installation_id::NAME,
+                        ],
+                        "(user_id IS NOT NULL) OR (installation_id IS NOT NULL)",
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl EditClaim {
+        /// Returns the primary key of this row.
+        #[inline]
+        #[must_use]
+        pub fn key(&self) -> EditClaimKey {
+            EditClaimKey {
+                namespace_id: self.namespace_id,
+                id: self.id,
+            }
+        }
+    }
+    ///The primary key of a row of `edit_claims`.
+    #[derive(Copy, Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    pub struct EditClaimKey {
+        ///The `namespace_id` column of the key.
+        pub namespace_id: ::rosetta_uuid::Uuid,
+        ///The `id` column of the key.
+        pub id: ::rosetta_uuid::Uuid,
+    }
+    ///Sets the primary key of a `edit_claims` row from one key on its builder.
+    pub trait SetEditClaimKey: Sized {
+        ///Sets every column of the primary key from `key`.
+        fn key_ref(&mut self, key: EditClaimKey) -> &mut Self;
+        ///Sets every column of the primary key from `key`.
+        #[inline]
+        #[must_use]
+        fn key(mut self, key: EditClaimKey) -> Self {
+            self.key_ref(key);
+            self
+        }
+    }
+    impl<T> SetEditClaimKey for T
+    where
+        T: ::diesel::associations::HasTable<Table = edit_claims::table>
+            + ::diesel_builders::SetColumn<edit_claims::namespace_id>
+            + ::diesel_builders::SetColumn<edit_claims::id>,
+    {
+        #[inline]
+        fn key_ref(&mut self, key: EditClaimKey) -> &mut Self {
+            ::diesel_builders::SetColumn::<
+                edit_claims::namespace_id,
+            >::set_column(self, key.namespace_id);
+            ::diesel_builders::SetColumn::<edit_claims::id>::set_column(self, key.id);
+            self
+        }
+    }
+    impl ::diesel::expression_methods::EqAll<EditClaimKey>
+    for (edit_claims::namespace_id, edit_claims::id) {
+        type Output = <(
+            edit_claims::namespace_id,
+            edit_claims::id,
+        ) as ::diesel::expression_methods::EqAll<
+            (::rosetta_uuid::Uuid, ::rosetta_uuid::Uuid),
+        >>::Output;
+        #[inline]
+        fn eq_all(self, key: EditClaimKey) -> Self::Output {
+            ::diesel::expression_methods::EqAll::eq_all(self, (key.namespace_id, key.id))
+        }
+    }
+    ::diesel::allow_tables_to_appear_in_same_query!(
+        edit_claims, ::connetto_schema::app_installations
+    );
+    ::diesel::allow_tables_to_appear_in_same_query!(
+        edit_claims, ::connetto_schema::resources
+    );
+    ::diesel::allow_tables_to_appear_in_same_query!(
+        edit_claims, ::connetto_schema::users
+    );
+}
+#[cfg(feature = "models")]
+pub use edit_claims_model::*;
+#[cfg(feature = "models")]
 pub mod grantees_model {
     #[derive(Copy, Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
     #[derive(::serde::Serialize, ::serde::Deserialize)]

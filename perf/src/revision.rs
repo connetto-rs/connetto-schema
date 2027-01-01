@@ -59,6 +59,8 @@ pub struct Comparison {
     pub changed: Vec<Changed>,
     /// The queries measured without a base to compare with.
     pub alone: Vec<String>,
+    /// The statistics `ANALYZE` sampled at random that the sides do not share.
+    pub sampled: Vec<String>,
     #[serde(skip)]
     pub revision_report: Report,
     #[serde(skip)]
@@ -122,6 +124,7 @@ impl Comparison {
             slower,
             changed,
             alone,
+            sampled: Vec::new(),
             revision_report: revision,
             base_report: base,
         }
@@ -228,6 +231,12 @@ impl Comparison {
             text.push_str("\n## Measured without a base\n\n");
             for source in &self.alone {
                 let _ = writeln!(text, "- {source}");
+            }
+        }
+        if !self.sampled.is_empty() {
+            text.push_str("\n## Sampled statistics\n\nEach side sampled these at random, so plans that depend on them can differ by chance.\n\n");
+            for name in &self.sampled {
+                let _ = writeln!(text, "- {name}");
             }
         }
         text

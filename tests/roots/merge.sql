@@ -8,7 +8,7 @@ SELECT plan(37);
 
 -- What a root holds, one text per row, in the words the expectations use.
 CREATE FUNCTION pg_temp.held(root UUID) RETURNS SETOF TEXT LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$
-  SELECT 'recipe ' || name || coalesce(' ' || description, '') || coalesce(' ' || weight, '') FROM recipes WHERE id = root
+  SELECT 'recipe ' || name || coalesce(' ' || description, '') || coalesce(' ' || trim_scale(weight), '') FROM recipes WHERE id = root
   UNION ALL SELECT 'baking ' || oven_temperature FROM baking_recipes WHERE id = root
   UNION ALL SELECT 'parameter ' || unit || ' ' || label FROM parameters JOIN recipe_parameters
     ON (recipe_namespace_id, recipe_id, recipe_parameters.namespace_id, recipe_parameters.id) = (owner_namespace_id, owner_id, parameters.namespace_id, parameters.id)

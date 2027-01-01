@@ -92,6 +92,11 @@ fn allow(constrainer: &mut DefaultConstrainer<PgDieselDatabase>) {
     constrainer.allow_table("nullable_unique_column", table("parameter_choices"));
     // A live row is pinned as `ownable` in a key onto its own table.
     constrainer.allow_column("homogeneous_column", table("recipes"), "live_kind");
+    // `pg2sqlite` refuses a `NUMERIC` without a scale.
+    constrainer.allow_column("scaled_numeric", table("recipes"), "weight");
+    for side in ["base_weight", "live_weight", "fork_weight"] {
+        constrainer.allow_column("scaled_numeric", table("recipes_conflicts"), side);
+    }
     // Only the key of a resource, a parameter's owner or a kitchen of the writer's organization is told.
     for (name, key) in [
         (

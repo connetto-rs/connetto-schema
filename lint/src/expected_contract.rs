@@ -58,6 +58,7 @@ const OWNED_CHILDREN: &[(&str, &str)] = &[
         "apps_organization_namespace_id_organization_id_fkey",
     ),
     ("edit_claims", "edit_claims_installation_fkey"),
+    ("field_claims", "field_claims_installation_fkey"),
     (
         "installation_optional_tables",
         "installation_optional_tables_organization_namespace_id_org_fkey",
@@ -126,6 +127,7 @@ const INSERT_ONLY_KEYS: &[(&str, &str)] = &[
         "edit_claims",
         "edit_claims_resource_namespace_id_resource_id_user_id_insta_key",
     ),
+    ("field_claims", "field_claims_editor_key"),
     ("grants", "grants_pkey"),
     ("installation_blocks", "installation_blocks_pkey"),
     ("team_members", "team_members_pkey"),
@@ -137,6 +139,9 @@ const INSERT_ONLY_KEYS: &[(&str, &str)] = &[
 const INSERT_ONLY_PARENTS: &[(&str, &str)] = &[
     ("edit_claims", "edit_claims_installation_fkey"),
     ("edit_claims", "edit_claims_user_id_fkey"),
+    ("field_claims", "field_claims_column_fkey"),
+    ("field_claims", "field_claims_installation_fkey"),
+    ("field_claims", "field_claims_user_id_fkey"),
     ("resources", "resources_parent_fkey"),
     (
         "teams",

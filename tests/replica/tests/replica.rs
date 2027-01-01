@@ -357,6 +357,7 @@ fn sqlippy_reports_nothing() {
     for table in [
         "connetto_file_attachments",
         "edit_claims",
+        "field_claims",
         "grants",
         "resources",
         "user_grants",
@@ -387,11 +388,21 @@ fn sqlippy_reports_nothing() {
         }
     }
     // An edit claim names no installation when a user acts without an app, and pg2sqlite adds an index that treats absent editors as equal
-    if held("edit_claims").is_some() {
-        constrainer.allow_table(
-            "nullable_unique_column",
-            TargetName::new("edit_claims_rls", false),
-        );
+    for (claims, stored) in [
+        ("edit_claims", "edit_claims_rls"),
+        ("field_claims", "field_claims_rls"),
+    ] {
+        if held(claims).is_some() {
+            constrainer.allow_table("nullable_unique_column", TargetName::new(stored, false));
+        }
+    }
+    // A trigger fills the times of a field claim, so pg2sqlite enforces the checks of its table with triggers, which SQLippy does not read
+    if held("field_claims").is_some() {
+        for column in ["table_schema", "table_name", "column_name"] {
+            for rule in ["unbounded_text_column", "empty_text_allowed"] {
+                constrainer.allow_column(rule, TargetName::new("field_claims_rls", false), column);
+            }
+        }
     }
     // pg2sqlite queues every deferred check in one table, as wide as the widest check, so SQLite compiles each write faster
     let deferred_checks = || TargetName::new("pg2sqlite_deferred_checks", false);

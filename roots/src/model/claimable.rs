@@ -7,7 +7,13 @@ use super::{ForeignKey, Name, Table, pair, resources, shown};
 use crate::Finding;
 
 /// Core tables naming an ownable or a fork whose writes change none of its rows.
-const BESIDE: [&str; 3] = ["edit_claims", "grants", "user_grants"];
+const BESIDE: [&str; 4] = ["edit_claims", "field_claims", "grants", "user_grants"];
+
+/// The type of a column several editors change at once.
+pub(crate) const CO_EDITED_TEXT: &str = "authz.co_edited_text";
+
+/// The columns a field claim names a row by.
+pub(crate) const ROW: [&str; 2] = ["namespace_id", "id"];
 
 /// A table whose rows belong to an ownable or a fork.
 #[derive(Debug, Clone)]
@@ -15,6 +21,8 @@ pub(crate) struct Claimable {
     pub(crate) name: Name,
     /// The columns naming the ownable of a row, or the copy holding it.
     pub(crate) owner: [String; 2],
+    /// The columns several editors change at once.
+    pub(crate) co_edited: Vec<String>,
 }
 
 /// Whether the table gets no row.
@@ -37,6 +45,24 @@ fn of_other_kind(table: &Table, key: &ForeignKey) -> bool {
 /// The columns of `key` holding the pair `target` of the table it references.
 fn hosts(key: &ForeignKey, target: &[String]) -> Option<[String; 2]> {
     pair(&key.hosts_of(target)?)
+}
+
+/// The columns of `table` several editors change at once.
+fn co_edited(table: &Table) -> impl Iterator<Item = String> {
+    table
+        .columns
+        .iter()
+        .filter(|column| column.data_type == CO_EDITED_TEXT)
+        .map(|column| column.name.clone())
+}
+
+/// Whether the owner and the `namespace_id` and `id` of a row find it alone.
+fn names_its_rows(table: &Table, owner: &[String; 2]) -> bool {
+    ROW.iter().all(|column| table.column(column).is_some())
+        && table
+            .primary_key
+            .iter()
+            .all(|column| owner.contains(column) || ROW.contains(&column.as_str()))
 }
 
 /// The tables with one row per ownable, whose whole primary key is its key.
@@ -130,10 +156,20 @@ pub(super) fn read(tables: &BTreeMap<Name, Table>, findings: &mut Vec<Finding>) 
         }
         let mut owners = owners.into_iter();
         match (owners.next(), owners.next()) {
-            (Some(owner), None) => claimable.push(Claimable {
-                name: name.clone(),
-                owner,
-            }),
+            (Some(owner), None) => {
+                let table = &tables[name];
+                let (co_edited, unnamed) =
+                    co_edited(table).partition(|_| names_its_rows(table, &owner));
+                findings.extend(Vec::into_iter(unnamed).map(|column| Finding::UnnamedField {
+                    table: shown(name),
+                    column,
+                }));
+                claimable.push(Claimable {
+                    name: name.clone(),
+                    owner,
+                    co_edited,
+                });
+            }
             (None, _) => findings.push(Finding::UnnamedOwner { table: shown(name) }),
             (Some(first), Some(second)) => findings.push(Finding::AmbiguousOwner {
                 table: shown(name),
@@ -143,6 +179,14 @@ pub(super) fn read(tables: &BTreeMap<Name, Table>, findings: &mut Vec<Finding>) 
                     .map(|owner| owner.join(", "))
                     .collect(),
             }),
+        }
+    }
+    for (name, table) in tables {
+        if !claimable.iter().any(|claimable| claimable.name == *name) {
+            findings.extend(co_edited(table).map(|column| Finding::UnclaimableField {
+                table: shown(name),
+                column,
+            }));
         }
     }
     claimable

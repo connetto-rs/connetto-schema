@@ -239,6 +239,23 @@ pub enum Finding {
         /// The columns naming each ownable.
         owners: Vec<String>,
     },
+    /// A column of type `authz.co_edited_text` sits in a table no edit claim
+    /// covers, so no claim can name its values.
+    UnclaimableField {
+        /// The table.
+        table: String,
+        /// The column.
+        column: String,
+    },
+    /// A column of type `authz.co_edited_text` sits in a table whose
+    /// `namespace_id` and `id` do not find one row of an ownable, so an edit
+    /// claim cannot name its values.
+    UnnamedField {
+        /// The table.
+        table: String,
+        /// The column.
+        column: String,
+    },
     /// A generated name exceeds the 63 bytes `PostgreSQL` keeps.
     LongName {
         /// The name.
@@ -331,6 +348,14 @@ impl fmt::Display for Finding {
                 "the rows of {table} are deleted with several ownables, named by {}",
                 owners.join(" and by ")
             ),
+            Self::UnclaimableField { table, column } => write!(
+                formatter,
+                "the co-edited column {column} of {table} is in no table an edit claim covers"
+            ),
+            Self::UnnamedField { table, column } => write!(
+                formatter,
+                "the namespace_id and id of {table} do not find one row for its co-edited column {column}"
+            ),
             Self::LongName { name } => {
                 write!(formatter, "the generated name {name} exceeds 63 bytes")
             }
@@ -407,7 +432,9 @@ fn read(
 ///
 /// The slice also fills `claimable_tables` with every table callers write
 /// whose rows belong to an ownable or a fork, under a root or not, and with
-/// the conflict tables it creates.
+/// the conflict tables it creates. Each of their columns of type
+/// `authz.co_edited_text` goes to `co_edited_columns`, and a trigger on
+/// `field_claims` refuses a claim on a field outside the claimed resource.
 ///
 /// # Errors
 ///

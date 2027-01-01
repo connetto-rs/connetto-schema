@@ -783,7 +783,7 @@ dependencies = [
 [[package]]
 name = "pg2sqlite"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/pg2sqlite?branch=main#d6494575ec08af53ffe8caea2c1b56c38615f477"
+source = "git+https://github.com/connetto-rs/pg2sqlite?branch=main#cc87643f38973575836372b0f1f182bf550b6734"
 dependencies = [
  "diesel",
  "pg2sqlite-runtime",
@@ -802,7 +802,7 @@ dependencies = [
 [[package]]
 name = "pg2sqlite-runtime"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/pg2sqlite?branch=main#d6494575ec08af53ffe8caea2c1b56c38615f477"
+source = "git+https://github.com/connetto-rs/pg2sqlite?branch=main#cc87643f38973575836372b0f1f182bf550b6734"
 dependencies = [
  "diesel",
  "diesel-dynamic-schema",
@@ -1174,7 +1174,7 @@ checksum = "a45c9b37f353e2af7d6d19bee9af91fb0c46dec0cdf92fa014e882ee916cb56b"
 [[package]]
 name = "sql-traits"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/sql-traits?branch=main#5d26da9238d6aed0ca057b9443caafe11bc24428"
+source = "git+https://github.com/connetto-rs/sql-traits?branch=main#de4fae4e80c376dd4dff559ba0b34f7cc6f429dc"
 dependencies = [
  "geometric-traits",
  "once_cell",
@@ -1233,7 +1233,7 @@ dependencies = [
 [[package]]
 name = "sqlparser"
 version = "0.64.0"
-source = "git+https://github.com/apache/datafusion-sqlparser-rs?branch=main#2a7cdba023a440f6b27c49167e842fae1037044a"
+source = "git+https://github.com/apache/datafusion-sqlparser-rs?branch=main#7a9ef87bbcd9ec158a9c5ceb178be388598f3b74"
 dependencies = [
  "log",
  "recursive",
@@ -1258,7 +1258,7 @@ dependencies = [
 [[package]]
 name = "sqlparser-expr-eval"
 version = "0.1.0"
-source = "git+https://github.com/connetto-rs/sqlparser-expr-eval?branch=main#accf82d1e589f07e2a496e2fb2fab73a520d5c63"
+source = "git+https://github.com/connetto-rs/sqlparser-expr-eval?branch=main#714ed2fd762b5758c9145339d6b1427f57a38c2f"
 dependencies = [
  "quine-mc_cluskey",
  "recursive",
@@ -1304,7 +1304,7 @@ dependencies = [
 [[package]]
 name = "sqlparser_derive"
 version = "0.7.0"
-source = "git+https://github.com/apache/datafusion-sqlparser-rs?branch=main#2a7cdba023a440f6b27c49167e842fae1037044a"
+source = "git+https://github.com/apache/datafusion-sqlparser-rs?branch=main#7a9ef87bbcd9ec158a9c5ceb178be388598f3b74"
 dependencies = [
  "proc-macro2",
  "quote",

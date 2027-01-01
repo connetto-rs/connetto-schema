@@ -7,7 +7,10 @@ use std::{
 
 use crate::{
     Finding,
-    model::{Carried, Column, Member, Model, Name, ORGANIZATION, Role, RootModel},
+    model::{
+        CO_EDITED_TEXT, Carried, Claimable, Column, Member, Model, Name, ORGANIZATION, ROW, Role,
+        RootModel,
+    },
 };
 
 /// The length `PostgreSQL` truncates an identifier to.
@@ -397,6 +400,76 @@ fn claimable(out: &mut String, model: &Model) {
         out,
         "\nINSERT INTO public.claimable_tables (table_schema, table_name, namespace_column, id_column) VALUES\n{};",
         rows.into_iter().collect::<Vec<_>>().join(",\n")
+    );
+    co_edited(out, model);
+}
+
+/// The list of co-edited columns and the check of the fields claims name.
+fn co_edited(out: &mut String, model: &Model) {
+    let tables: Vec<&Claimable> = model
+        .claimable
+        .iter()
+        .filter(|table| !table.co_edited.is_empty())
+        .collect();
+    if tables.is_empty() {
+        return;
+    }
+    let columns: Vec<String> = tables
+        .iter()
+        .flat_map(|table| {
+            table.co_edited.iter().map(|column| {
+                let values = [&table.name.0, &table.name.1, column];
+                format!("  ({})", values.map(|value| literal(value)).join(", "))
+            })
+        })
+        .collect();
+    let found: Vec<String> = tables
+        .iter()
+        .map(|table| {
+            let (schema, name) = &table.name;
+            let [namespace, id] = &table.owner;
+            let [row_namespace, row_id] = ROW;
+            let columns = table
+                .co_edited
+                .iter()
+                .map(|column| literal(column))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!(
+                "(NEW.table_schema = {} AND NEW.table_name = {} AND NEW.column_name IN ({}) AND EXISTS (SELECT 1 FROM {} field
+      WHERE field.{} = NEW.resource_namespace_id AND field.{} = NEW.resource_id
+        AND field.{row_namespace} = NEW.row_namespace_id AND field.{row_id} = NEW.row_id))",
+                literal(schema),
+                literal(name),
+                columns,
+                relation(&table.name),
+                ident(namespace),
+                ident(id),
+            )
+        })
+        .collect();
+    push!(
+        out,
+        "
+INSERT INTO public.co_edited_columns (table_schema, table_name, column_name) VALUES
+{};
+
+-- Refuses a claim on a field of a row outside the claimed resource, or of one its editor cannot read.
+CREATE FUNCTION authz_write.check_claimed_field() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  IF NOT (
+    {}) THEN
+    RAISE EXCEPTION 'the claimed resource holds no such field' USING ERRCODE = 'foreign_key_violation';
+  END IF;
+  RETURN NEW;
+END
+$$;
+REVOKE EXECUTE ON FUNCTION authz_write.check_claimed_field() FROM PUBLIC, authenticated;
+CREATE TRIGGER field_claims_check_field BEFORE INSERT ON public.field_claims
+  FOR EACH ROW EXECUTE FUNCTION authz_write.check_claimed_field();",
+        columns.join(",\n"),
+        found.join("\n    OR "),
     );
 }
 
@@ -1207,7 +1280,13 @@ fn conflicts(out: &mut String, root: &RootModel, member: &Member) {
             .map(|check| format!(" CHECK ({check})"))
             .collect::<Vec<_>>()
             .concat();
-        format!("{name} {}{collation}{null}{checks}", column.data_type)
+        // Nobody edits a conflict, so its columns take the base type.
+        let data_type = if column.data_type == CO_EDITED_TEXT {
+            "TEXT"
+        } else {
+            &column.data_type
+        };
+        format!("{name} {data_type}{collation}{null}{checks}")
     };
     push!(
         out,

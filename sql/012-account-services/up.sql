@@ -223,7 +223,7 @@ REVOKE ALL ON FUNCTION authz.create_login_session(UUID,UUID,BYTEA,TIMESTAMPTZ,TI
   authz.provider_tokens(UUID), authz.delete_provider_tokens(UUID),
   authz.record_account_event(authz.account_operation,UUID,UUID,UUID,UUID,UUID,UUID,UUID,TEXT,UUID,UUID,UUID,UUID,TEXT,TEXT,TEXT),
   authz.account_events_for_session(UUID)
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar,
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, identity_writer, app_registrar,
   account_service, enrolment_service, account_auditor, abuse_service;
 GRANT EXECUTE ON FUNCTION authz.create_login_session(UUID,UUID,BYTEA,TIMESTAMPTZ,TIMESTAMPTZ,TEXT,TEXT,TEXT),
   authz.login_session(UUID), authz.login_sessions_of(UUID), authz.lock_login_session(UUID),

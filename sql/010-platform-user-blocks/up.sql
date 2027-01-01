@@ -12,7 +12,7 @@ COMMENT ON COLUMN platform_user_blocks.session_id IS 'Login session the blocked 
 ALTER TABLE platform_user_blocks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE platform_user_blocks FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE platform_user_blocks
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
 GRANT SELECT, INSERT, UPDATE (expires_at), DELETE ON platform_user_blocks TO authenticated;
 GRANT SELECT ON platform_user_blocks TO delegated, authz_owner;
 CREATE POLICY platform_user_blocks_operator_select ON platform_user_blocks FOR SELECT TO authenticated
@@ -37,7 +37,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 $$;
 ALTER FUNCTION authz.user_unblocked() OWNER TO authz_owner;
 REVOKE ALL ON FUNCTION authz.user_unblocked()
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
 GRANT EXECUTE ON FUNCTION authz.user_unblocked() TO authenticated, bot_installation, delegated;
 
 -- Inserting or deleting a platform user block records its row image in the platform audit log.

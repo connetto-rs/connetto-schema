@@ -31,7 +31,7 @@ ALTER TABLE connetto_policy_changes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE connetto_policy_changes FORCE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE connetto_epoch, connetto_policy_changes
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, authz_mover, identity_writer, app_registrar,
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, identity_writer, app_registrar,
   account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service, connetto_file_service;
 GRANT SELECT, INSERT (system_identifier), UPDATE (system_identifier) ON connetto_epoch TO connetto_sync_service;
 GRANT SELECT ON connetto_policy_changes TO connetto_sync_service;
@@ -48,5 +48,5 @@ LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 $$;
 ALTER FUNCTION public.connetto_mark_policy_changes() OWNER TO connetto_layer_owner;
 REVOKE ALL ON FUNCTION public.connetto_mark_policy_changes()
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, authz_mover, identity_writer, app_registrar,
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, identity_writer, app_registrar,
   account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service, connetto_file_service;

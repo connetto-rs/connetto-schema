@@ -123,7 +123,7 @@ CREATE POLICY team_members_delete ON team_members FOR DELETE TO authenticated, b
 
 GRANT SELECT, INSERT (namespace_id, id, kind, organization_namespace_id, organization_id, parent_namespace_id, parent_id, parent_kind,
     created_by_id, archived_at, writers_can_share),
-  UPDATE (archived_at, writers_can_share), DELETE
+  UPDATE (parent_namespace_id, parent_id, archived_at, writers_can_share), DELETE
   ON resources TO authenticated;
 CREATE POLICY resources_select ON resources FOR SELECT TO authenticated, anon, bot_installation, delegated
   USING ((kind = 'ownable'::authz.resource_kind
@@ -167,39 +167,6 @@ CREATE POLICY resources_delete ON resources FOR DELETE TO authenticated, bot_ins
     AND (kind IN ('organization'::authz.resource_kind, 'ownable'::authz.resource_kind, 'fork'::authz.resource_kind)
       OR (kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind)
         AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('admin')))));
-
--- Exposes readable, unarchived resources eligible for moves by users, installations and delegated agents.
--- The index columns of both reader sets drive a bitmap scan, which the exact reader test then filters.
-CREATE VIEW resource_moves WITH (check_option = cascaded, security_barrier = true) AS
-SELECT namespace_id, id, kind, parent_namespace_id, parent_id, parent_kind
-FROM resources
-WHERE ((organization_namespace_id = ANY (ARRAY(SELECT organization.namespace_id FROM authz.organization_kinds_with('reader') organization))
-      AND organization_id = ANY (ARRAY(SELECT organization.id FROM authz.organization_kinds_with('reader') organization)))
-    OR (namespace_id = ANY (ARRAY(SELECT residual.namespace_id FROM authz.residual_read_resources('reader', true) residual))
-      AND id = ANY (ARRAY(SELECT residual.id FROM authz.residual_read_resources('reader', true) residual))))
-  AND ((organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.organization_kinds_with('reader'))
-    OR (namespace_id, id) IN (SELECT * FROM authz.residual_read_resources('reader', true)))
-  AND NOT archived AND NOT parent_archived
-  AND (
-    (kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind)
-      AND ((organization_namespace_id, organization_id, parent_kind) IN (SELECT * FROM authz.organization_kinds_with('admin'))
-        OR (parent_namespace_id, parent_id) IN (SELECT * FROM authz.residual_read_resources('admin', true))))
-    OR (kind = 'ownable'::authz.resource_kind
-      AND ((organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.organization_kinds_with('admin'))
-        OR (namespace_id, id) IN (SELECT * FROM authz.residual_read_resources('admin', true)))
-      AND ((organization_namespace_id, organization_id, parent_kind) IN (SELECT * FROM authz.organization_kinds_with('writer'))
-        OR (parent_namespace_id, parent_id) IN (SELECT * FROM authz.residual_read_resources('writer', true))))
-  );
-REVOKE ALL ON TABLE resource_moves
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
-ALTER VIEW resource_moves OWNER TO authz_mover;
-GRANT SELECT, UPDATE (parent_namespace_id, parent_id) ON resources TO authz_mover;
-GRANT SELECT, UPDATE (parent_namespace_id, parent_id) ON resource_moves TO authenticated, bot_installation, delegated;
-CREATE POLICY resources_move_read ON resources FOR SELECT TO authz_mover
-  USING ((SELECT authz.scope_allows('resource_moves', 'read'::authz.list_verb)));
-CREATE POLICY resources_move_update ON resources FOR UPDATE TO authz_mover
-  USING ((SELECT authz.scope_allows('resource_moves', 'update'::authz.list_verb)))
-  WITH CHECK ((SELECT authz.scope_allows('resource_moves', 'update'::authz.list_verb)));
 
 -- A copy record shows with the resource of its copy.
 GRANT SELECT ON savepoints, proposals, revisions, submission_decisions TO authenticated;

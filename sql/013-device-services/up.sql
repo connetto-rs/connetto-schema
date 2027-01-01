@@ -220,7 +220,7 @@ REVOKE ALL ON FUNCTION authz_private.check_device_scope(TEXT), authz_private.rep
   authz.next_device_certificate_number(BYTEA), authz.revoked_device_certificates(BYTEA,authz.clock_duration),
   authz.purge_revoked_device_certificates(authz.clock_duration), authz.devices_for_user(UUID), authz.device_enrolment(BYTEA),
   authz.device_certificates_for_key(BYTEA), authz.device_enrolment_scopes(BYTEA), authz_private.retain_deleted_device_certificates()
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar,
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, identity_writer, app_registrar,
   account_service, enrolment_service, account_auditor, abuse_service;
 GRANT EXECUTE ON FUNCTION authz.enrol_device(UUID,UUID,BYTEA,authz.device_attestation,TEXT), authz.renew_device(BYTEA,UUID,UUID,TEXT),
   authz.issue_device_certificate(BYTEA,BYTEA,BYTEA,TIMESTAMPTZ), authz.revoke_device(BYTEA),

@@ -17,7 +17,7 @@ ALTER TABLE co_edited_columns ENABLE ROW LEVEL SECURITY;
 ALTER TABLE co_edited_columns FORCE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE co_edited_columns
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
 GRANT SELECT ON co_edited_columns TO authenticated, bot_installation, delegated;
 CREATE POLICY co_edited_columns_select ON co_edited_columns FOR SELECT TO authenticated, bot_installation, delegated
   USING (TRUE);
@@ -128,7 +128,7 @@ CREATE TRIGGER field_claims_refresh BEFORE UPDATE OF expires_at ON field_claims
   FOR EACH ROW EXECUTE FUNCTION authz_write.refresh_edit_claim();
 
 REVOKE ALL ON TABLE field_claims
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
 GRANT SELECT,
   INSERT (namespace_id, id, organization_namespace_id, organization_id, resource_namespace_id, resource_id, resource_kind,
     user_id, installation_namespace_id, installation_id, table_schema, table_name, column_name, row_namespace_id, row_id,

@@ -80,10 +80,10 @@ ALTER TABLE connetto_sync_event_downloads ENABLE ROW LEVEL SECURITY;
 ALTER TABLE connetto_sync_event_downloads FORCE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE connetto_sync_events, connetto_sync_event_writes, connetto_sync_event_downloads
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, authz_mover, identity_writer, app_registrar,
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, identity_writer, app_registrar,
   account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service, connetto_file_service;
 REVOKE ALL ON SEQUENCE connetto_sync_events_id_seq
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, authz_mover, identity_writer, app_registrar,
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, identity_writer, app_registrar,
   account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service, connetto_file_service;
 GRANT SELECT, INSERT (operation, session_id, user_id, operator_id, courier_user_id, file_id)
   ON connetto_sync_events TO connetto_sync_service;

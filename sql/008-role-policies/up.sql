@@ -30,7 +30,7 @@ GRANT SELECT, INSERT, UPDATE (team_role), DELETE ON team_members TO bot_installa
 
 GRANT SELECT, INSERT (namespace_id, id, kind, organization_namespace_id, organization_id, parent_namespace_id, parent_id, parent_kind,
     created_by_installation_namespace_id, created_by_installation_id, archived_at, writers_can_share),
-  UPDATE (archived_at, writers_can_share), DELETE
+  UPDATE (parent_namespace_id, parent_id, archived_at, writers_can_share), DELETE
   ON resources TO bot_installation;
 
 GRANT SELECT,
@@ -97,7 +97,7 @@ GRANT SELECT, INSERT, UPDATE (team_role), DELETE ON team_members TO delegated;
 
 GRANT SELECT, INSERT (namespace_id, id, kind, organization_namespace_id, organization_id, parent_namespace_id, parent_id, parent_kind,
     created_by_id, created_by_installation_namespace_id, created_by_installation_id, archived_at, writers_can_share),
-  UPDATE (archived_at, writers_can_share), DELETE
+  UPDATE (parent_namespace_id, parent_id, archived_at, writers_can_share), DELETE
   ON resources TO delegated;
 
 GRANT SELECT,

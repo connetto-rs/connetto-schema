@@ -117,7 +117,7 @@ CREATE TRIGGER edit_claims_refresh BEFORE UPDATE OF expires_at ON edit_claims
   FOR EACH ROW EXECUTE FUNCTION authz_write.refresh_edit_claim();
 
 REVOKE ALL ON TABLE edit_claims
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
 GRANT SELECT,
   INSERT (namespace_id, id, organization_namespace_id, organization_id, resource_namespace_id, resource_id, resource_kind,
     user_id, installation_namespace_id, installation_id, holding, started_at, expires_at),

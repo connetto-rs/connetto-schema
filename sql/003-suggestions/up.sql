@@ -118,4 +118,4 @@ ALTER TABLE submission_decisions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE submission_decisions FORCE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE savepoints, proposals, revisions, submission_decisions
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;

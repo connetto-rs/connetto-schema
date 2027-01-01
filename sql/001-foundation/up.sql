@@ -1,6 +1,6 @@
 CREATE SCHEMA authz;
 REVOKE ALL ON SCHEMA authz FROM PUBLIC;
-GRANT USAGE ON SCHEMA authz TO anon, authenticated, bot_installation, bot, delegated, authz_owner, authz_mover, identity_writer, app_registrar;
+GRANT USAGE ON SCHEMA authz TO anon, authenticated, bot_installation, bot, delegated, authz_owner, identity_writer, app_registrar;
 
 -- Ordered access levels for resource grants and installation role ceilings.
 CREATE TYPE authz.role AS ENUM ('reader', 'writer', 'admin');
@@ -77,4 +77,4 @@ ALTER TABLE platform_operators ENABLE ROW LEVEL SECURITY;
 ALTER TABLE platform_operators FORCE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE namespaces, grantees, users, platform_operators
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, identity_writer, app_registrar, account_service, enrolment_service, account_auditor, abuse_service;

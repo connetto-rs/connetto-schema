@@ -205,11 +205,11 @@ ALTER TABLE account_events FORCE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE login_sessions, login_provider_tokens, device_enrolments, device_enrolment_scopes, device_certificates,
   device_certificate_numbers, revoked_device_certificates, account_events
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar,
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, identity_writer, app_registrar,
   account_service, enrolment_service, account_auditor, abuse_service;
 REVOKE UPDATE, DELETE, TRUNCATE ON account_events FROM authz_owner, authz_writer;
 REVOKE ALL ON SEQUENCE account_events_id_seq
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar,
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, identity_writer, app_registrar,
   account_service, enrolment_service, account_auditor, abuse_service;
 GRANT SELECT, INSERT, UPDATE, DELETE ON login_sessions, login_provider_tokens, device_enrolments, device_enrolment_scopes, device_certificates,
   revoked_device_certificates TO authz_owner;

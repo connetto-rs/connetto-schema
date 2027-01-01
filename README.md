@@ -92,7 +92,7 @@ erDiagram
     }
 ```
 
-Users receive access through `user_grants` and other principals through `grants`, each giving one role on one resource. Clients create resources, apps, invitations and grantees inside the acting user's or installation's namespace. Resources form a tree through `(parent_namespace_id, parent_id)`, moves update that pair through `resource_moves`, and deleting a folder or project removes its subtree.
+Users receive access through `user_grants` and other principals through `grants`, each giving one role on one resource. Clients create resources, apps, invitations and grantees inside the acting user's or installation's namespace. Resources form a tree through `(parent_namespace_id, parent_id)`, moves update that pair, and deleting a folder or project removes its subtree.
 
 ## Layout
 

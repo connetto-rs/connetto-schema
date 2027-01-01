@@ -2,7 +2,7 @@
 SET search_path = public, test_tools;
 BEGIN;
 \ir ../fixture.sql
-SELECT plan(12);
+SELECT plan(11);
 
 SELECT pg_temp.provision('10000000-0000-7000-8000-000000000001', '10000000-0000-7000-8000-000000000002', '10000000-0000-7000-8000-000000000003');
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000001');
@@ -29,7 +29,6 @@ RESET ROLE;
 SELECT pg_temp.act('10000000-0000-7000-8000-000000000002');
 SET ROLE authenticated;
 
-SELECT throws_ok($statement$DELETE FROM resource_moves WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AND id = '60000000-0000-7000-8000-000000000001'$statement$, '42501', NULL, 'move view cannot delete a resource');
 SELECT lives_ok($statement$DELETE FROM resources WHERE namespace_id = pg_temp.namespace_of('10000000-0000-7000-8000-000000000001') AND id = '60000000-0000-7000-8000-000000000001'; SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED$statement$, 'admin through a direct grant deletes an ownable that holds grants');
 
 RESET ROLE;

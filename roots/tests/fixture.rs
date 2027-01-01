@@ -133,6 +133,10 @@ fn allow(constrainer: &mut DefaultConstrainer<PgDieselDatabase>) {
             "recipes_organization_namespace_id_organization_id_namespac_fkey",
         ),
         (
+            "recipes",
+            "recipes_organization_namespace_id_organization_id_live_nam_fkey",
+        ),
+        (
             "baking_recipes",
             "baking_recipes_organization_namespace_id_organization_id_n_fkey",
         ),

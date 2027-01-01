@@ -35,25 +35,21 @@ INSERT INTO resources (id, kind, organization_id, organization_namespace_id, nam
 
 -- A project cannot parent a resource.
 --! client kind=authenticated user=10000000-0000-7000-8000-000000000001 expect=23514
-UPDATE resource_moves SET parent_namespace_id = X'C0000000000070008000000000000001', parent_id = X'50000000000070008000000000000002' WHERE namespace_id = X'C0000000000070008000000000000001' AND id = X'40000000000070008000000000000001';
-
--- App cannot delete through the move view.
---! client kind=authenticated user=10000000-0000-7000-8000-000000000001 expect=42501
-DELETE FROM resource_moves WHERE namespace_id = X'C0000000000070008000000000000001' AND id = X'40000000000070008000000000000002';
+UPDATE resources SET parent_namespace_id = X'C0000000000070008000000000000001', parent_id = X'50000000000070008000000000000002' WHERE namespace_id = X'C0000000000070008000000000000001' AND id = X'40000000000070008000000000000001';
 
 -- A resource cannot cross organizations. The key reaches into resources a policy hides,
 -- so only the server refuses it.
 --! client kind=authenticated user=10000000-0000-7000-8000-000000000001 upload=23503
-UPDATE resource_moves SET parent_namespace_id = X'C0000000000070008000000000000001', parent_id = X'20000000000070008000000000000001' WHERE namespace_id = X'C0000000000070008000000000000001' AND id = X'40000000000070008000000000000003';
+UPDATE resources SET parent_namespace_id = X'C0000000000070008000000000000001', parent_id = X'20000000000070008000000000000001' WHERE namespace_id = X'C0000000000070008000000000000001' AND id = X'40000000000070008000000000000003';
 
 -- A resource cycle is rejected.
 --! client kind=authenticated user=10000000-0000-7000-8000-000000000001 expect=23514
-UPDATE resource_moves SET parent_namespace_id = X'C0000000000070008000000000000001', parent_id = X'40000000000070008000000000000002' WHERE namespace_id = X'C0000000000070008000000000000001' AND id = X'40000000000070008000000000000001';
+UPDATE resources SET parent_namespace_id = X'C0000000000070008000000000000001', parent_id = X'40000000000070008000000000000002' WHERE namespace_id = X'C0000000000070008000000000000001' AND id = X'40000000000070008000000000000001';
 
 -- A folder can move to the organization.
 -- Only the server copies the new parent's kind into the moved folder.
 --! client kind=authenticated user=10000000-0000-7000-8000-000000000001 expect=ok diverges=resources
-UPDATE resource_moves SET parent_namespace_id = X'C0000000000070008000000000000001', parent_id = X'20000000000070008000000000000001' WHERE namespace_id = X'C0000000000070008000000000000001' AND id = X'40000000000070008000000000000002';
+UPDATE resources SET parent_namespace_id = X'C0000000000070008000000000000001', parent_id = X'20000000000070008000000000000001' WHERE namespace_id = X'C0000000000070008000000000000001' AND id = X'40000000000070008000000000000002';
 
 -- An ownable requires a parent and creator.
 --! client kind=authenticated user=10000000-0000-7000-8000-000000000001 expect=42501

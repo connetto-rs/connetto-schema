@@ -102,7 +102,7 @@ END
 $$;
 ALTER FUNCTION authz_write.record_login_session_audit_event() OWNER TO authz_writer;
 REVOKE ALL ON FUNCTION authz_write.record_login_session_audit_event()
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar,
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, identity_writer, app_registrar,
   account_service, enrolment_service, account_auditor, abuse_service;
 
 -- Inserting or deleting a login session audits its row image without its refresh hash and verified email.
@@ -130,7 +130,7 @@ ALTER FUNCTION authz_private.record_login_event() OWNER TO authz_owner;
 REVOKE ALL ON FUNCTION authz.impose_platform_user_block(UUID,TIMESTAMPTZ,TEXT,UUID), authz.lift_platform_user_block(UUID),
   authz.platform_user_block(UUID), authz_private.lock_platform_user_block(), authz_private.end_blocked_sessions(),
   authz_private.record_platform_user_block_event(), authz_private.record_login_event()
-  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_mover, identity_writer, app_registrar,
+  FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, identity_writer, app_registrar,
   account_service, enrolment_service, account_auditor, abuse_service;
 GRANT EXECUTE ON FUNCTION authz.impose_platform_user_block(UUID,TIMESTAMPTZ,TEXT,UUID),authz.lift_platform_user_block(UUID),
   authz.platform_user_block(UUID) TO abuse_service;

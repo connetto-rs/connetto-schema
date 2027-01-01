@@ -7,7 +7,6 @@ CREATE ROLE app_registrar NOLOGIN;
 CREATE ROLE identity_writer NOLOGIN;
 CREATE ROLE authz_owner NOLOGIN BYPASSRLS;
 CREATE ROLE authz_writer NOLOGIN BYPASSRLS;
-CREATE ROLE authz_mover NOLOGIN;
 CREATE ROLE authz_freezer NOLOGIN BYPASSRLS;
 CREATE ROLE account_service NOLOGIN;
 CREATE ROLE enrolment_service NOLOGIN;

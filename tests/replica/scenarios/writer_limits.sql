@@ -24,7 +24,7 @@ INSERT INTO memberships (organization_id, user_id, state, invitation_id, organiz
 --! client kind=authenticated user=10000000-0000-7000-8000-000000000001 expect=ok
 INSERT INTO user_grants (resource_id, resource_kind, organization_id, role, organization_namespace_id, user_id, resource_namespace_id) VALUES (X'40000000000070008000000000000001', 'folder', X'20000000000070008000000000000001', 'writer', X'C0000000000070008000000000000001', X'10000000000070008000000000000002', X'C0000000000070008000000000000001');
 INSERT INTO user_grants (resource_id, resource_kind, organization_id, role, organization_namespace_id, user_id, resource_namespace_id) VALUES (X'50000000000070008000000000000002', 'project', X'20000000000070008000000000000001', 'writer', X'C0000000000070008000000000000001', X'10000000000070008000000000000002', X'C0000000000070008000000000000001');
-UPDATE resource_moves SET parent_namespace_id = X'C0000000000070008000000000000001', parent_id = X'50000000000070008000000000000002' WHERE namespace_id = X'C0000000000070008000000000000001' AND id = X'60000000000070008000000000000001';
+UPDATE resources SET parent_namespace_id = X'C0000000000070008000000000000001', parent_id = X'50000000000070008000000000000002' WHERE namespace_id = X'C0000000000070008000000000000001' AND id = X'60000000000070008000000000000001';
 
 -- A writer cannot enable sharing.
 --! client kind=authenticated user=10000000-0000-7000-8000-000000000002 expect=ok
@@ -36,7 +36,7 @@ UPDATE resources SET archived_at = '2126-01-01 00:00:00.000000+00:00' WHERE name
 
 -- A writer cannot move an ownable.
 --! client kind=authenticated user=10000000-0000-7000-8000-000000000002 expect=ok
-UPDATE resource_moves SET parent_namespace_id = X'C0000000000070008000000000000001', parent_id = X'50000000000070008000000000000001' WHERE namespace_id = X'C0000000000070008000000000000001' AND id = X'60000000000070008000000000000001';
+UPDATE resources SET parent_namespace_id = X'C0000000000070008000000000000001', parent_id = X'50000000000070008000000000000001' WHERE namespace_id = X'C0000000000070008000000000000001' AND id = X'60000000000070008000000000000001';
 
 -- A writer cannot enable sharing when creating an ownable.
 --! client kind=authenticated user=10000000-0000-7000-8000-000000000002 expect=42501

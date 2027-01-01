@@ -1111,6 +1111,7 @@ impl Generator {
                             "resources:read,resources:insert,resources:update,resources:delete,",
                             "edit_claims:read,edit_claims:insert,edit_claims:update,edit_claims:delete,",
                             "field_claims:read,field_claims:insert,field_claims:update,field_claims:delete,",
+                            "co_edited_states:read,co_edited_states:insert,co_edited_states:update,co_edited_states:delete,",
                             "grants:read,grants:insert,grants:update,grants:delete,",
                             "user_grants:read,user_grants:insert,user_grants:update,user_grants:delete,",
                             "user_blocks:read,user_blocks:insert,user_blocks:update,user_blocks:delete,",

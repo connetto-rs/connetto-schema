@@ -355,6 +355,7 @@ fn sqlippy_reports_nothing() {
     }
     // The replica holds only the rows the acting role reads, so pg2sqlite leaves the reference check of each foreign key to the server
     for table in [
+        "co_edited_states",
         "connetto_file_attachments",
         "edit_claims",
         "field_claims",

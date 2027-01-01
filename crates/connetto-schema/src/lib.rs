@@ -3901,6 +3901,457 @@ pub mod co_edited_columns_model {
 #[cfg(feature = "models")]
 pub use co_edited_columns_model::*;
 #[cfg(feature = "models")]
+pub mod co_edited_states_model {
+    #[derive(Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    #[derive(
+        ::diesel::Queryable,
+        ::diesel::Selectable,
+        ::diesel::Identifiable,
+        ::diesel_builders::prelude::TableModel
+    )]
+    ///The merged `loro` state of each co-edited field of an ownable, a fork or a proposal. It holds deleted text, so only writers of the resource read it. The text column counts when the two differ.
+    #[table_model(error = ::validation_errors::ValidationError)]
+    #[table_model(record_error = ::validation_errors::ValidationError)]
+    #[diesel(
+        primary_key(
+            resource_namespace_id,
+            resource_id,
+            row_namespace_id,
+            row_id,
+            table_schema,
+            table_name,
+            column_name
+        )
+    )]
+    #[table_model(
+        foreign_key(
+            (table_schema, table_name, column_name),
+            (
+                ::connetto_schema::co_edited_columns::table_schema,
+                ::connetto_schema::co_edited_columns::table_name,
+                ::connetto_schema::co_edited_columns::column_name
+            )
+        )
+    )]
+    #[table_model(
+        foreign_key(
+            (
+                organization_namespace_id,
+                organization_id,
+                resource_namespace_id,
+                resource_id,
+                resource_kind
+            ),
+            (
+                ::connetto_schema::resources::organization_namespace_id,
+                ::connetto_schema::resources::organization_id,
+                ::connetto_schema::resources::namespace_id,
+                ::connetto_schema::resources::id,
+                ::connetto_schema::resources::kind
+            )
+        )
+    )]
+    #[diesel(table_name = co_edited_states)]
+    pub struct CoEditedState {
+        ///Namespace of the resource holding the field.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        resource_namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the resource holding the field.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        resource_id: ::rosetta_uuid::Uuid,
+        ///Namespace of the row holding the field.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        row_namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the row holding the field.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        row_id: ::rosetta_uuid::Uuid,
+        ///Schema of the table holding the field.
+        table_schema: String,
+        ///Name of the table holding the field.
+        table_name: String,
+        ///Co-edited column of the field.
+        column_name: String,
+        ///Namespace of the organization containing the resource.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        organization_namespace_id: ::rosetta_uuid::Uuid,
+        ///Identifier of the organization containing the resource.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_uuid::diesel_impls::Uuid)]
+        organization_id: ::rosetta_uuid::Uuid,
+        ///Kind of the resource, `ownable`, `fork` or `proposal`.
+        #[diesel(
+            sql_type = ::connetto_schema::authz_resource_kind::sql_types::ResourceKind
+        )]
+        resource_kind: ::connetto_schema::authz_resource_kind::ResourceKind,
+        ///The `loro` state as clients wrote it. The database does not read it, so its authors are what clients claim.
+        state: Vec<u8>,
+        ///The `updated_at` of the live state a fork or a proposal contains, absent when it contains none.
+        #[infallible]
+        #[diesel(sql_type = ::rosetta_utc::diesel_impls::TimestampUTC)]
+        live_updated_at: Option<::rosetta_utc::TimestampUTC>,
+        ///Version of the state, set by the database on every write.
+        #[table_model(generated)]
+        #[diesel(sql_type = ::rosetta_utc::diesel_impls::TimestampUTC)]
+        updated_at: ::rosetta_utc::TimestampUTC,
+    }
+    impl ::diesel_builders::ValidateColumn<co_edited_states::table_schema>
+    for <co_edited_states::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(table_schema: &String) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if table_schema.is_empty() {
+                return Err(
+                    ::validation_errors::ValidationError::empty(
+                        <crate::co_edited_states::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::co_edited_states::table_schema::NAME,
+                    ),
+                );
+            }
+            if table_schema.chars().count() > 63usize {
+                return Err(
+                    ::validation_errors::ValidationError::exceeds_max_length(
+                        <crate::co_edited_states::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::co_edited_states::table_schema::NAME,
+                        63usize,
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::ValidateColumn<co_edited_states::table_name>
+    for <co_edited_states::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(table_name: &String) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if table_name.is_empty() {
+                return Err(
+                    ::validation_errors::ValidationError::empty(
+                        <crate::co_edited_states::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::co_edited_states::table_name::NAME,
+                    ),
+                );
+            }
+            if table_name.chars().count() > 63usize {
+                return Err(
+                    ::validation_errors::ValidationError::exceeds_max_length(
+                        <crate::co_edited_states::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::co_edited_states::table_name::NAME,
+                        63usize,
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::ValidateColumn<co_edited_states::column_name>
+    for <co_edited_states::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(column_name: &String) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if column_name.is_empty() {
+                return Err(
+                    ::validation_errors::ValidationError::empty(
+                        <crate::co_edited_states::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::co_edited_states::column_name::NAME,
+                    ),
+                );
+            }
+            if column_name.chars().count() > 63usize {
+                return Err(
+                    ::validation_errors::ValidationError::exceeds_max_length(
+                        <crate::co_edited_states::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::co_edited_states::column_name::NAME,
+                        63usize,
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::ValidateColumn<co_edited_states::resource_kind>
+    for <co_edited_states::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(
+            resource_kind: &::connetto_schema::authz_resource_kind::ResourceKind,
+        ) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if !(((*resource_kind
+                == ::connetto_schema::authz_resource_kind::ResourceKind::Ownable)
+                || (*resource_kind
+                    == ::connetto_schema::authz_resource_kind::ResourceKind::Fork))
+                || (*resource_kind
+                    == ::connetto_schema::authz_resource_kind::ResourceKind::Proposal))
+            {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::co_edited_states::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[crate::co_edited_states::resource_kind::NAME],
+                        "resource_kind = ANY(ARRAY['ownable'::authz.resource_kind, 'fork'::authz.resource_kind, 'proposal'::authz.resource_kind])",
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::ValidateColumn<co_edited_states::state>
+    for <co_edited_states::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(state: &Vec<u8>) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if state.is_empty() {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::co_edited_states::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[crate::co_edited_states::state::NAME],
+                        "octet_length(state) >= 1",
+                    ),
+                );
+            }
+            if state.len() > 1048576usize {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::co_edited_states::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[crate::co_edited_states::state::NAME],
+                        "octet_length(state) <= 1048576",
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::ValidateRecord<co_edited_states::table>
+    for <co_edited_states::table as ::diesel_builders::TableExt>::NewValues {
+        #[inline]
+        fn validate_record(&self) -> Result<(), ::validation_errors::ValidationError> {
+            use diesel::Column;
+            if let (Some(resource_kind), Some(live_updated_at)) = (
+                <Self as diesel_builders::MayGetColumn<
+                    co_edited_states::resource_kind,
+                >>::may_get_column_ref(self),
+                <Self as diesel_builders::MayGetColumn<
+                    co_edited_states::live_updated_at,
+                >>::may_get_column_ref(self),
+            )
+                && !((*live_updated_at).is_none()
+                    || (*resource_kind
+                        != ::connetto_schema::authz_resource_kind::ResourceKind::Ownable))
+            {
+                return Err(
+                    ::validation_errors::ValidationError::check_violated(
+                        <crate::co_edited_states::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        &[
+                            crate::co_edited_states::live_updated_at::NAME,
+                            crate::co_edited_states::resource_kind::NAME,
+                        ],
+                        "(live_updated_at IS NULL) OR (resource_kind <> 'ownable'::authz.resource_kind)",
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl CoEditedState {
+        /// Returns the primary key of this row.
+        #[inline]
+        #[must_use]
+        pub fn key(&self) -> CoEditedStateKey {
+            CoEditedStateKey {
+                resource_namespace_id: self.resource_namespace_id,
+                resource_id: self.resource_id,
+                row_namespace_id: self.row_namespace_id,
+                row_id: self.row_id,
+                table_schema: self.table_schema.clone(),
+                table_name: self.table_name.clone(),
+                column_name: self.column_name.clone(),
+            }
+        }
+        ///Returns the key of the `co_edited_columns` row that foreign key `co_edited_states (table_schema, table_name, column_name) REFERENCES co_edited_columns (table_schema, table_name, column_name)` references.
+        #[inline]
+        #[must_use]
+        pub fn co_edited_column_key(&self) -> ::connetto_schema::CoEditedColumnKey {
+            ::connetto_schema::CoEditedColumnKey {
+                table_schema: self.table_schema.clone(),
+                table_name: self.table_name.clone(),
+                column_name: self.column_name.clone(),
+            }
+        }
+    }
+    ///The primary key of a row of `co_edited_states`.
+    #[derive(Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    pub struct CoEditedStateKey {
+        ///The `resource_namespace_id` column of the key.
+        pub resource_namespace_id: ::rosetta_uuid::Uuid,
+        ///The `resource_id` column of the key.
+        pub resource_id: ::rosetta_uuid::Uuid,
+        ///The `row_namespace_id` column of the key.
+        pub row_namespace_id: ::rosetta_uuid::Uuid,
+        ///The `row_id` column of the key.
+        pub row_id: ::rosetta_uuid::Uuid,
+        ///The `table_schema` column of the key.
+        pub table_schema: String,
+        ///The `table_name` column of the key.
+        pub table_name: String,
+        ///The `column_name` column of the key.
+        pub column_name: String,
+    }
+    ///Sets the primary key of a `co_edited_states` row from one key on its builder.
+    pub trait SetCoEditedStateKey: Sized {
+        ///Sets every column of the primary key from `key`.
+        fn key_ref(&mut self, key: CoEditedStateKey) -> &mut Self;
+        ///Sets every column of the primary key from `key`.
+        #[inline]
+        #[must_use]
+        fn key(mut self, key: CoEditedStateKey) -> Self {
+            self.key_ref(key);
+            self
+        }
+    }
+    impl<T> SetCoEditedStateKey for T
+    where
+        T: ::diesel::associations::HasTable<Table = co_edited_states::table>
+            + ::diesel_builders::SetColumn<co_edited_states::resource_namespace_id>
+            + ::diesel_builders::SetColumn<co_edited_states::resource_id>
+            + ::diesel_builders::SetColumn<co_edited_states::row_namespace_id>
+            + ::diesel_builders::SetColumn<co_edited_states::row_id>
+            + ::diesel_builders::SetColumn<co_edited_states::table_schema>
+            + ::diesel_builders::SetColumn<co_edited_states::table_name>
+            + ::diesel_builders::SetColumn<co_edited_states::column_name>,
+    {
+        #[inline]
+        fn key_ref(&mut self, key: CoEditedStateKey) -> &mut Self {
+            ::diesel_builders::SetColumn::<
+                co_edited_states::resource_namespace_id,
+            >::set_column(self, key.resource_namespace_id);
+            ::diesel_builders::SetColumn::<
+                co_edited_states::resource_id,
+            >::set_column(self, key.resource_id);
+            ::diesel_builders::SetColumn::<
+                co_edited_states::row_namespace_id,
+            >::set_column(self, key.row_namespace_id);
+            ::diesel_builders::SetColumn::<
+                co_edited_states::row_id,
+            >::set_column(self, key.row_id);
+            ::diesel_builders::SetColumn::<
+                co_edited_states::table_schema,
+            >::set_column(self, key.table_schema);
+            ::diesel_builders::SetColumn::<
+                co_edited_states::table_name,
+            >::set_column(self, key.table_name);
+            ::diesel_builders::SetColumn::<
+                co_edited_states::column_name,
+            >::set_column(self, key.column_name);
+            self
+        }
+    }
+    impl ::diesel::expression_methods::EqAll<CoEditedStateKey>
+    for (
+        co_edited_states::resource_namespace_id,
+        co_edited_states::resource_id,
+        co_edited_states::row_namespace_id,
+        co_edited_states::row_id,
+        co_edited_states::table_schema,
+        co_edited_states::table_name,
+        co_edited_states::column_name,
+    ) {
+        type Output = <(
+            co_edited_states::resource_namespace_id,
+            co_edited_states::resource_id,
+            co_edited_states::row_namespace_id,
+            co_edited_states::row_id,
+            co_edited_states::table_schema,
+            co_edited_states::table_name,
+            co_edited_states::column_name,
+        ) as ::diesel::expression_methods::EqAll<
+            (
+                ::rosetta_uuid::Uuid,
+                ::rosetta_uuid::Uuid,
+                ::rosetta_uuid::Uuid,
+                ::rosetta_uuid::Uuid,
+                String,
+                String,
+                String,
+            ),
+        >>::Output;
+        #[inline]
+        fn eq_all(self, key: CoEditedStateKey) -> Self::Output {
+            ::diesel::expression_methods::EqAll::eq_all(
+                self,
+                (
+                    key.resource_namespace_id,
+                    key.resource_id,
+                    key.row_namespace_id,
+                    key.row_id,
+                    key.table_schema,
+                    key.table_name,
+                    key.column_name,
+                ),
+            )
+        }
+    }
+    ///Sets the `table_schema, table_name, column_name` columns of a `co_edited_states` row from one key on its builder.
+    pub trait SetCoEditedStateCoEditedColumnKey: Sized {
+        ///Sets `table_schema`, `table_name`, `column_name` from `key`.
+        fn co_edited_column_key_ref(
+            &mut self,
+            key: ::connetto_schema::CoEditedColumnKey,
+        ) -> &mut Self;
+        ///Sets `table_schema`, `table_name`, `column_name` from `key`.
+        #[inline]
+        #[must_use]
+        fn co_edited_column_key(
+            mut self,
+            key: ::connetto_schema::CoEditedColumnKey,
+        ) -> Self {
+            self.co_edited_column_key_ref(key);
+            self
+        }
+    }
+    impl<T> SetCoEditedStateCoEditedColumnKey for T
+    where
+        T: ::diesel_builders::SetColumn<co_edited_states::table_schema>
+            + ::diesel_builders::SetColumn<co_edited_states::table_name>
+            + ::diesel_builders::SetColumn<co_edited_states::column_name>,
+    {
+        #[inline]
+        fn co_edited_column_key_ref(
+            &mut self,
+            key: ::connetto_schema::CoEditedColumnKey,
+        ) -> &mut Self {
+            ::diesel_builders::SetColumn::<
+                co_edited_states::table_schema,
+            >::set_column(self, key.table_schema);
+            ::diesel_builders::SetColumn::<
+                co_edited_states::table_name,
+            >::set_column(self, key.table_name);
+            ::diesel_builders::SetColumn::<
+                co_edited_states::column_name,
+            >::set_column(self, key.column_name);
+            self
+        }
+    }
+    ::diesel::allow_tables_to_appear_in_same_query!(
+        co_edited_states, ::connetto_schema::co_edited_columns
+    );
+    ::diesel::allow_tables_to_appear_in_same_query!(
+        co_edited_states, ::connetto_schema::resources
+    );
+}
+#[cfg(feature = "models")]
+pub use co_edited_states_model::*;
+#[cfg(feature = "models")]
 pub mod device_certificate_numbers_model {
     #[derive(Clone, Default, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
     #[derive(::serde::Serialize, ::serde::Deserialize)]

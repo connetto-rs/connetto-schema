@@ -50,6 +50,7 @@ ALTER TABLE public.claimable_tables REPLICA IDENTITY FULL;
 ALTER TABLE public.edit_claims REPLICA IDENTITY FULL;
 ALTER TABLE public.co_edited_columns REPLICA IDENTITY FULL;
 ALTER TABLE public.field_claims REPLICA IDENTITY FULL;
+ALTER TABLE public.co_edited_states REPLICA IDENTITY FULL;
 ALTER TABLE public.connetto_file_principal_keys REPLICA IDENTITY FULL;
 ALTER TABLE public.connetto_file_attachments REPLICA IDENTITY FULL;
 CREATE PUBLICATION :"publication" FOR TABLE
@@ -59,7 +60,7 @@ CREATE PUBLICATION :"publication" FOR TABLE
   public.share_links, public.user_blocks, public.apps, public.app_wake_endpoints, public.app_registration_codes, public.app_list_versions,
   public.app_list_entries, public.app_installations, public.installation_permissions, public.installation_blocks, public.installation_optional_tables, public.agent_consents,
   public.app_blocks, public.audit_events, public.platform_audit_events, public.platform_user_blocks, public.login_sessions, public.login_provider_tokens,
-  public.device_enrolments, public.device_enrolment_scopes, public.device_certificates, public.device_certificate_numbers, public.revoked_device_certificates, public.account_events, public.claimable_tables, public.edit_claims, public.co_edited_columns, public.field_claims,
+  public.device_enrolments, public.device_enrolment_scopes, public.device_certificates, public.device_certificate_numbers, public.revoked_device_certificates, public.account_events, public.claimable_tables, public.edit_claims, public.co_edited_columns, public.field_claims, public.co_edited_states,
   public.connetto_policy_changes, public.connetto_writers, public.connetto_settlements, public.connetto_sync_events,
   public.connetto_sync_event_writes, public.connetto_sync_event_downloads,
   public.connetto_file_principal_keys, public.connetto_file_attachments;

@@ -7,7 +7,13 @@ use super::{Equality, ForeignKey, Name, Table, pair, resources, shown};
 use crate::Finding;
 
 /// Core tables naming an ownable or a fork whose writes change none of its rows.
-const BESIDE: [&str; 4] = ["edit_claims", "field_claims", "grants", "user_grants"];
+const BESIDE: [&str; 5] = [
+    "co_edited_states",
+    "edit_claims",
+    "field_claims",
+    "grants",
+    "user_grants",
+];
 
 /// The type of a column several editors change at once.
 pub(crate) const CO_EDITED_TEXT: &str = "authz.co_edited_text";

@@ -52,6 +52,7 @@ BEGIN
     ALTER TABLE public.edit_claims REPLICA IDENTITY DEFAULT;
     ALTER TABLE public.co_edited_columns REPLICA IDENTITY DEFAULT;
     ALTER TABLE public.field_claims REPLICA IDENTITY DEFAULT;
+    ALTER TABLE public.co_edited_states REPLICA IDENTITY DEFAULT;
     ALTER TABLE public.connetto_file_principal_keys REPLICA IDENTITY DEFAULT;
     ALTER TABLE public.connetto_file_attachments REPLICA IDENTITY DEFAULT;
   END IF;

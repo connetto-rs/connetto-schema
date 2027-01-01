@@ -1,7 +1,8 @@
-//! Generates the slice of the fixture application on a leased `PostgreSQL` 18
-//! cluster, compares it with the committed one and lints the result.
+//! Generates the documents of the fixture application on a leased `PostgreSQL`
+//! 18 cluster, compares them with the committed ones and lints the result.
 
 use std::{
+    collections::BTreeSet,
     error::Error,
     fs,
     num::NonZeroUsize,
@@ -9,7 +10,9 @@ use std::{
 };
 
 use connetto_schema_lint::{
-    SCHEMAS, constrainer, deployment, reader_bootstrap, reader_revokes, sqlippy::prelude::*,
+    SCHEMAS, constrainer, deployment, reader_bootstrap, reader_revokes,
+    sql_traits::traits::{DatabaseLike, FunctionLike},
+    sqlippy::prelude::*,
 };
 use connetto_schema_roots::{
     Declarations, Finding, LintFacts, ReadCarrying, Root, check, generate,
@@ -92,6 +95,11 @@ fn allow(constrainer: &mut DefaultConstrainer<PgDieselDatabase>) {
     constrainer.allow_table("nullable_unique_column", table("parameter_choices"));
     // A live row is pinned as `ownable` in a key onto its own table.
     constrainer.allow_column("homogeneous_column", table("recipes"), "live_kind");
+    // `pg2sqlite` refuses a `NUMERIC` without a scale.
+    constrainer.allow_column("scaled_numeric", table("recipes"), "weight");
+    for side in ["base_weight", "live_weight", "fork_weight"] {
+        constrainer.allow_column("scaled_numeric", table("recipes_conflicts"), side);
+    }
     // Only the key of a resource, a parameter's owner or a kitchen of the writer's organization is told.
     for (name, key) in [
         (
@@ -182,7 +190,7 @@ fn allow(constrainer: &mut DefaultConstrainer<PgDieselDatabase>) {
 }
 
 #[test]
-fn the_fixture_slice_is_generated_and_lints_clean() -> Result<(), Box<dyn Error>> {
+fn the_fixture_documents_are_generated_and_lint_clean() -> Result<(), Box<dyn Error>> {
     let pool = pool();
     let lease = pool.lease()?;
     let cluster = lease.create_database()?;
@@ -190,21 +198,27 @@ fn the_fixture_slice_is_generated_and_lints_clean() -> Result<(), Box<dyn Error>
     let fixture = fixture(&lease)?;
 
     let generated = generate(&fixture.read(SCHEMAS)?, &declarations())?;
-    let committed = directory().join("generated.sql");
-    if std::env::var_os("ROOTS_WRITE").is_some() {
-        fs::write(&committed, &generated)?;
+    for (name, document) in [
+        ("generated.sql", &generated.roots),
+        ("generated_server_only.sql", &generated.server_only),
+    ] {
+        let committed = directory().join(name);
+        if std::env::var_os("ROOTS_WRITE").is_some() {
+            fs::write(&committed, document)?;
+        }
+        assert!(
+            fs::read_to_string(&committed)? == *document,
+            "roots/fixture/{name} is stale, rerun this test with ROOTS_WRITE=1"
+        );
     }
-    assert!(
-        fs::read_to_string(&committed)? == generated,
-        "roots/fixture/generated.sql is stale, rerun this test with ROOTS_WRITE=1"
-    );
 
     let applied = lease.create_database_from(&fixture)?;
-    applied.apply(&generated)?;
+    applied.apply(&generated.roots)?;
+    applied.apply(&generated.server_only)?;
     let applied = applied.read(SCHEMAS)?;
     assert!(
         generate(&applied, &declarations())? == generated,
-        "the applied slice changes what is generated"
+        "the applied documents change what is generated"
     );
     let mut deployment = deployment(&cluster.read(SCHEMAS)?);
     for table in TENANT_TABLES {
@@ -218,7 +232,7 @@ fn the_fixture_slice_is_generated_and_lints_clean() -> Result<(), Box<dyn Error>
     assert_eq!(
         facts,
         LintFacts::read(&fixture.read(SCHEMAS)?, &declarations())?,
-        "the applied slice changes its own facts"
+        "the applied documents change their own facts"
     );
     let mut constrainer = constrainer(facts.declare(deployment));
     facts.allow(&mut constrainer);
@@ -229,6 +243,91 @@ fn the_fixture_slice_is_generated_and_lints_clean() -> Result<(), Box<dyn Error>
         .map(ToString::to_string)
         .collect();
     assert!(reported.is_empty(), "{}", reported.join("\n"));
+    lease.close()?;
+    Ok(())
+}
+
+/// The functions `document` adds to `database`.
+fn functions_added(
+    database: &TestDatabase<'_>,
+    document: &str,
+) -> Result<BTreeSet<String>, Box<dyn Error>> {
+    let names = || -> Result<BTreeSet<String>, Box<dyn Error>> {
+        Ok(database
+            .read(SCHEMAS)?
+            .functions()
+            .map(|function| function.name().to_owned())
+            .collect())
+    };
+    let before = names()?;
+    database.apply(document)?;
+    Ok(names()?.difference(&before).cloned().collect())
+}
+
+/// The roots document applies without the other and adds only what its
+/// policies and triggers call, so a replica never meets a request.
+#[test]
+fn the_requests_are_in_the_server_only_document() -> Result<(), Box<dyn Error>> {
+    let pool = pool();
+    let lease = pool.lease()?;
+    lease
+        .create_database()?
+        .apply(&(bootstrap()? + &reader_bootstrap()))?;
+    let fixture = fixture(&lease)?;
+    let generated = generate(&fixture.read(SCHEMAS)?, &declarations())?;
+    assert_eq!(
+        functions_added(&fixture, &generated.roots)?,
+        BTreeSet::from(
+            [
+                "check_claimed_field",
+                "known_parameter_choices",
+                "known_parameters",
+                "known_recipe_parameters",
+                "known_recipe_steps",
+                "readable_recipes",
+                "record_recipes_extension_audit_event",
+                "record_recipes_extension_deletes",
+                "writable_recipes",
+                "writable_recipes_forks",
+            ]
+            .map(str::to_owned)
+        )
+    );
+    assert_eq!(
+        functions_added(&fixture, &generated.server_only)?,
+        BTreeSet::from(
+            [
+                "accept_recipes",
+                "changed_recipes",
+                "close_acceptance_recipes",
+                "close_refresh_recipes",
+                "connetto_accept",
+                "connetto_dismiss",
+                "connetto_fork",
+                "connetto_publication",
+                "connetto_publish",
+                "connetto_refresh",
+                "connetto_submit",
+                "connetto_withdraw",
+                "copy_recipes",
+                "dismiss_recipes",
+                "divergences_recipes",
+                "fork_recipes",
+                "freeze_recipes",
+                "merge_recipes",
+                "move_recipes",
+                "open_acceptance_recipes",
+                "open_publication",
+                "open_refresh_recipes",
+                "propose_recipes",
+                "refresh_recipes",
+                "submit_recipes",
+                "used_roots",
+                "withdraw_recipes",
+            ]
+            .map(str::to_owned)
+        )
+    );
     lease.close()?;
     Ok(())
 }
@@ -260,7 +359,8 @@ fn rows_waiting_for_a_unique_value_are_selected_minimally() -> Result<(), Box<dy
          GRANT SELECT, INSERT, UPDATE (title, previous_namespace_id, previous_id), DELETE ON recipe_sections TO authenticated;
          ALTER TABLE recipe_steps ADD UNIQUE (recipe_namespace_id, recipe_id, instruction)",
     )?;
-    fixture.apply(&generate(&fixture.read(SCHEMAS)?, &declarations())?)?;
+    let generated = generate(&fixture.read(SCHEMAS)?, &declarations())?;
+    fixture.apply(&(generated.roots + &generated.server_only))?;
     let database = fixture.read(SCHEMAS)?;
     let constrainers: [GenericConstrainer<PgDieselDatabase>; 2] = [
         NonminimalBooleanExpression::default().into(),
@@ -292,7 +392,8 @@ fn references_reach_across_roots() -> Result<(), Box<dyn Error>> {
         .with_root(Root::new("Menus", "order"))
         .with_read_carrying(ReadCarrying::new("Menus", "courses", "courses_recipe_fkey"));
     let schemas = SCHEMAS.iter().copied().chain(["Menus"]);
-    fixture.apply(&generate(&fixture.read(schemas)?, &declarations)?)?;
+    let generated = generate(&fixture.read(schemas)?, &declarations)?;
+    fixture.apply(&(generated.roots + &generated.server_only))?;
     let helpers = directory().join("../../tests/fixture.sql");
     fixture.apply(
         &(fs::read_to_string(helpers)? + &fs::read_to_string(directory().join("menus_check.sql"))?),
@@ -349,7 +450,8 @@ fn the_facts_of_a_root_name_only_what_it_raises() -> Result<(), Box<dyn Error>> 
         .with_root(Root::new("Menus", "Dish"))
         .with_root(Root::new("Menus", "Card"));
     let schemas = || SCHEMAS.iter().copied().chain(["Menus"]);
-    fixture.apply(&generate(&fixture.read(schemas())?, &declarations)?)?;
+    let generated = generate(&fixture.read(schemas())?, &declarations)?;
+    fixture.apply(&(generated.roots + &generated.server_only))?;
     let applied = fixture.read(schemas())?;
     let facts = LintFacts::read(&applied, &declarations)?;
     let mut constrainer = constrainer(facts.declare(deployment(&cluster.read(SCHEMAS)?)));
@@ -467,7 +569,7 @@ fn only_uuid_pairs_are_minted_keys() -> Result<(), Box<dyn Error>> {
         .apply(&(bootstrap()? + &reader_bootstrap()))?;
     let database = fixture(&lease)?;
     database.apply(PAIRED_KEYS)?;
-    let generated = generate(&database.read(SCHEMAS)?, &declarations())?;
+    let generated = generate(&database.read(SCHEMAS)?, &declarations())?.roots;
     database.apply(&generated)?;
     assert!(!generated.contains("known_parameter_labels"));
     assert!(generated.contains("CREATE FUNCTION public.known_parameter_notes("));
@@ -497,8 +599,10 @@ fn conflict_columns_keep_the_checks_of_their_keys() -> Result<(), Box<dyn Error>
         .apply(&(bootstrap()? + &reader_bootstrap()))?;
     let database = fixture(&lease)?;
     database.apply(KEYED_COLUMNS)?;
-    let generated = generate(&database.read(SCHEMAS)?, &declarations())?;
+    let documents = generate(&database.read(SCHEMAS)?, &declarations())?;
+    let generated = documents.roots;
     database.apply(&generated)?;
+    database.apply(&documents.server_only)?;
     for side in ["base", "live", "fork"] {
         let declared = |column: &str| {
             declaration(&generated, "parameters_conflicts", column)

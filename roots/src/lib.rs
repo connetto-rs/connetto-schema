@@ -6,9 +6,9 @@
 //! only what its keys cannot say, the [`ReadCarrying`] references and each
 //! [`Root`]'s freeze check. [`generate()`] writes the policies, freeze guards,
 //! scope policies, audit triggers, live views, conflict tables and copy
-//! functions as one SQL slice, which the application commits. [`check()`]
+//! functions as [`Documents`], which the application commits. [`check()`]
 //! reports the keys the generator cannot build on, and [`LintFacts`] holds
-//! what a `SQLippy` run over the applied slice needs.
+//! what a `SQLippy` run over the applied documents needs.
 
 mod lint;
 mod model;
@@ -379,8 +379,20 @@ pub enum Error {
     Findings(Vec<Finding>),
 }
 
+/// The SQL [`generate()`] writes, each document to apply as one slice.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Documents {
+    /// The policies, triggers, views and conflict tables of the roots with the
+    /// functions they call, which a server and a client replica both read.
+    pub roots: String,
+    /// The requests `connetto-server` calls and their helpers. The server
+    /// applies them after [`roots`](Self::roots), and a replica, which cannot
+    /// run them, never reads them.
+    pub server_only: String,
+}
+
 /// The findings on the roots `declarations` names in `database`, none when
-/// [`generate()`] can write their slice.
+/// [`generate()`] can write their documents.
 ///
 /// # Errors
 ///
@@ -417,22 +429,22 @@ fn read(
     Ok((model, findings))
 }
 
-/// The SQL slice versioning the roots `declarations` names in `database`, to
+/// The documents versioning the roots `declarations` names in `database`, to
 /// apply after the slices that create their tables.
 ///
-/// For each root `r` the slice holds `readable_r()` and `writable_r()`, the
-/// keys the caller reads and writes. An application linting the slice takes
-/// what it holds from [`LintFacts`].
+/// For each root `r` [`Documents::roots`] holds `readable_r()` and
+/// `writable_r()`, the keys the caller reads and writes. An application linting
+/// the documents takes what they hold from [`LintFacts`].
 ///
-/// `connetto-server` calls the requests through `connetto_fork`,
-/// `connetto_refresh`, `connetto_submit`, `connetto_accept`,
-/// `connetto_dismiss`, `connetto_withdraw` and `connetto_publish`, which take
-/// the root's table by its unqualified name. `connetto_publication` lists what
-/// a publication would freeze.
+/// [`Documents::server_only`] holds the requests, which `connetto-server` calls
+/// through `connetto_fork`, `connetto_refresh`, `connetto_submit`,
+/// `connetto_accept`, `connetto_dismiss`, `connetto_withdraw` and
+/// `connetto_publish`. They take the root's table by its unqualified name.
+/// `connetto_publication` lists what a publication would freeze.
 ///
-/// The slice also fills `claimable_tables` with every table callers write
-/// whose rows belong to an ownable or a fork, under a root or not, and with
-/// the conflict tables it creates. Each of their columns of type
+/// [`Documents::roots`] also fills `claimable_tables` with every table callers
+/// write whose rows belong to an ownable or a fork, under a root or not, and
+/// with the conflict tables it creates. Each of their columns of type
 /// `authz.co_edited_text` goes to `co_edited_columns`, and a trigger on
 /// `field_claims` refuses a claim on a field outside the claimed resource.
 ///
@@ -440,7 +452,10 @@ fn read(
 ///
 /// Returns [`Error::Findings`] with what [`check()`] reports, or
 /// [`Error::Lookup`] when the read does not resolve one of its own objects.
-pub fn generate(database: &PgDieselDatabase, declarations: &Declarations) -> Result<String, Error> {
+pub fn generate(
+    database: &PgDieselDatabase,
+    declarations: &Declarations,
+) -> Result<Documents, Error> {
     Ok(sql::write(&checked(database, declarations)?))
 }
 

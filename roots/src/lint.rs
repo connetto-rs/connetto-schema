@@ -1,4 +1,4 @@
-//! What `SQLippy` needs to know of a generated slice.
+//! What `SQLippy` needs to know of the generated documents.
 
 use pg_diesel::PgDieselDatabase;
 use sqlippy::prelude::{Constrainer, DefaultConstrainer, Deployment, TargetName};
@@ -27,8 +27,8 @@ const OWNER_RIGHTS: [&str; 9] = [
 /// exact equality tells whether the value changed.
 const COMPARING: [&str; 4] = ["changed_", "merge_", "divergences_", "close_refresh_"];
 
-/// The declarations and allowances a linter of the applied slice needs, read
-/// from the declarations that generate it.
+/// The declarations and allowances a linter of the applied documents needs,
+/// read from the declarations that generate them.
 ///
 /// The findings an application's own tables and keys raise stay with the
 /// application.
@@ -41,8 +41,8 @@ pub struct LintFacts {
 }
 
 impl LintFacts {
-    /// The facts of the slice [`generate()`](crate::generate()) writes for
-    /// `declarations`, read from `database` with or without that slice.
+    /// The facts of the documents [`generate()`](crate::generate()) writes for
+    /// `declarations`, read from `database` with or without them.
     ///
     /// # Errors
     ///
@@ -108,7 +108,7 @@ impl LintFacts {
         }
     }
 
-    /// `deployment` with what the sets of the slice hold of one another.
+    /// `deployment` with what the sets of the documents hold of one another.
     ///
     /// # Panics
     ///
@@ -123,7 +123,7 @@ impl LintFacts {
         deployment
     }
 
-    /// Excuses the findings the functions of the slice keep on purpose.
+    /// Excuses the findings the functions of the documents keep on purpose.
     pub fn allow(&self, constrainer: &mut DefaultConstrainer<PgDieselDatabase>) {
         for (rule, (schema, function)) in &self.allowed {
             constrainer.allow_function(

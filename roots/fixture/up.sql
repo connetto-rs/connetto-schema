@@ -37,7 +37,7 @@ CREATE TABLE recipes (
   archived BOOLEAN NOT NULL DEFAULT FALSE,
   name VARCHAR(255) NOT NULL CHECK (name <> ''),
   description authz.co_edited_text CHECK (description <> '' AND length(description) <= 8192),
-  weight NUMERIC CHECK (weight > 0 AND weight < 10000),
+  weight NUMERIC(7, 3) CHECK (weight > 0 AND weight < 10000),
   PRIMARY KEY (namespace_id, id),
   UNIQUE (namespace_id, id, kind),
   UNIQUE (namespace_id, id, kind, organization_namespace_id, organization_id),

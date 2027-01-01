@@ -3,8 +3,9 @@
 //!
 //! A root is a table holding one row per live resource and per copy of it. The
 //! tables it owns are found through their keys, and an application declares
-//! only what its keys cannot say, the [`ReadCarrying`] references and each
-//! [`Root`]'s freeze check. [`generate()`] writes the policies, freeze guards,
+//! only what its keys cannot say, the [`ReadCarrying`] references, each
+//! [`Root`]'s freeze check and the tables that reference ownables without
+//! belonging to one. [`generate()`] writes the policies, freeze guards,
 //! scope policies, audit triggers, live views, conflict tables and copy
 //! functions as [`Documents`], which the application commits. [`check()`]
 //! reports the keys the generator cannot build on, and [`LintFacts`] holds
@@ -14,7 +15,7 @@ mod lint;
 mod model;
 mod sql;
 
-use std::fmt;
+use std::{collections::BTreeSet, fmt};
 
 use pg_diesel::PgDieselDatabase;
 use sql_traits::errors::LookupError;
@@ -82,6 +83,7 @@ impl ReadCarrying {
 pub struct Declarations {
     pub(crate) roots: Vec<Root>,
     pub(crate) read_carrying: Vec<ReadCarrying>,
+    pub(crate) unowned: BTreeSet<(String, String)>,
 }
 
 impl Declarations {
@@ -96,6 +98,14 @@ impl Declarations {
     #[must_use]
     pub fn with_read_carrying(mut self, reference: ReadCarrying) -> Self {
         self.read_carrying.push(reference);
+        self
+    }
+
+    /// States that the rows of `table` belong to none of the ownables they are
+    /// deleted with, so no edit claim covers them or the rows they own.
+    #[must_use]
+    pub fn with_unowned(mut self, schema: impl Into<String>, table: impl Into<String>) -> Self {
+        self.unowned.insert((schema.into(), table.into()));
         self
     }
 }
@@ -232,12 +242,25 @@ pub enum Finding {
         table: String,
     },
     /// Callers write a table whose rows are deleted with several ownables, so
-    /// no edit claim covers them alone.
+    /// no edit claim covers them alone. [`Declarations::with_unowned`] names a
+    /// table whose rows belong to none of them.
     AmbiguousOwner {
         /// The table.
         table: String,
         /// The columns naming each ownable.
         owners: Vec<String>,
+    },
+    /// A table declared unowned is copied with a root or holds one row per
+    /// ownable, so its rows do belong to one.
+    OwnedUnowned {
+        /// The declared table.
+        table: String,
+    },
+    /// A table declared unowned is no table of the read, is not written by
+    /// callers, or has no rows deleted with an ownable.
+    UnusedUnowned {
+        /// The declared table.
+        table: String,
     },
     /// A column of type `authz.co_edited_text` sits in a table no edit claim
     /// covers, so no claim can name its values.
@@ -348,6 +371,14 @@ impl fmt::Display for Finding {
                 "the rows of {table} are deleted with several ownables, named by {}",
                 owners.join(" and by ")
             ),
+            Self::OwnedUnowned { table } => write!(
+                formatter,
+                "{table} is declared unowned, but its rows are copied with a root or extend an ownable"
+            ),
+            Self::UnusedUnowned { table } => write!(
+                formatter,
+                "{table} is declared unowned, but it is no table callers write whose rows are deleted with an ownable"
+            ),
             Self::UnclaimableField { table, column } => write!(
                 formatter,
                 "the co-edited column {column} of {table} is in no table an edit claim covers"
@@ -444,7 +475,8 @@ fn read(
 ///
 /// [`Documents::roots`] also fills `claimable_tables` with every table callers
 /// write whose rows belong to an ownable or a fork, under a root or not, and
-/// with the conflict tables it creates. Each of their columns of type
+/// with the conflict tables it creates. The tables of
+/// [`Declarations::with_unowned`] stay out. Each of their columns of type
 /// `authz.co_edited_text` goes to `co_edited_columns`, and a trigger on
 /// `field_claims` refuses a claim on a field outside the claimed resource.
 ///

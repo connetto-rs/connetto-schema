@@ -1056,7 +1056,12 @@ pub(crate) fn read(
     }
     name_rows_inside(&mut models, &tables);
     findings.extend(unowned_references(&models, &carried));
-    let claimable = claimable::read(&tables, &mut findings);
+    let copied = models
+        .iter()
+        .flat_map(|root| &root.members)
+        .map(|member| &member.name)
+        .collect();
+    let claimable = claimable::read(&tables, &declarations.unowned, &copied, &mut findings);
     Ok((
         Model {
             roots: models,

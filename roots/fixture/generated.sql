@@ -14,6 +14,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
     SELECT 'public.recipes'::TEXT, root.namespace_id, root.id FROM public.recipes root
     WHERE ((root.organization_namespace_id, root.organization_id, root.kind) IN (SELECT * FROM authz.organization_kinds_with('reader'))
     OR (root.namespace_id, root.id) IN (SELECT * FROM authz.residual_read_resources('reader', true)))
+      AND NOT ((root.organization_namespace_id, root.organization_id) IN (SELECT * FROM authz.blocking_organizations()))
       AND (SELECT authz.scope_allows('recipes', 'read'::authz.list_verb))
     )
     UNION
@@ -40,6 +41,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   WHERE root.kind IN ('ownable'::authz.resource_kind, 'fork'::authz.resource_kind)
     AND ((root.organization_namespace_id, root.organization_id, root.kind) IN (SELECT * FROM authz.organization_kinds_with('writer'))
     OR (root.namespace_id, root.id) IN (SELECT * FROM authz.residual_read_resources('writer', true)))
+    AND NOT ((root.organization_namespace_id, root.organization_id) IN (SELECT * FROM authz.blocking_organizations()))
     AND (SELECT authz.scope_allows('recipes', 'read'::authz.list_verb))
 $$;
 ALTER FUNCTION public.writable_recipes() OWNER TO authz_owner;

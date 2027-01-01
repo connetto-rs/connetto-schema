@@ -287,6 +287,12 @@ GRANT SELECT, INSERT (recipe_namespace_id, recipe_id, step_namespace_id, step_id
     organization_namespace_id, organization_id, factor, step_position, used_step_namespace_id, used_step_id),
   UPDATE (factor, used_step_namespace_id, used_step_id), DELETE ON recipe_step_recipes TO authenticated, bot_installation, delegated;
 
+-- Hides the rows of organizations blocking the caller.
+CREATE POLICY recipes_blocked_select ON recipes AS RESTRICTIVE FOR SELECT TO authenticated, bot_installation, delegated
+  USING (NOT ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.blocking_organizations())));
+CREATE POLICY recipe_step_recipes_blocked_select ON recipe_step_recipes AS RESTRICTIVE FOR SELECT TO authenticated, bot_installation, delegated
+  USING (NOT ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.blocking_organizations())));
+
 -- Refuses to freeze a recipe without a step.
 CREATE FUNCTION require_publishable_recipe(namespace_id UUID, id UUID) RETURNS VOID
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, pg_temp AS $$

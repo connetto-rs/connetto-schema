@@ -6720,7 +6720,8 @@ REVOKE EXECUTE ON FUNCTION authz.purge_expired_claims() FROM PUBLIC;
 GRANT USAGE ON SCHEMA authz TO claim_service;
 GRANT EXECUTE ON FUNCTION authz.purge_expired_claims() TO claim_service;
 
--- The stored editing history of co-edited texts. A client writes a text and its state in one transaction.
+-- The stored editing history of co-edited texts. A client writes a state and then its text in one
+-- transaction, the order in which an acceptance or a refresh locks them.
 CREATE TABLE co_edited_states (
   resource_namespace_id UUID NOT NULL,
   resource_id UUID NOT NULL,
@@ -6745,7 +6746,7 @@ CREATE TABLE co_edited_states (
     FOREIGN KEY (organization_namespace_id, organization_id, resource_namespace_id, resource_id, resource_kind)
     REFERENCES resources (organization_namespace_id, organization_id, namespace_id, id, kind) ON DELETE CASCADE
 );
-COMMENT ON TABLE co_edited_states IS 'The merged `loro` state of each co-edited field of an ownable, a fork or a proposal. It holds deleted text, so only writers of the resource read it. The text column counts when the two differ.';
+COMMENT ON TABLE co_edited_states IS 'The merged `loro` state of each co-edited field of an ownable, a fork or a proposal. It holds deleted text, so only writers of the resource read it. The text column counts when the two differ. Clients write the state before the text, in one transaction.';
 COMMENT ON COLUMN co_edited_states.resource_namespace_id IS 'Namespace of the resource holding the field.';
 COMMENT ON COLUMN co_edited_states.resource_id IS 'Identifier of the resource holding the field.';
 COMMENT ON COLUMN co_edited_states.row_namespace_id IS 'Namespace of the row holding the field.';

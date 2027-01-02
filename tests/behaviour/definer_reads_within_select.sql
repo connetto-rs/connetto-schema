@@ -165,8 +165,8 @@ BEGIN
     END IF;
     FOREACH minimum_role IN ARRAY enum_range(NULL::authz.role) LOOP
       RETURN NEXT is_empty(format(
-        'SELECT namespace_id, id FROM authz.residual_read_resources(%L::authz.role, true) EXCEPT SELECT namespace_id, id FROM resources',
-        minimum_role), principal.label || ' residual_read_resources ' || minimum_role::TEXT || ' stays within resources_select');
+        'SELECT namespace_id, id FROM authz.%I EXCEPT SELECT namespace_id, id FROM resources',
+        'residual_' || minimum_role::TEXT || '_resources'), principal.label || ' residual_' || minimum_role::TEXT || '_resources stays within resources_select');
       RETURN NEXT is_empty(format(
         'SELECT namespace_id, id FROM authz.organization_kinds_with(%L::authz.role) EXCEPT SELECT namespace_id, id FROM resources WHERE kind = ''organization''',
         minimum_role), principal.label || ' organization_kinds_with ' || minimum_role::TEXT || ' stays within readable organizations');

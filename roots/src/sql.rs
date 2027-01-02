@@ -527,11 +527,19 @@ fn granted(root: &RootModel, role: &str, alias: &str) -> String {
             .collect::<Vec<_>>()
             .join(", ")
     };
+    // The view has the key columns too, so the row's own always name their table.
+    let row = if alias.is_empty() {
+        format!("{}.", ident(&root.name.1))
+    } else {
+        alias.to_owned()
+    };
     format!(
         "(({}) IN (SELECT * FROM authz.organization_kinds_with('{role}'))
-    OR ({}) IN (SELECT * FROM authz.residual_read_resources('{role}', true)))",
+    OR EXISTS (SELECT 1 FROM authz.residual_{role}_resources reached
+      WHERE reached.namespace_id = {row}{} AND reached.id = {row}{}))",
         columns(&[ORGANIZATION[0], ORGANIZATION[1], &root.kind]),
-        columns(&[&key[0], &key[1]]),
+        ident(&key[0]),
+        ident(&key[1]),
     )
 }
 

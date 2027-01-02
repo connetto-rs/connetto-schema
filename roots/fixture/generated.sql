@@ -13,7 +13,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
     (
     SELECT 'public.recipes'::TEXT, root.namespace_id, root.id FROM public.recipes root
     WHERE ((root.organization_namespace_id, root.organization_id, root.kind) IN (SELECT * FROM authz.organization_kinds_with('reader'))
-    OR (root.namespace_id, root.id) IN (SELECT * FROM authz.residual_read_resources('reader', true)))
+    OR EXISTS (SELECT 1 FROM authz.residual_reader_resources reached
+      WHERE reached.namespace_id = root.namespace_id AND reached.id = root.id))
       AND NOT ((root.organization_namespace_id, root.organization_id) IN (SELECT * FROM authz.blocking_organizations()))
       AND (SELECT authz.scope_allows('recipes', 'read'::authz.list_verb))
     )
@@ -40,7 +41,8 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
   SELECT root.namespace_id, root.id FROM public.recipes root
   WHERE root.kind IN ('ownable'::authz.resource_kind, 'fork'::authz.resource_kind)
     AND ((root.organization_namespace_id, root.organization_id, root.kind) IN (SELECT * FROM authz.organization_kinds_with('writer'))
-    OR (root.namespace_id, root.id) IN (SELECT * FROM authz.residual_read_resources('writer', true)))
+    OR EXISTS (SELECT 1 FROM authz.residual_writer_resources reached
+      WHERE reached.namespace_id = root.namespace_id AND reached.id = root.id))
     AND NOT ((root.organization_namespace_id, root.organization_id) IN (SELECT * FROM authz.blocking_organizations()))
     AND (SELECT authz.scope_allows('recipes', 'read'::authz.list_verb))
 $$;
@@ -340,13 +342,15 @@ CREATE POLICY parameter_choices_conflicts_scope_delete ON public.parameter_choic
 
 CREATE POLICY recipes_select ON public.recipes FOR SELECT TO authenticated, bot_installation, delegated
   USING (((organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.organization_kinds_with('reader'))
-    OR (namespace_id, id) IN (SELECT * FROM authz.residual_read_resources('reader', true)))
+    OR EXISTS (SELECT 1 FROM authz.residual_reader_resources reached
+      WHERE reached.namespace_id = recipes.namespace_id AND reached.id = recipes.id))
     OR (namespace_id, id) IN (SELECT * FROM public.readable_recipes()));
 CREATE POLICY recipes_insert ON public.recipes FOR INSERT TO authenticated, bot_installation, delegated
   WITH CHECK (kind = 'ownable'::authz.resource_kind
     AND namespace_id = (SELECT authz.caller_namespace())
     AND ((organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.organization_kinds_with('writer'))
-    OR (namespace_id, id) IN (SELECT * FROM authz.residual_read_resources('writer', true))));
+    OR EXISTS (SELECT 1 FROM authz.residual_writer_resources reached
+      WHERE reached.namespace_id = recipes.namespace_id AND reached.id = recipes.id)));
 CREATE POLICY recipes_update ON public.recipes FOR UPDATE TO authenticated, bot_installation, delegated
   USING ((namespace_id, id) IN (SELECT * FROM public.writable_recipes()))
   WITH CHECK ((namespace_id, id) IN (SELECT * FROM public.writable_recipes()));

@@ -185,7 +185,7 @@ FROM unnest(ARRAY['anon', 'authenticated', 'bot_installation', 'delegated']) AS 
 CROSS JOIN unnest(ARRAY[
   'authz.blocking_organizations()', 'authz.caller_namespace()', 'authz.capped_kinds(authz.role)',
   'authz.member_organizations()', 'authz.caller_grantees()', 'authz.granted_resources(authz.role,boolean)',
-  'authz.residual_read_resources(authz.role,boolean)', 'authz.resource_organizations(authz.role)',
+  'authz.residual_reach(authz.role,boolean)', 'authz.resource_organizations(authz.role)',
   'authz.organization_resources_with(authz.resource_kind,authz.role)',
   'authz.organization_kinds_with(authz.role)', 'authz.writer_sharable_resources()',
   'authz.co_member_users()', 'authz.administered_teams()', 'authz.team_admin_organizations()',

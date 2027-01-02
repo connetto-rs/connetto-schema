@@ -75,7 +75,11 @@ CREATE FUNCTION pg_temp.resources_with(min_role authz.role) RETURNS TABLE (names
   SELECT resource.namespace_id, resource.id FROM public.resources resource
   WHERE (resource.organization_namespace_id, resource.organization_id, resource.kind) IN (SELECT * FROM authz.organization_kinds_with(min_role))
   UNION
-  SELECT * FROM authz.residual_read_resources(min_role, true)
+  SELECT * FROM authz.residual_reader_resources WHERE min_role = 'reader'
+  UNION
+  SELECT * FROM authz.residual_writer_resources WHERE min_role = 'writer'
+  UNION
+  SELECT * FROM authz.residual_admin_resources WHERE min_role = 'admin'
 $$;
 -- Resources the active role may grant on, as an admin or as a writer where writers share.
 CREATE FUNCTION pg_temp.sharable_resources() RETURNS TABLE (namespace_id UUID, id UUID) LANGUAGE sql STABLE AS $$

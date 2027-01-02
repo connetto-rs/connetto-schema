@@ -23,13 +23,19 @@ const CALLER_HELPERS: &[&str] = &[
     "pending_invitations",
     "publish_list_version",
     "redeem_registration_code",
-    "residual_read_resources",
+    "residual_reach",
     "resource_organizations",
     "scope_allows",
     "team_admin_organizations",
     "visible_apps",
     "visible_installations",
     "writer_sharable_resources",
+];
+
+const RESIDUAL_VIEWS: &[&str] = &[
+    "residual_admin_resources",
+    "residual_reader_resources",
+    "residual_writer_resources",
 ];
 
 const OWNED_CHILDREN: &[(&str, &str)] = &[
@@ -161,6 +167,12 @@ pub(super) fn allow(constrainer: &mut DefaultConstrainer<PgDieselDatabase>) {
             "exposed_definer_over_protected_table",
             table(name).with_schema("authz", false),
         );
+    }
+    // Each view lists only what its caller reaches, and reads as its owner because the policies on `resources` probe it.
+    for name in RESIDUAL_VIEWS {
+        for rule in ["owner_rights_view", "owner_rights_view_exposed"] {
+            constrainer.allow_view(rule, table(name).with_schema("authz", false));
+        }
     }
     // Deleting an owner deletes its children regardless of their individual policies.
     for (name, key) in OWNED_CHILDREN {

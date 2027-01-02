@@ -64,14 +64,16 @@ CREATE POLICY resources_insert_bot_installation ON resources FOR INSERT TO bot_i
     AND ((kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind)
       AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_reaching('admin'))
       AND ((organization_namespace_id, organization_id, parent_kind) IN (SELECT * FROM authz.organization_kinds_with('admin'))
-        OR (parent_namespace_id, parent_id) IN (SELECT * FROM authz.residual_read_resources('admin', true)))
+        OR EXISTS (SELECT 1 FROM authz.residual_admin_resources reached
+          WHERE reached.namespace_id = resources.parent_namespace_id AND reached.id = resources.parent_id))
       AND ((SELECT authz.acting_installation_id()) IS NULL
         OR (organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.capped_kinds('admin'))))
     OR (kind = 'ownable'::authz.resource_kind
       AND archived_at IS NULL AND writers_can_share = FALSE
       AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_reaching('writer'))
       AND ((organization_namespace_id, organization_id, parent_kind) IN (SELECT * FROM authz.organization_kinds_with('writer'))
-        OR (parent_namespace_id, parent_id) IN (SELECT * FROM authz.residual_read_resources('writer', true)))
+        OR EXISTS (SELECT 1 FROM authz.residual_writer_resources reached
+          WHERE reached.namespace_id = resources.parent_namespace_id AND reached.id = resources.parent_id))
             AND created_by_id IS NULL
             AND created_by_installation_namespace_id = (SELECT authz.acting_installation_namespace_id())
             AND created_by_installation_id = (SELECT authz.acting_installation_id())

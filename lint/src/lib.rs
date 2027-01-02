@@ -82,7 +82,6 @@ pub const TENANT_TABLES: &[&str] = &[
 pub const RAISED_GROUPS: [LintGroup; 2] = [LintGroup::Pedantic, LintGroup::Restriction];
 
 /// Role thresholds nest, organization resources share their organization's key and reader entry cap, and team admins hold active memberships.
-/// The thresholds of `authz.residual_read_resources` do not nest, since each leaves out the resources of organizations granted at its own role and audiences.
 pub const SETS_WITHIN: &[(&str, &str)] = &[
     (
         "authz.organization_resources_with('organization', 'admin')",
@@ -145,10 +144,6 @@ pub const SETS_WITHIN: &[(&str, &str)] = &[
         "authz.organization_resources_with('ownable', 'reader')",
     ),
     (
-        "authz.residual_read_resources('admin', false)",
-        "authz.residual_read_resources('admin', true)",
-    ),
-    (
         "authz.granted_resources('admin', false)",
         "authz.granted_resources('admin', true)",
     ),
@@ -202,15 +197,18 @@ pub const READABLE_ROWS: &[(&str, &str)] = &[
     (
         "resources",
         "(organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.organization_kinds_with('reader')) \
-         OR (namespace_id, id) IN (SELECT * FROM authz.residual_read_resources('reader', true))",
+         OR EXISTS (SELECT 1 FROM authz.residual_reader_resources reached \
+         WHERE reached.namespace_id = resources.namespace_id AND reached.id = resources.id)",
     ),
     (
         "resources",
-        "(namespace_id, id) IN (SELECT * FROM authz.residual_read_resources('writer', true))",
+        "EXISTS (SELECT 1 FROM authz.residual_writer_resources reached \
+         WHERE reached.namespace_id = resources.namespace_id AND reached.id = resources.id)",
     ),
     (
         "resources",
-        "(namespace_id, id) IN (SELECT * FROM authz.residual_read_resources('admin', true))",
+        "EXISTS (SELECT 1 FROM authz.residual_admin_resources reached \
+         WHERE reached.namespace_id = resources.namespace_id AND reached.id = resources.id)",
     ),
 ];
 

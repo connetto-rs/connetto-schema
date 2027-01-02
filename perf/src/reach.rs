@@ -159,7 +159,9 @@ SELECT namespace.nspname::text, class.relname::text, coalesce(class.reloptions, 
   (SELECT array_agg(attribute.attname::text ORDER BY attribute.attnum) FROM pg_attribute attribute
     WHERE attribute.attrelid = class.oid AND attribute.attnum > 0 AND NOT attribute.attisdropped),
   (SELECT array_agg(format('%s.%s', usage.table_schema, usage.table_name)) FROM information_schema.view_table_usage usage
-    WHERE usage.view_schema = namespace.nspname AND usage.view_name = class.relname),
+    JOIN pg_namespace used_namespace ON used_namespace.nspname = usage.table_schema
+    JOIN pg_class used ON used.relnamespace = used_namespace.oid AND used.relname = usage.table_name
+    WHERE usage.view_schema = namespace.nspname AND usage.view_name = class.relname AND used.relkind IN ('r', 'p')),
   pg_get_viewdef(class.oid), pg_get_userbyid(class.relowner)::text
 FROM pg_class class JOIN pg_namespace namespace ON namespace.oid = class.relnamespace
 WHERE class.relkind = 'v'

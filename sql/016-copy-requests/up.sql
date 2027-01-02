@@ -3,9 +3,9 @@ GRANT SELECT, INSERT, DELETE ON resources TO authz_freezer;
 -- A row lock asks for UPDATE on one column.
 GRANT UPDATE (writers_can_share) ON resources TO authz_freezer;
 GRANT SELECT, INSERT ON savepoints, proposals, revisions, submission_decisions TO authz_freezer;
-GRANT SELECT ON grantees TO authz_freezer;
+GRANT SELECT ON grantees, authz.residual_reader_resources, authz.residual_writer_resources, authz.residual_admin_resources TO authz_freezer;
 GRANT INSERT ON grants, user_grants TO authz_freezer;
-GRANT EXECUTE ON FUNCTION authz.organization_kinds_with(authz.role), authz.residual_read_resources(authz.role, BOOLEAN),
+GRANT EXECUTE ON FUNCTION authz.organization_kinds_with(authz.role), authz.residual_reach(authz.role, BOOLEAN),
   authz.granted_resources(authz.role, BOOLEAN), authz.scope_allows(TEXT, authz.list_verb), authz.caller_namespace(), authz.user_id(),
   authz.acting_installation_namespace_id(), authz.acting_installation_id() TO authz_freezer;
 
@@ -13,7 +13,12 @@ GRANT EXECUTE ON FUNCTION authz.organization_kinds_with(authz.role), authz.resid
 CREATE FUNCTION authz_private.caller_holds(held public.resources, min_role authz.role) RETURNS BOOLEAN
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT (held.organization_namespace_id, held.organization_id, held.kind) IN (SELECT * FROM authz.organization_kinds_with(min_role))
-    OR (held.namespace_id, held.id) IN (SELECT * FROM authz.residual_read_resources(min_role, true))
+    OR (min_role = 'reader'::authz.role AND EXISTS (SELECT 1 FROM authz.residual_reader_resources reached
+      WHERE reached.namespace_id = held.namespace_id AND reached.id = held.id))
+    OR (min_role = 'writer'::authz.role AND EXISTS (SELECT 1 FROM authz.residual_writer_resources reached
+      WHERE reached.namespace_id = held.namespace_id AND reached.id = held.id))
+    OR (min_role = 'admin'::authz.role AND EXISTS (SELECT 1 FROM authz.residual_admin_resources reached
+      WHERE reached.namespace_id = held.namespace_id AND reached.id = held.id))
 $$;
 
 -- Locks the resource a request names until the transaction ends, so requests on it run one after another.
@@ -125,7 +130,8 @@ LANGUAGE sql STABLE SECURITY DEFINER ROWS 1 SET search_path = pg_catalog, pg_tem
   JOIN public.revisions newest ON newest.root_namespace_id = live.namespace_id AND newest.root_id = live.id
   WHERE live.namespace_id = live_namespace_id AND live.id = live_id
     AND ((live.organization_namespace_id, live.organization_id, live.kind) IN (SELECT * FROM authz.organization_kinds_with('reader'))
-      OR (live.namespace_id, live.id) IN (SELECT * FROM authz.residual_read_resources('reader', true)))
+      OR EXISTS (SELECT 1 FROM authz.residual_reader_resources reached
+        WHERE reached.namespace_id = live.namespace_id AND reached.id = live.id))
   ORDER BY newest.number DESC LIMIT 1
 $$;
 
@@ -145,7 +151,8 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_tem
   ) newest
   WHERE NOT live.archived
     AND ((live.organization_namespace_id, live.organization_id, live.kind) IN (SELECT * FROM authz.organization_kinds_with('reader'))
-      OR (live.namespace_id, live.id) IN (SELECT * FROM authz.residual_read_resources('reader', true)))
+      OR EXISTS (SELECT 1 FROM authz.residual_reader_resources reached
+        WHERE reached.namespace_id = live.namespace_id AND reached.id = live.id))
 $$;
 ALTER FUNCTION authz.newest_revision_of(UUID, UUID) OWNER TO authz_freezer;
 ALTER FUNCTION authz.newest_revisions(UUID[], UUID[]) OWNER TO authz_freezer;
@@ -253,7 +260,7 @@ BEGIN
   -- A request that held the lock before may have closed the submission.
   SELECT * INTO named FROM public.proposals proposal WHERE proposal.namespace_id = target_namespace_id AND proposal.id = target_id;
   IF NOT FOUND
-    OR NOT EXISTS (SELECT 1 FROM authz.residual_read_resources('reader', true) readable
+    OR NOT EXISTS (SELECT 1 FROM authz.residual_reader_resources readable
       WHERE readable.namespace_id = named.submission_namespace_id AND readable.id = named.submission_id) THEN
     RAISE EXCEPTION 'no proposal % is readable', target_id USING ERRCODE = 'no_data_found';
   END IF;

@@ -1,0 +1,43 @@
+Parsed test spec with 4 sessions
+
+starting permutation: propose accept_begin accept edit_begin store accept_commit edit_commit held
+step propose: 
+  UPDATE recipe_steps SET instruction = 'simmer' WHERE recipe_id = '60000000-0000-7000-8000-000000000001' AND instruction = 'boil';
+  INSERT INTO co_edited_states (resource_namespace_id, resource_id, resource_kind, organization_namespace_id, organization_id,
+    table_schema, table_name, column_name, row_namespace_id, row_id, state)
+  SELECT recipe_namespace_id, recipe_id, 'fork', organization_namespace_id, organization_id, 'public', 'recipe_steps', 'instruction', namespace_id, id, 'simmer'
+  FROM recipe_steps WHERE recipe_id = '60000000-0000-7000-8000-000000000001' AND instruction = 'simmer';
+  SELECT count(*) FROM submit_recipes(specs.namespace(), '60000000-0000-7000-8000-000000000001', ARRAY[]::uuid[], ARRAY[]::uuid[], ARRAY[]::uuid[]);
+
+count
+-----
+    1
+(1 row)
+
+step accept_begin: BEGIN;
+step accept: SELECT accepted.* FROM specs.newest_proposal() proposal, accept_recipes(proposal.namespace_id, proposal.id) accepted;
+table_name|row_key|column_name
+----------+-------+-----------
+(0 rows)
+
+step edit_begin: BEGIN;
+step store: 
+  INSERT INTO co_edited_states (resource_namespace_id, resource_id, resource_kind, organization_namespace_id, organization_id,
+    table_schema, table_name, column_name, row_namespace_id, row_id, state)
+  SELECT recipe_namespace_id, recipe_id, 'ownable', organization_namespace_id, organization_id, 'public', 'recipe_steps', 'instruction', namespace_id, id, 'stir'
+  FROM recipe_steps WHERE recipe_id = '50000000-0000-7000-8000-000000000001' AND instruction = 'boil';
+ <waiting ...>
+step accept_commit: COMMIT;
+step store: <... completed>
+ERROR:  duplicate key value violates unique constraint "co_edited_states_pkey"
+step edit_commit: COMMIT;
+step held: 
+  SELECT recipe.name, step.instruction, convert_from(stored.state, 'UTF8') AS state
+  FROM recipes recipe JOIN co_edited_states stored ON stored.resource_id = recipe.id JOIN recipe_steps step ON step.recipe_id = recipe.id AND step.id = stored.row_id
+  WHERE recipe.id = '50000000-0000-7000-8000-000000000001';
+
+name|instruction|state 
+----+-----------+------
+soup|simmer     |simmer
+(1 row)
+

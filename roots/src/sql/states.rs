@@ -67,15 +67,48 @@ pub(super) fn copied(root: &RootModel) -> Option<String> {
     ))
 }
 
+/// The key of the lock on the first states of a resource.
+fn first_states(namespace: &str, id: &str) -> String {
+    format!("hashtextextended('first states of ' || {namespace}::TEXT || ' ' || {id}::TEXT, 0)")
+}
+
+/// Holds back the insertion of a state while a merge that may bring the same
+/// one runs. The trigger fires before the row exists, so the waiting editor
+/// holds nothing the merge needs.
+pub(super) fn gate(out: &mut String, roots: &[RootModel]) {
+    if !roots.iter().any(has_states) {
+        return;
+    }
+    push!(
+        out,
+        "
+-- Makes an editor who stores the first state of a text and a merge into its resource wait for each other.
+CREATE FUNCTION authz_write.wait_for_merge() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  PERFORM pg_advisory_xact_lock_shared({});
+  RETURN NEW;
+END
+$$;
+REVOKE EXECUTE ON FUNCTION authz_write.wait_for_merge() FROM PUBLIC, authenticated;
+CREATE TRIGGER co_edited_states_wait_for_merge BEFORE INSERT ON public.co_edited_states
+  FOR EACH ROW EXECUTE FUNCTION authz_write.wait_for_merge();",
+        first_states("NEW.resource_namespace_id", "NEW.resource_id"),
+    );
+}
+
 /// Locks the states of a resource before its texts, in the order its editors
-/// write them.
+/// write them. The lock on its first states comes before those on the rows,
+/// which then include the states it waited for.
 pub(super) fn lock(root: &RootModel, namespace: &str, id: &str) -> String {
     if !has_states(root) {
         return String::new();
     }
     format!(
-        "\n  PERFORM 1 FROM public.co_edited_states stored
-  WHERE stored.resource_namespace_id = {namespace} AND stored.resource_id = {id} FOR UPDATE;"
+        "\n  PERFORM pg_advisory_xact_lock({});
+  PERFORM 1 FROM public.co_edited_states stored
+  WHERE stored.resource_namespace_id = {namespace} AND stored.resource_id = {id} FOR UPDATE;",
+        first_states(namespace, id)
     )
 }
 

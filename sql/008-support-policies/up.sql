@@ -11,8 +11,10 @@ CREATE POLICY user_grants_own_support ON user_grants FOR SELECT TO delegated
   USING ((user_id = (SELECT authz.user_id())
       AND (resource_kind IN ('organization'::authz.resource_kind, 'folder'::authz.resource_kind, 'project'::authz.resource_kind,
           'ownable'::authz.resource_kind)
-        OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('reader', true))))
-    OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('admin', true))
+        OR EXISTS (SELECT 1 FROM authz.residual_reader_resources reached
+          WHERE reached.namespace_id = user_grants.resource_namespace_id AND reached.id = user_grants.resource_id)))
+    OR EXISTS (SELECT 1 FROM authz.residual_admin_resources reached
+      WHERE reached.namespace_id = user_grants.resource_namespace_id AND reached.id = user_grants.resource_id)
     OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.writer_sharable_resources())
     OR (organization_namespace_id, organization_id, resource_kind) IN (SELECT * FROM authz.organization_kinds_with('admin')));
 CREATE POLICY teams_own_support ON teams FOR SELECT TO delegated

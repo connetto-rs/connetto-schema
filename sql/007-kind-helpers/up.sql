@@ -46,13 +46,14 @@ $$;
 ALTER FUNCTION authz.granted_resources(authz.role, BOOLEAN) OWNER TO authz_owner;
 GRANT EXECUTE ON FUNCTION authz.granted_resources(authz.role, BOOLEAN) TO authenticated, anon, bot_installation, delegated;
 
--- Supplies the active role's capped residual resource access to policies.
-CREATE FUNCTION authz.residual_read_resources(min_role authz.role, audiences BOOLEAN) RETURNS TABLE (namespace_id UUID, id UUID)
-LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
-  SELECT * FROM authz_private.residual_read_resources(authz.caller_kind(), min_role, audiences)
+-- Supplies the containers and kinds residual access starts from for the active role to the views of residual access.
+CREATE FUNCTION authz.residual_reach(min_role authz.role, audiences BOOLEAN)
+RETURNS TABLE (namespace_id UUID, id UUID, kind authz.resource_kind)
+LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 40 SET search_path = pg_catalog, pg_temp AS $$
+  SELECT * FROM authz_private.residual_reach(authz.caller_kind(), min_role, audiences)
 $$;
-ALTER FUNCTION authz.residual_read_resources(authz.role, BOOLEAN) OWNER TO authz_owner;
-GRANT EXECUTE ON FUNCTION authz.residual_read_resources(authz.role, BOOLEAN) TO authenticated, anon, bot_installation, delegated;
+ALTER FUNCTION authz.residual_reach(authz.role, BOOLEAN) OWNER TO authz_owner;
+GRANT EXECUTE ON FUNCTION authz.residual_reach(authz.role, BOOLEAN) TO authenticated, anon, bot_installation, delegated;
 
 -- Supplies the organizations holding the resources the active role reads at the requested level, for listings to join.
 CREATE FUNCTION authz.resource_organizations(min_role authz.role) RETURNS TABLE (namespace_id UUID, id UUID)
@@ -77,6 +78,42 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 40 SET search_path = pg_catalog
 $$;
 ALTER FUNCTION authz.organization_kinds_with(authz.role) OWNER TO authz_owner;
 GRANT EXECUTE ON FUNCTION authz.organization_kinds_with(authz.role) TO authenticated, anon, bot_installation, delegated;
+
+-- The live resources residual grants reach and the copies the copy rules admit, one view for each role. Policies probe a
+-- view by key, so a read of a few rows checks those rows instead of listing everything the active role reaches.
+-- Each view reads resources as its owner, since the policies on resources probe it too.
+CREATE VIEW authz.residual_reader_resources WITH (security_barrier = true) AS
+WITH reach AS MATERIALIZED (
+  SELECT * FROM authz.residual_reach('reader', true)
+)
+SELECT resource.namespace_id, resource.id FROM public.resources resource
+WHERE (resource.namespace_id, resource.id, resource.kind) IN (SELECT * FROM reach)
+  OR (resource.parent_namespace_id, resource.parent_id, resource.kind) IN (SELECT * FROM reach)
+  OR (resource.kind = 'revision'::authz.resource_kind
+    AND (resource.organization_namespace_id, resource.organization_id, 'ownable'::authz.resource_kind) IN (SELECT * FROM authz.organization_kinds_with('reader')))
+  OR (resource.kind IN ('revision'::authz.resource_kind, 'proposal'::authz.resource_kind)
+    AND EXISTS (SELECT 1 FROM public.resources parent
+      WHERE parent.namespace_id = resource.parent_namespace_id AND parent.id = resource.parent_id
+        AND (parent.parent_namespace_id, parent.parent_id, resource.kind) IN (SELECT * FROM reach)));
+CREATE VIEW authz.residual_writer_resources WITH (security_barrier = true) AS
+WITH reach AS MATERIALIZED (
+  SELECT * FROM authz.residual_reach('writer', true)
+)
+SELECT resource.namespace_id, resource.id FROM public.resources resource
+WHERE (resource.namespace_id, resource.id, resource.kind) IN (SELECT * FROM reach)
+  OR (resource.parent_namespace_id, resource.parent_id, resource.kind) IN (SELECT * FROM reach);
+CREATE VIEW authz.residual_admin_resources WITH (security_barrier = true) AS
+WITH reach AS MATERIALIZED (
+  SELECT * FROM authz.residual_reach('admin', true)
+)
+SELECT resource.namespace_id, resource.id FROM public.resources resource
+WHERE (resource.namespace_id, resource.id, resource.kind) IN (SELECT * FROM reach)
+  OR (resource.parent_namespace_id, resource.parent_id, resource.kind) IN (SELECT * FROM reach);
+ALTER VIEW authz.residual_reader_resources OWNER TO authz_owner;
+ALTER VIEW authz.residual_writer_resources OWNER TO authz_owner;
+ALTER VIEW authz.residual_admin_resources OWNER TO authz_owner;
+GRANT SELECT ON authz.residual_reader_resources, authz.residual_writer_resources, authz.residual_admin_resources
+  TO authenticated, anon, bot_installation, delegated;
 
 -- Supplies resources the active role may share as a writer to sharing policies.
 CREATE FUNCTION authz.writer_sharable_resources() RETURNS TABLE (namespace_id UUID, id UUID)

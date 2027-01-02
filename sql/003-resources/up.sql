@@ -71,8 +71,10 @@ COMMENT ON COLUMN resources.parent_archived IS 'Parent archive state maintained 
 COMMENT ON COLUMN resources.inherits_archive IS 'Whether archival is inherited, constrained to match the parent archive state.';
 COMMENT ON COLUMN resources.archived IS 'Generated effective archive state combining direct and inherited archival.';
 COMMENT ON COLUMN resources.writers_can_share IS 'Whether writers may share this resource.';
--- Supports descendant access traversal and cascading parent archival and deletion.
-CREATE INDEX ON resources (parent_namespace_id, parent_id);
+-- Supports descendant access traversal by kind and cascading parent archival and deletion.
+CREATE INDEX ON resources (parent_namespace_id, parent_id, kind);
+-- Supports the sharable children of the containers a writer reaches.
+CREATE INDEX ON resources (parent_namespace_id, parent_id) WHERE writers_can_share;
 -- Supports ownable lookups by the creating user.
 CREATE INDEX ON resources (created_by_id);
 -- Supports ownable lookups by the creating installation.

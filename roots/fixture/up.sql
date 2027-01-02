@@ -16,7 +16,8 @@ ALTER TABLE kitchens FORCE ROW LEVEL SECURITY;
 GRANT SELECT ON kitchens TO authenticated, bot_installation, delegated;
 CREATE POLICY kitchens_select ON kitchens FOR SELECT TO authenticated, bot_installation, delegated
   USING ((organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.organization_kinds_with('reader'))
-    OR (namespace_id, id) IN (SELECT * FROM authz.residual_read_resources('reader', true)));
+    OR EXISTS (SELECT 1 FROM authz.residual_reader_resources reached
+      WHERE reached.namespace_id = kitchens.namespace_id AND reached.id = kitchens.id));
 CREATE POLICY kitchens_scope_read ON kitchens AS RESTRICTIVE FOR SELECT TO bot_installation, delegated
   USING ((SELECT authz.scope_allows('kitchens', 'read'::authz.list_verb)));
 

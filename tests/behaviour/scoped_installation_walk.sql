@@ -40,8 +40,9 @@ SELECT results_eq($query$SELECT id FROM resources WHERE kind = 'ownable'$query$,
 SELECT is_empty($query$SELECT 1 FROM resources WHERE kind IN ('folder', 'project')$query$, 'installation cannot read the folder or the project');
 SELECT throws_ok($query$SELECT authz_private.residual_read_containers('delegated', 'reader', true)$query$, '42501', NULL,
   'installation cannot list the containers its scope hides');
-SELECT throws_ok($query$SELECT authz_private.residual_read_reached('delegated', 'reader', true)$query$, '42501', NULL,
-  'installation cannot list the resources its scope hides');
+SELECT is_empty($query$SELECT reach.id FROM authz.residual_reach('reader', true) reach
+  WHERE reach.id NOT IN (SELECT id FROM resources UNION SELECT parent_id FROM resources WHERE parent_id IS NOT NULL)$query$,
+  'installation lists no container its scope hides beyond the parents of the resources it reads');
 
 RESET ROLE;
 SELECT * FROM finish();

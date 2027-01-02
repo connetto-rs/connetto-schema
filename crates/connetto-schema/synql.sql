@@ -303,8 +303,10 @@ COMMENT ON COLUMN resources.parent_archived IS 'Parent archive state maintained 
 COMMENT ON COLUMN resources.inherits_archive IS 'Whether archival is inherited, constrained to match the parent archive state.';
 COMMENT ON COLUMN resources.archived IS 'Generated effective archive state combining direct and inherited archival.';
 COMMENT ON COLUMN resources.writers_can_share IS 'Whether writers may share this resource.';
--- Supports descendant access traversal and cascading parent archival and deletion.
-CREATE INDEX ON resources (parent_namespace_id, parent_id);
+-- Supports descendant access traversal by kind and cascading parent archival and deletion.
+CREATE INDEX ON resources (parent_namespace_id, parent_id, kind);
+-- Supports the sharable children of the containers a writer reaches.
+CREATE INDEX ON resources (parent_namespace_id, parent_id) WHERE writers_can_share;
 -- Supports ownable lookups by the creating user.
 CREATE INDEX ON resources (created_by_id);
 -- Supports ownable lookups by the creating installation.
@@ -1182,44 +1184,22 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog
 $$;
 
 -- Traverses granted containers outside the organizations granted at min_role, which the organization arm covers, and their folder or project descendants for residual access checks.
+-- Granted forks and submissions come along from every organization, since no organization grant reaches a copy.
 CREATE FUNCTION authz_private.residual_read_containers(caller_kind TEXT, min_role authz.role, audiences BOOLEAN) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
   WITH RECURSIVE containers (namespace_id, id) AS (
     SELECT resource.namespace_id, resource.id FROM public.resources resource
     WHERE (resource.namespace_id, resource.id) IN (SELECT * FROM authz_private.granted_resources(caller_kind, min_role, audiences))
-      AND resource.kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind, 'ownable'::authz.resource_kind)
-      AND NOT ((resource.organization_namespace_id, resource.organization_id)
-        IN (SELECT * FROM authz_private.organization_grants(caller_kind, min_role, audiences)))
+      AND (resource.kind IN ('fork'::authz.resource_kind, 'submission'::authz.resource_kind)
+        OR (resource.kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind, 'ownable'::authz.resource_kind)
+          AND NOT ((resource.organization_namespace_id, resource.organization_id)
+            IN (SELECT * FROM authz_private.organization_grants(caller_kind, min_role, audiences)))))
     UNION
     SELECT child.namespace_id, child.id FROM containers JOIN public.resources child
       ON child.parent_namespace_id = containers.namespace_id AND child.parent_id = containers.id
     WHERE child.kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind)
   )
   SELECT containers.namespace_id, containers.id FROM containers
-$$;
-
--- Adds immediate live children of reachable containers for residual resource access checks, so no grant on a live
--- resource reaches a copy.
-CREATE FUNCTION authz_private.residual_read_reached(caller_kind TEXT, min_role authz.role, audiences BOOLEAN) RETURNS TABLE (namespace_id UUID, id UUID)
-LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
-  WITH containers AS MATERIALIZED (
-    SELECT * FROM authz_private.residual_read_containers(caller_kind, min_role, audiences)
-  )
-  SELECT reached.namespace_id, reached.id FROM containers reached
-  UNION
-  SELECT child.namespace_id, child.id FROM public.resources child
-  WHERE (child.parent_namespace_id, child.parent_id) IN (SELECT * FROM containers)
-    AND child.kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind, 'ownable'::authz.resource_kind)
-$$;
-
--- Applies installation kind caps to residual live resource access for the supplied caller kind.
-CREATE FUNCTION authz_private.residual_live_resources(caller_kind TEXT, min_role authz.role, audiences BOOLEAN) RETURNS TABLE (namespace_id UUID, id UUID)
-LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
-  SELECT resource.namespace_id, resource.id FROM public.resources resource
-  WHERE (resource.namespace_id, resource.id) IN (SELECT * FROM authz_private.residual_read_reached(caller_kind, min_role, audiences))
-    AND ((SELECT authz.acting_installation_id()) IS NULL
-      OR (resource.organization_namespace_id, resource.organization_id, resource.kind)
-        IN (SELECT * FROM authz_private.capped_kinds(caller_kind, min_role)))
 $$;
 
 -- Pairs each organization granted at the requested role with every live resource kind its installation cap allows
@@ -1238,81 +1218,109 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 40 SET search_path = pg_catalog
       IN (SELECT * FROM authz_private.capped_kinds(caller_kind, min_role))
 $$;
 
--- Finds the copies a caller reaches while it reads their live root. Grants on a fork act on the fork and its submissions
--- at their role, grants on a submission on the submission. Grantees of a submission or its fork read the submission's
--- proposals and the savepoints they name, grantees of a fork its savepoints, and readers of a live root its revisions,
--- but never above reader.
-CREATE FUNCTION authz_private.copy_resources(caller_kind TEXT, min_role authz.role, audiences BOOLEAN) RETURNS TABLE (namespace_id UUID, id UUID)
-LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
-  WITH granted AS MATERIALIZED (
-    SELECT * FROM authz_private.granted_resources(caller_kind, min_role, audiences)
-  ), organizations AS MATERIALIZED (
-    SELECT * FROM authz_private.organization_kinds_with(caller_kind, 'reader')
-  ), live AS MATERIALIZED (
-    SELECT * FROM authz_private.residual_live_resources(caller_kind, 'reader', true)
-  ), capped AS MATERIALIZED (
+-- Lists the containers residual access starts from with each kind of resource they admit. An entry admits the resource it
+-- names and that resource's children of its kind. A revision or proposal entry also admits grandchildren.
+-- Copies need their live root read. Grants on a fork act on the fork and its submissions at their role, grants on a
+-- submission on the submission. Grantees of a submission or its fork read the submission's proposals and the savepoints
+-- they name, grantees of a fork its savepoints, and readers of a live root its revisions, but never above reader.
+-- Each kind is checked by a literal, since the planner does not search the index on it for a value joined in.
+-- A container is listed only with a kind the caller reads it or a child of it as, so an installation gets no container its caps hide.
+CREATE FUNCTION authz_private.residual_reach(caller_kind TEXT, min_role authz.role, audiences BOOLEAN)
+RETURNS TABLE (namespace_id UUID, id UUID, kind authz.resource_kind)
+LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 40 SET search_path = pg_catalog, pg_temp AS $$
+  WITH capped AS MATERIALIZED (
     SELECT * FROM authz_private.capped_kinds(caller_kind, min_role)
-  ), forks AS MATERIALIZED (
+  ), walked AS MATERIALIZED (
+    SELECT * FROM authz_private.residual_read_containers(caller_kind, min_role, audiences)
+  ), containers AS MATERIALIZED (
+    SELECT container.namespace_id, container.id, container.kind, container.organization_namespace_id, container.organization_id
+    FROM public.resources container
+    WHERE container.kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind, 'ownable'::authz.resource_kind)
+      AND (container.namespace_id, container.id) IN (SELECT * FROM walked)
+  ), readable_organizations AS MATERIALIZED (
+    SELECT * FROM authz_private.organization_kinds_with(caller_kind, 'reader')
+  ), readable_containers AS MATERIALIZED (
+    SELECT * FROM authz_private.residual_read_containers(caller_kind, 'reader', true)
+  ), named_forks AS MATERIALIZED (
     SELECT fork.namespace_id, fork.id FROM public.resources fork
-    WHERE fork.kind = 'fork'::authz.resource_kind AND (fork.namespace_id, fork.id) IN (SELECT * FROM granted)
-      AND ((fork.organization_namespace_id, fork.organization_id, fork.parent_kind) IN (SELECT * FROM organizations)
-        OR (fork.parent_namespace_id, fork.parent_id) IN (SELECT * FROM live))
+    WHERE fork.kind = 'fork'::authz.resource_kind AND (fork.namespace_id, fork.id) IN (SELECT * FROM walked)
+    UNION
+    SELECT submission.parent_namespace_id, submission.parent_id FROM public.resources submission
+    WHERE submission.kind = 'submission'::authz.resource_kind AND (submission.namespace_id, submission.id) IN (SELECT * FROM walked)
+  ), readable_forks AS MATERIALIZED (
+    SELECT fork.namespace_id, fork.id FROM public.resources fork
+    JOIN public.resources live ON live.namespace_id = fork.parent_namespace_id AND live.id = fork.parent_id
+    WHERE fork.parent_id IS NOT NULL AND (fork.namespace_id, fork.id) IN (SELECT * FROM named_forks)
+      AND ((SELECT authz.acting_installation_id()) IS NULL
+        OR (fork.organization_namespace_id, fork.organization_id, fork.kind) IN (SELECT * FROM capped))
+      AND ((fork.organization_namespace_id, fork.organization_id, fork.parent_kind) IN (SELECT * FROM readable_organizations)
+        OR (live.namespace_id, live.id) IN (SELECT * FROM readable_containers)
+        OR (live.parent_namespace_id, live.parent_id) IN (SELECT * FROM readable_containers))
   ), submissions AS MATERIALIZED (
     SELECT submission.namespace_id, submission.id FROM public.resources submission
-    WHERE submission.kind = 'submission'::authz.resource_kind
-      AND (submission.parent_namespace_id, submission.parent_id) IN (SELECT * FROM forks)
-    UNION
-    SELECT submission.namespace_id, submission.id FROM public.resources submission
-    JOIN public.resources fork ON fork.namespace_id = submission.parent_namespace_id AND fork.id = submission.parent_id
-    WHERE submission.kind = 'submission'::authz.resource_kind
-      AND (submission.namespace_id, submission.id) IN (SELECT * FROM granted)
-      AND ((fork.organization_namespace_id, fork.organization_id, fork.parent_kind) IN (SELECT * FROM organizations)
-        OR (fork.parent_namespace_id, fork.parent_id) IN (SELECT * FROM live))
+    WHERE submission.kind = 'submission'::authz.resource_kind AND (submission.namespace_id, submission.id) IN (SELECT * FROM walked)
+      AND (submission.parent_namespace_id, submission.parent_id) IN (SELECT * FROM readable_forks)
   )
-  SELECT resource.namespace_id, resource.id FROM public.resources resource
-  WHERE (resource.namespace_id, resource.id) IN (SELECT * FROM forks)
-    AND ((SELECT authz.acting_installation_id()) IS NULL
-      OR (resource.organization_namespace_id, resource.organization_id, resource.kind) IN (SELECT * FROM capped))
+  SELECT container.namespace_id, container.id, container.kind FROM containers container
+  WHERE (SELECT authz.acting_installation_id()) IS NULL
+    OR (container.organization_namespace_id, container.organization_id, container.kind) IN (SELECT * FROM capped)
   UNION
-  SELECT resource.namespace_id, resource.id FROM public.resources resource
-  WHERE (resource.namespace_id, resource.id) IN (SELECT * FROM submissions)
-    AND ((SELECT authz.acting_installation_id()) IS NULL
-      OR (resource.organization_namespace_id, resource.organization_id, resource.kind) IN (SELECT * FROM capped))
+  SELECT container.namespace_id, container.id, admitted.kind FROM containers container
+  CROSS JOIN (VALUES ('folder'::authz.resource_kind)) admitted (kind)
+  WHERE ((SELECT authz.acting_installation_id()) IS NULL
+      OR (container.organization_namespace_id, container.organization_id, admitted.kind) IN (SELECT * FROM capped))
+    AND EXISTS (SELECT 1 FROM public.resources child
+      WHERE child.parent_namespace_id = container.namespace_id AND child.parent_id = container.id AND child.kind = 'folder'::authz.resource_kind)
   UNION
-  SELECT resource.namespace_id, resource.id FROM public.resources resource
-  WHERE min_role = 'reader'::authz.role AND resource.kind = 'proposal'::authz.resource_kind
-    AND (resource.parent_namespace_id, resource.parent_id) IN (SELECT * FROM submissions)
-    AND ((SELECT authz.acting_installation_id()) IS NULL
-      OR (resource.organization_namespace_id, resource.organization_id, resource.kind) IN (SELECT * FROM capped))
+  SELECT container.namespace_id, container.id, admitted.kind FROM containers container
+  CROSS JOIN (VALUES ('project'::authz.resource_kind)) admitted (kind)
+  WHERE ((SELECT authz.acting_installation_id()) IS NULL
+      OR (container.organization_namespace_id, container.organization_id, admitted.kind) IN (SELECT * FROM capped))
+    AND EXISTS (SELECT 1 FROM public.resources child
+      WHERE child.parent_namespace_id = container.namespace_id AND child.parent_id = container.id AND child.kind = 'project'::authz.resource_kind)
   UNION
-  SELECT resource.namespace_id, resource.id FROM public.resources resource
-  WHERE min_role = 'reader'::authz.role AND resource.kind = 'savepoint'::authz.resource_kind
-    AND (resource.parent_namespace_id, resource.parent_id) IN (SELECT * FROM forks)
-    AND ((SELECT authz.acting_installation_id()) IS NULL
-      OR (resource.organization_namespace_id, resource.organization_id, resource.kind) IN (SELECT * FROM capped))
+  SELECT container.namespace_id, container.id, admitted.kind FROM containers container
+  CROSS JOIN (VALUES ('ownable'::authz.resource_kind)) admitted (kind)
+  WHERE ((SELECT authz.acting_installation_id()) IS NULL
+      OR (container.organization_namespace_id, container.organization_id, admitted.kind) IN (SELECT * FROM capped))
+    AND EXISTS (SELECT 1 FROM public.resources child
+      WHERE child.parent_namespace_id = container.namespace_id AND child.parent_id = container.id AND child.kind = 'ownable'::authz.resource_kind)
   UNION
-  SELECT resource.namespace_id, resource.id FROM public.resources resource
-  JOIN public.proposals proposal
-    ON proposal.savepoint_namespace_id = resource.namespace_id AND proposal.savepoint_id = resource.id
+  SELECT container.namespace_id, container.id, admitted.kind FROM containers container
+  CROSS JOIN (VALUES ('revision'::authz.resource_kind)) admitted (kind)
+  WHERE min_role = 'reader'::authz.role
+    AND ((SELECT authz.acting_installation_id()) IS NULL
+      OR (container.organization_namespace_id, container.organization_id, admitted.kind) IN (SELECT * FROM capped))
+    AND EXISTS (SELECT 1 FROM public.resources ownable
+      WHERE ownable.namespace_id = container.namespace_id AND ownable.id = container.id AND ownable.kind = 'ownable'::authz.resource_kind)
+  UNION
+  SELECT container.namespace_id, container.id, admitted.kind FROM containers container
+  CROSS JOIN (VALUES ('revision'::authz.resource_kind)) admitted (kind)
+  WHERE min_role = 'reader'::authz.role
+    AND ((SELECT authz.acting_installation_id()) IS NULL
+      OR (container.organization_namespace_id, container.organization_id, admitted.kind) IN (SELECT * FROM capped))
+    AND EXISTS (SELECT 1 FROM public.resources child
+      WHERE child.parent_namespace_id = container.namespace_id AND child.parent_id = container.id AND child.kind = 'ownable'::authz.resource_kind)
+  UNION
+  SELECT fork.namespace_id, fork.id, admitted.kind FROM readable_forks fork
+  CROSS JOIN (VALUES ('fork'::authz.resource_kind), ('submission'::authz.resource_kind)) admitted (kind)
+  WHERE (fork.namespace_id, fork.id) IN (SELECT * FROM walked)
+  UNION
+  SELECT fork.namespace_id, fork.id, admitted.kind FROM readable_forks fork
+  CROSS JOIN (VALUES ('savepoint'::authz.resource_kind), ('proposal'::authz.resource_kind)) admitted (kind)
+  WHERE min_role = 'reader'::authz.role AND (fork.namespace_id, fork.id) IN (SELECT * FROM walked)
+  UNION
+  SELECT submission.namespace_id, submission.id, admitted.kind FROM submissions submission
+  CROSS JOIN (VALUES ('submission'::authz.resource_kind)) admitted (kind)
+  UNION
+  SELECT submission.namespace_id, submission.id, admitted.kind FROM submissions submission
+  CROSS JOIN (VALUES ('proposal'::authz.resource_kind)) admitted (kind)
+  WHERE min_role = 'reader'::authz.role
+  UNION
+  SELECT proposal.savepoint_namespace_id, proposal.savepoint_id, admitted.kind FROM public.proposals proposal
+  CROSS JOIN (VALUES ('savepoint'::authz.resource_kind)) admitted (kind)
   WHERE min_role = 'reader'::authz.role
     AND (proposal.submission_namespace_id, proposal.submission_id) IN (SELECT * FROM submissions)
-    AND ((SELECT authz.acting_installation_id()) IS NULL
-      OR (resource.organization_namespace_id, resource.organization_id, resource.kind) IN (SELECT * FROM capped))
-  UNION
-  SELECT resource.namespace_id, resource.id FROM public.resources resource
-  WHERE min_role = 'reader'::authz.role AND resource.kind = 'revision'::authz.resource_kind
-    AND ((resource.organization_namespace_id, resource.organization_id, resource.parent_kind) IN (SELECT * FROM organizations)
-      OR (resource.parent_namespace_id, resource.parent_id) IN (SELECT * FROM live))
-    AND ((SELECT authz.acting_installation_id()) IS NULL
-      OR (resource.organization_namespace_id, resource.organization_id, resource.kind) IN (SELECT * FROM capped))
-$$;
-
--- Finds the live resources residual grants reach and the copies the copy rules admit.
-CREATE FUNCTION authz_private.residual_read_resources(caller_kind TEXT, min_role authz.role, audiences BOOLEAN) RETURNS TABLE (namespace_id UUID, id UUID)
-LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
-  SELECT * FROM authz_private.residual_live_resources(caller_kind, min_role, audiences)
-  UNION
-  SELECT * FROM authz_private.copy_resources(caller_kind, min_role, audiences)
 $$;
 
 -- Finds organization grants satisfying the requested resource kind cap for access helpers.
@@ -1330,6 +1338,8 @@ CREATE FUNCTION authz_private.writer_sharable_resources(caller_kind TEXT) RETURN
 LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
   WITH organizations AS (
     SELECT * FROM authz_private.organization_grants(caller_kind, 'writer'::authz.role, false)
+  ), reach AS MATERIALIZED (
+    SELECT * FROM authz_private.residual_reach(caller_kind, 'writer'::authz.role, false)
   )
   SELECT resource.namespace_id, resource.id FROM public.resources resource
   WHERE resource.writers_can_share
@@ -1341,8 +1351,10 @@ LANGUAGE sql STABLE SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_te
         IN (SELECT * FROM authz_private.capped_kinds(caller_kind, 'writer')))
   UNION
   SELECT resource.namespace_id, resource.id FROM public.resources resource
-  WHERE resource.writers_can_share
-    AND (resource.namespace_id, resource.id) IN (SELECT * FROM authz_private.residual_read_resources(caller_kind, 'writer'::authz.role, false))
+  WHERE resource.writers_can_share AND (resource.namespace_id, resource.id, resource.kind) IN (SELECT * FROM reach)
+  UNION
+  SELECT resource.namespace_id, resource.id FROM public.resources resource
+  WHERE resource.writers_can_share AND (resource.parent_namespace_id, resource.parent_id, resource.kind) IN (SELECT * FROM reach)
 $$;
 
 -- Finds active co-members within readable, unblocked organizations for user visibility policies.
@@ -1386,6 +1398,9 @@ $$;
 -- A copy shows only with its live root, so copies add no organization.
 CREATE FUNCTION authz_private.organizations_reaching(caller_kind TEXT, min_role authz.role) RETURNS TABLE (namespace_id UUID, id UUID)
 LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
+  WITH reach AS MATERIALIZED (
+    SELECT * FROM authz_private.residual_reach(caller_kind, min_role, true)
+  )
   SELECT organization.namespace_id, organization.id FROM authz_private.organization_kinds_with(caller_kind, min_role) organization
   WHERE EXISTS (
     SELECT 1 FROM public.resources resource
@@ -1402,7 +1417,11 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog
   UNION
   SELECT resource.organization_namespace_id, resource.organization_id FROM public.resources resource
   WHERE (SELECT authz.acting_installation_id()) IS NOT NULL
-    AND (resource.namespace_id, resource.id) IN (SELECT * FROM authz_private.residual_read_resources(caller_kind, min_role, true))
+    AND (resource.namespace_id, resource.id, resource.kind) IN (SELECT * FROM reach)
+  UNION
+  SELECT resource.organization_namespace_id, resource.organization_id FROM public.resources resource
+  WHERE (SELECT authz.acting_installation_id()) IS NOT NULL
+    AND (resource.parent_namespace_id, resource.parent_id, resource.kind) IN (SELECT * FROM reach)
 $$;
 
 -- Finds organization-level grants within installation caps for the per-kind policy helpers.
@@ -1504,10 +1523,7 @@ ALTER FUNCTION authz_private.blocking_organizations(TEXT) OWNER TO authz_owner;
 ALTER FUNCTION authz_private.is_platform_operator(TEXT) OWNER TO authz_owner;
 ALTER FUNCTION authz.refuse_repeatable_read() OWNER TO authz_owner;
 ALTER FUNCTION authz_private.residual_read_containers(TEXT, authz.role, BOOLEAN) OWNER TO authz_owner;
-ALTER FUNCTION authz_private.residual_read_reached(TEXT, authz.role, BOOLEAN) OWNER TO authz_owner;
-ALTER FUNCTION authz_private.residual_live_resources(TEXT, authz.role, BOOLEAN) OWNER TO authz_owner;
-ALTER FUNCTION authz_private.copy_resources(TEXT, authz.role, BOOLEAN) OWNER TO authz_owner;
-ALTER FUNCTION authz_private.residual_read_resources(TEXT, authz.role, BOOLEAN) OWNER TO authz_owner;
+ALTER FUNCTION authz_private.residual_reach(TEXT, authz.role, BOOLEAN) OWNER TO authz_owner;
 ALTER FUNCTION authz_private.organization_resources_with(TEXT, authz.resource_kind, authz.role) OWNER TO authz_owner;
 ALTER FUNCTION authz_private.resource_organizations(TEXT, authz.role) OWNER TO authz_owner;
 
@@ -1566,13 +1582,14 @@ $$;
 ALTER FUNCTION authz.granted_resources(authz.role, BOOLEAN) OWNER TO authz_owner;
 GRANT EXECUTE ON FUNCTION authz.granted_resources(authz.role, BOOLEAN) TO authenticated, anon, bot_installation, delegated;
 
--- Supplies the active role's capped residual resource access to policies.
-CREATE FUNCTION authz.residual_read_resources(min_role authz.role, audiences BOOLEAN) RETURNS TABLE (namespace_id UUID, id UUID)
-LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 10 SET search_path = pg_catalog, pg_temp AS $$
-  SELECT * FROM authz_private.residual_read_resources(authz.caller_kind(), min_role, audiences)
+-- Supplies the containers and kinds residual access starts from for the active role to the views of residual access.
+CREATE FUNCTION authz.residual_reach(min_role authz.role, audiences BOOLEAN)
+RETURNS TABLE (namespace_id UUID, id UUID, kind authz.resource_kind)
+LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 40 SET search_path = pg_catalog, pg_temp AS $$
+  SELECT * FROM authz_private.residual_reach(authz.caller_kind(), min_role, audiences)
 $$;
-ALTER FUNCTION authz.residual_read_resources(authz.role, BOOLEAN) OWNER TO authz_owner;
-GRANT EXECUTE ON FUNCTION authz.residual_read_resources(authz.role, BOOLEAN) TO authenticated, anon, bot_installation, delegated;
+ALTER FUNCTION authz.residual_reach(authz.role, BOOLEAN) OWNER TO authz_owner;
+GRANT EXECUTE ON FUNCTION authz.residual_reach(authz.role, BOOLEAN) TO authenticated, anon, bot_installation, delegated;
 
 -- Supplies the organizations holding the resources the active role reads at the requested level, for listings to join.
 CREATE FUNCTION authz.resource_organizations(min_role authz.role) RETURNS TABLE (namespace_id UUID, id UUID)
@@ -1597,6 +1614,42 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER ROWS 40 SET search_path = pg_catalog
 $$;
 ALTER FUNCTION authz.organization_kinds_with(authz.role) OWNER TO authz_owner;
 GRANT EXECUTE ON FUNCTION authz.organization_kinds_with(authz.role) TO authenticated, anon, bot_installation, delegated;
+
+-- The live resources residual grants reach and the copies the copy rules admit, one view for each role. Policies probe a
+-- view by key, so a read of a few rows checks those rows instead of listing everything the active role reaches.
+-- Each view reads resources as its owner, since the policies on resources probe it too.
+CREATE VIEW authz.residual_reader_resources WITH (security_barrier = true) AS
+WITH reach AS MATERIALIZED (
+  SELECT * FROM authz.residual_reach('reader', true)
+)
+SELECT resource.namespace_id, resource.id FROM public.resources resource
+WHERE (resource.namespace_id, resource.id, resource.kind) IN (SELECT * FROM reach)
+  OR (resource.parent_namespace_id, resource.parent_id, resource.kind) IN (SELECT * FROM reach)
+  OR (resource.kind = 'revision'::authz.resource_kind
+    AND (resource.organization_namespace_id, resource.organization_id, 'ownable'::authz.resource_kind) IN (SELECT * FROM authz.organization_kinds_with('reader')))
+  OR (resource.kind IN ('revision'::authz.resource_kind, 'proposal'::authz.resource_kind)
+    AND EXISTS (SELECT 1 FROM public.resources parent
+      WHERE parent.namespace_id = resource.parent_namespace_id AND parent.id = resource.parent_id
+        AND (parent.parent_namespace_id, parent.parent_id, resource.kind) IN (SELECT * FROM reach)));
+CREATE VIEW authz.residual_writer_resources WITH (security_barrier = true) AS
+WITH reach AS MATERIALIZED (
+  SELECT * FROM authz.residual_reach('writer', true)
+)
+SELECT resource.namespace_id, resource.id FROM public.resources resource
+WHERE (resource.namespace_id, resource.id, resource.kind) IN (SELECT * FROM reach)
+  OR (resource.parent_namespace_id, resource.parent_id, resource.kind) IN (SELECT * FROM reach);
+CREATE VIEW authz.residual_admin_resources WITH (security_barrier = true) AS
+WITH reach AS MATERIALIZED (
+  SELECT * FROM authz.residual_reach('admin', true)
+)
+SELECT resource.namespace_id, resource.id FROM public.resources resource
+WHERE (resource.namespace_id, resource.id, resource.kind) IN (SELECT * FROM reach)
+  OR (resource.parent_namespace_id, resource.parent_id, resource.kind) IN (SELECT * FROM reach);
+ALTER VIEW authz.residual_reader_resources OWNER TO authz_owner;
+ALTER VIEW authz.residual_writer_resources OWNER TO authz_owner;
+ALTER VIEW authz.residual_admin_resources OWNER TO authz_owner;
+GRANT SELECT ON authz.residual_reader_resources, authz.residual_writer_resources, authz.residual_admin_resources
+  TO authenticated, anon, bot_installation, delegated;
 
 -- Supplies resources the active role may share as a writer to sharing policies.
 CREATE FUNCTION authz.writer_sharable_resources() RETURNS TABLE (namespace_id UUID, id UUID)
@@ -2085,7 +2138,8 @@ CREATE POLICY resources_select ON resources FOR SELECT TO authenticated, anon, b
       AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('reader'))
       AND ((SELECT authz.acting_installation_id()) IS NULL
         OR (organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.capped_kinds('reader'))))
-    OR (namespace_id, id) IN (SELECT * FROM authz.residual_read_resources('reader', true))
+    OR EXISTS (SELECT 1 FROM authz.residual_reader_resources reached
+      WHERE reached.namespace_id = resources.namespace_id AND reached.id = resources.id)
     OR ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.founded_organizations())
       AND (SELECT authz.acting_installation_id()) IS NULL));
 CREATE POLICY resources_insert ON resources FOR INSERT TO authenticated, delegated
@@ -2093,14 +2147,16 @@ CREATE POLICY resources_insert ON resources FOR INSERT TO authenticated, delegat
     AND ((kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind)
       AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_reaching('admin'))
       AND ((organization_namespace_id, organization_id, parent_kind) IN (SELECT * FROM authz.organization_kinds_with('admin'))
-        OR (parent_namespace_id, parent_id) IN (SELECT * FROM authz.residual_read_resources('admin', true)))
+        OR EXISTS (SELECT 1 FROM authz.residual_admin_resources reached
+          WHERE reached.namespace_id = resources.parent_namespace_id AND reached.id = resources.parent_id))
       AND ((SELECT authz.acting_installation_id()) IS NULL
         OR (organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.capped_kinds('admin'))))
     OR (kind = 'ownable'::authz.resource_kind
       AND archived_at IS NULL AND writers_can_share = FALSE
       AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_reaching('writer'))
       AND ((organization_namespace_id, organization_id, parent_kind) IN (SELECT * FROM authz.organization_kinds_with('writer'))
-        OR (parent_namespace_id, parent_id) IN (SELECT * FROM authz.residual_read_resources('writer', true)))
+        OR EXISTS (SELECT 1 FROM authz.residual_writer_resources reached
+          WHERE reached.namespace_id = resources.parent_namespace_id AND reached.id = resources.parent_id))
             AND created_by_id = (SELECT authz.user_id())
             AND created_by_installation_namespace_id IS NOT DISTINCT FROM (SELECT authz.acting_installation_namespace_id())
             AND created_by_installation_id IS NOT DISTINCT FROM (SELECT authz.acting_installation_id())
@@ -2111,12 +2167,15 @@ CREATE POLICY resources_insert ON resources FOR INSERT TO authenticated, delegat
       AND (SELECT authz.acting_installation_id()) IS NULL)));
 CREATE POLICY resources_update ON resources FOR UPDATE TO authenticated, bot_installation, delegated
   USING ((organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.organization_kinds_with('admin'))
-    OR (namespace_id, id) IN (SELECT * FROM authz.residual_read_resources('admin', true)))
+    OR EXISTS (SELECT 1 FROM authz.residual_admin_resources reached
+      WHERE reached.namespace_id = resources.namespace_id AND reached.id = resources.id))
   WITH CHECK ((organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.organization_kinds_with('admin'))
-    OR (namespace_id, id) IN (SELECT * FROM authz.residual_read_resources('admin', true)));
+    OR EXISTS (SELECT 1 FROM authz.residual_admin_resources reached
+      WHERE reached.namespace_id = resources.namespace_id AND reached.id = resources.id));
 CREATE POLICY resources_delete ON resources FOR DELETE TO authenticated, bot_installation, delegated
   USING (((organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.organization_kinds_with('admin'))
-      OR (namespace_id, id) IN (SELECT * FROM authz.residual_read_resources('admin', true)))
+      OR EXISTS (SELECT 1 FROM authz.residual_admin_resources reached
+        WHERE reached.namespace_id = resources.namespace_id AND reached.id = resources.id))
     AND (kind IN ('organization'::authz.resource_kind, 'ownable'::authz.resource_kind, 'fork'::authz.resource_kind)
       OR (kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind)
         AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('admin')))));
@@ -2124,13 +2183,17 @@ CREATE POLICY resources_delete ON resources FOR DELETE TO authenticated, bot_ins
 -- A copy record shows with the resource of its copy.
 GRANT SELECT ON savepoints, proposals, revisions, submission_decisions TO authenticated;
 CREATE POLICY savepoints_select ON savepoints FOR SELECT TO authenticated, anon, bot_installation, delegated
-  USING ((namespace_id, id) IN (SELECT * FROM authz.residual_read_resources('reader', true)));
+  USING (EXISTS (SELECT 1 FROM authz.residual_reader_resources reached
+    WHERE reached.namespace_id = savepoints.namespace_id AND reached.id = savepoints.id));
 CREATE POLICY proposals_select ON proposals FOR SELECT TO authenticated, anon, bot_installation, delegated
-  USING ((namespace_id, id) IN (SELECT * FROM authz.residual_read_resources('reader', true)));
+  USING (EXISTS (SELECT 1 FROM authz.residual_reader_resources reached
+    WHERE reached.namespace_id = proposals.namespace_id AND reached.id = proposals.id));
 CREATE POLICY revisions_select ON revisions FOR SELECT TO authenticated, anon, bot_installation, delegated
-  USING ((namespace_id, id) IN (SELECT * FROM authz.residual_read_resources('reader', true)));
+  USING (EXISTS (SELECT 1 FROM authz.residual_reader_resources reached
+    WHERE reached.namespace_id = revisions.namespace_id AND reached.id = revisions.id));
 CREATE POLICY submission_decisions_select ON submission_decisions FOR SELECT TO authenticated, anon, bot_installation, delegated
-  USING ((namespace_id, id) IN (SELECT * FROM authz.residual_read_resources('reader', true)));
+  USING (EXISTS (SELECT 1 FROM authz.residual_reader_resources reached
+    WHERE reached.namespace_id = submission_decisions.namespace_id AND reached.id = submission_decisions.id));
 
 GRANT SELECT,
   INSERT (resource_namespace_id, resource_id, resource_kind, organization_namespace_id, organization_id, grantee_namespace_id, grantee_id,
@@ -2139,12 +2202,14 @@ GRANT SELECT,
   ON grants TO authenticated;
 -- The organization arm comes last, so a refused row costs no more than an admitted one.
 CREATE POLICY grants_select ON grants FOR SELECT TO authenticated, anon, bot_installation, delegated
-  USING ((resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('admin', true))
+  USING (EXISTS (SELECT 1 FROM authz.residual_admin_resources reached
+    WHERE reached.namespace_id = grants.resource_namespace_id AND reached.id = grants.resource_id)
     OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.writer_sharable_resources())
     OR ((grantee_namespace_id, grantee_id) IN (SELECT * FROM authz.caller_grantees())
       AND (resource_kind IN ('organization'::authz.resource_kind, 'folder'::authz.resource_kind, 'project'::authz.resource_kind,
           'ownable'::authz.resource_kind)
-        OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('reader', true)))
+        OR EXISTS (SELECT 1 FROM authz.residual_reader_resources reached
+          WHERE reached.namespace_id = grants.resource_namespace_id AND reached.id = grants.resource_id))
       AND ((SELECT authz.acting_installation_id()) IS NULL
         OR (organization_namespace_id, organization_id, 'organization'::authz.resource_kind)
           IN (SELECT * FROM authz.capped_kinds('reader'))))
@@ -2152,21 +2217,25 @@ CREATE POLICY grants_select ON grants FOR SELECT TO authenticated, anon, bot_ins
 CREATE POLICY grants_insert ON grants FOR INSERT TO authenticated, bot_installation, delegated
   WITH CHECK ((grantee_namespace_id, grantee_id) IN (SELECT grantee.namespace_id, grantee.id FROM grantees grantee)
     AND ((organization_namespace_id, organization_id, resource_kind) IN (SELECT * FROM authz.organization_kinds_with('admin'))
-      OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('admin', true))
+      OR EXISTS (SELECT 1 FROM authz.residual_admin_resources reached
+        WHERE reached.namespace_id = grants.resource_namespace_id AND reached.id = grants.resource_id)
       OR (role IN ('reader'::authz.role, 'writer'::authz.role)
         AND (resource_namespace_id, resource_id) IN (SELECT * FROM authz.writer_sharable_resources()))));
 CREATE POLICY grants_update ON grants FOR UPDATE TO authenticated, bot_installation, delegated
   USING ((organization_namespace_id, organization_id, resource_kind) IN (SELECT * FROM authz.organization_kinds_with('admin'))
-    OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('admin', true))
+    OR EXISTS (SELECT 1 FROM authz.residual_admin_resources reached
+      WHERE reached.namespace_id = grants.resource_namespace_id AND reached.id = grants.resource_id)
     OR (role IN ('reader'::authz.role, 'writer'::authz.role)
       AND (resource_namespace_id, resource_id) IN (SELECT * FROM authz.writer_sharable_resources())))
   WITH CHECK ((organization_namespace_id, organization_id, resource_kind) IN (SELECT * FROM authz.organization_kinds_with('admin'))
-    OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('admin', true))
+    OR EXISTS (SELECT 1 FROM authz.residual_admin_resources reached
+      WHERE reached.namespace_id = grants.resource_namespace_id AND reached.id = grants.resource_id)
     OR (role IN ('reader'::authz.role, 'writer'::authz.role)
       AND (resource_namespace_id, resource_id) IN (SELECT * FROM authz.writer_sharable_resources())));
 CREATE POLICY grants_delete ON grants FOR DELETE TO authenticated, bot_installation, delegated
   USING ((organization_namespace_id, organization_id, resource_kind) IN (SELECT * FROM authz.organization_kinds_with('admin'))
-    OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('admin', true))
+    OR EXISTS (SELECT 1 FROM authz.residual_admin_resources reached
+      WHERE reached.namespace_id = grants.resource_namespace_id AND reached.id = grants.resource_id)
     OR (role IN ('reader'::authz.role, 'writer'::authz.role)
       AND (resource_namespace_id, resource_id) IN (SELECT * FROM authz.writer_sharable_resources())));
 
@@ -2177,12 +2246,14 @@ GRANT SELECT,
   ON user_grants TO authenticated;
 -- The organization arm comes last, so a refused row costs no more than an admitted one.
 CREATE POLICY user_grants_select ON user_grants FOR SELECT TO authenticated, bot_installation
-  USING ((resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('admin', true))
+  USING (EXISTS (SELECT 1 FROM authz.residual_admin_resources reached
+    WHERE reached.namespace_id = user_grants.resource_namespace_id AND reached.id = user_grants.resource_id)
     OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.writer_sharable_resources())
     OR (user_id = (SELECT authz.user_id())
       AND (resource_kind IN ('organization'::authz.resource_kind, 'folder'::authz.resource_kind, 'project'::authz.resource_kind,
           'ownable'::authz.resource_kind)
-        OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('reader', true)))
+        OR EXISTS (SELECT 1 FROM authz.residual_reader_resources reached
+          WHERE reached.namespace_id = user_grants.resource_namespace_id AND reached.id = user_grants.resource_id))
       AND ((SELECT authz.acting_installation_id()) IS NULL
         OR (organization_namespace_id, organization_id, 'organization'::authz.resource_kind)
           IN (SELECT * FROM authz.capped_kinds('reader'))))
@@ -2192,23 +2263,27 @@ CREATE POLICY user_grants_insert ON user_grants FOR INSERT TO authenticated, bot
   WITH CHECK (user_id IN (SELECT person.id FROM users person)
     AND user_id IS DISTINCT FROM (SELECT authz.user_id())
     AND ((organization_namespace_id, organization_id, resource_kind) IN (SELECT * FROM authz.organization_kinds_with('admin'))
-      OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('admin', true))
+      OR EXISTS (SELECT 1 FROM authz.residual_admin_resources reached
+        WHERE reached.namespace_id = user_grants.resource_namespace_id AND reached.id = user_grants.resource_id)
       OR (role IN ('reader'::authz.role, 'writer'::authz.role)
         AND (resource_namespace_id, resource_id) IN (SELECT * FROM authz.writer_sharable_resources()))));
 CREATE POLICY user_grants_update ON user_grants FOR UPDATE TO authenticated, bot_installation, delegated
   USING (user_id IS DISTINCT FROM (SELECT authz.user_id())
     AND ((organization_namespace_id, organization_id, resource_kind) IN (SELECT * FROM authz.organization_kinds_with('admin'))
-      OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('admin', true))
+      OR EXISTS (SELECT 1 FROM authz.residual_admin_resources reached
+        WHERE reached.namespace_id = user_grants.resource_namespace_id AND reached.id = user_grants.resource_id)
       OR (role IN ('reader'::authz.role, 'writer'::authz.role)
         AND (resource_namespace_id, resource_id) IN (SELECT * FROM authz.writer_sharable_resources()))))
   WITH CHECK (user_id IS DISTINCT FROM (SELECT authz.user_id())
     AND ((organization_namespace_id, organization_id, resource_kind) IN (SELECT * FROM authz.organization_kinds_with('admin'))
-      OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('admin', true))
+      OR EXISTS (SELECT 1 FROM authz.residual_admin_resources reached
+        WHERE reached.namespace_id = user_grants.resource_namespace_id AND reached.id = user_grants.resource_id)
       OR (role IN ('reader'::authz.role, 'writer'::authz.role)
         AND (resource_namespace_id, resource_id) IN (SELECT * FROM authz.writer_sharable_resources()))));
 CREATE POLICY user_grants_delete ON user_grants FOR DELETE TO authenticated, bot_installation, delegated
   USING ((organization_namespace_id, organization_id, resource_kind) IN (SELECT * FROM authz.organization_kinds_with('admin'))
-    OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('admin', true))
+    OR EXISTS (SELECT 1 FROM authz.residual_admin_resources reached
+      WHERE reached.namespace_id = user_grants.resource_namespace_id AND reached.id = user_grants.resource_id)
     OR (role IN ('reader'::authz.role, 'writer'::authz.role)
       AND (resource_namespace_id, resource_id) IN (SELECT * FROM authz.writer_sharable_resources())));
 
@@ -2403,7 +2478,8 @@ CREATE POLICY audit_events_copies ON audit_events AS RESTRICTIVE FOR SELECT TO a
   USING (resource_kind IS NULL
     OR resource_kind IN ('organization'::authz.resource_kind, 'folder'::authz.resource_kind, 'project'::authz.resource_kind,
       'ownable'::authz.resource_kind)
-    OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('reader', true)));
+    OR EXISTS (SELECT 1 FROM authz.residual_reader_resources reached
+      WHERE reached.namespace_id = audit_events.resource_namespace_id AND reached.id = audit_events.resource_id));
 CREATE POLICY installation_permissions_blocked ON installation_permissions AS RESTRICTIVE FOR ALL TO authenticated
   USING (NOT ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.blocking_organizations())))
   WITH CHECK (NOT ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.blocking_organizations())));
@@ -2594,14 +2670,16 @@ CREATE POLICY resources_insert_bot_installation ON resources FOR INSERT TO bot_i
     AND ((kind IN ('folder'::authz.resource_kind, 'project'::authz.resource_kind)
       AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_reaching('admin'))
       AND ((organization_namespace_id, organization_id, parent_kind) IN (SELECT * FROM authz.organization_kinds_with('admin'))
-        OR (parent_namespace_id, parent_id) IN (SELECT * FROM authz.residual_read_resources('admin', true)))
+        OR EXISTS (SELECT 1 FROM authz.residual_admin_resources reached
+          WHERE reached.namespace_id = resources.parent_namespace_id AND reached.id = resources.parent_id))
       AND ((SELECT authz.acting_installation_id()) IS NULL
         OR (organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.capped_kinds('admin'))))
     OR (kind = 'ownable'::authz.resource_kind
       AND archived_at IS NULL AND writers_can_share = FALSE
       AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_reaching('writer'))
       AND ((organization_namespace_id, organization_id, parent_kind) IN (SELECT * FROM authz.organization_kinds_with('writer'))
-        OR (parent_namespace_id, parent_id) IN (SELECT * FROM authz.residual_read_resources('writer', true)))
+        OR EXISTS (SELECT 1 FROM authz.residual_writer_resources reached
+          WHERE reached.namespace_id = resources.parent_namespace_id AND reached.id = resources.parent_id))
             AND created_by_id IS NULL
             AND created_by_installation_namespace_id = (SELECT authz.acting_installation_namespace_id())
             AND created_by_installation_id = (SELECT authz.acting_installation_id())
@@ -3329,8 +3407,10 @@ CREATE POLICY user_grants_own_support ON user_grants FOR SELECT TO delegated
   USING ((user_id = (SELECT authz.user_id())
       AND (resource_kind IN ('organization'::authz.resource_kind, 'folder'::authz.resource_kind, 'project'::authz.resource_kind,
           'ownable'::authz.resource_kind)
-        OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('reader', true))))
-    OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('admin', true))
+        OR EXISTS (SELECT 1 FROM authz.residual_reader_resources reached
+          WHERE reached.namespace_id = user_grants.resource_namespace_id AND reached.id = user_grants.resource_id)))
+    OR EXISTS (SELECT 1 FROM authz.residual_admin_resources reached
+      WHERE reached.namespace_id = user_grants.resource_namespace_id AND reached.id = user_grants.resource_id)
     OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.writer_sharable_resources())
     OR (organization_namespace_id, organization_id, resource_kind) IN (SELECT * FROM authz.organization_kinds_with('admin')));
 CREATE POLICY teams_own_support ON teams FOR SELECT TO delegated
@@ -3694,7 +3774,10 @@ BEGIN
       WHERE ((parent.namespace_id = OLD.parent_namespace_id AND parent.id = OLD.parent_id)
           OR (parent.namespace_id = NEW.parent_namespace_id AND parent.id = NEW.parent_id))
         AND ((parent.organization_namespace_id, parent.organization_id, parent.kind) IN (SELECT * FROM authz.organization_kinds_with(needed))
-          OR (parent.namespace_id, parent.id) IN (SELECT * FROM authz.residual_read_resources(needed, true)))) < 2
+          OR (needed = 'writer'::authz.role AND EXISTS (SELECT 1 FROM authz.residual_writer_resources reached
+            WHERE reached.namespace_id = parent.namespace_id AND reached.id = parent.id))
+          OR (needed = 'admin'::authz.role AND EXISTS (SELECT 1 FROM authz.residual_admin_resources reached
+            WHERE reached.namespace_id = parent.namespace_id AND reached.id = parent.id)))) < 2
   ) THEN
     RAISE EXCEPTION 'resource % may not move to that parent', NEW.id USING ERRCODE = 'insufficient_privilege';
   END IF;
@@ -5797,9 +5880,9 @@ GRANT SELECT, INSERT, DELETE ON resources TO authz_freezer;
 -- A row lock asks for UPDATE on one column.
 GRANT UPDATE (writers_can_share) ON resources TO authz_freezer;
 GRANT SELECT, INSERT ON savepoints, proposals, revisions, submission_decisions TO authz_freezer;
-GRANT SELECT ON grantees TO authz_freezer;
+GRANT SELECT ON grantees, authz.residual_reader_resources, authz.residual_writer_resources, authz.residual_admin_resources TO authz_freezer;
 GRANT INSERT ON grants, user_grants TO authz_freezer;
-GRANT EXECUTE ON FUNCTION authz.organization_kinds_with(authz.role), authz.residual_read_resources(authz.role, BOOLEAN),
+GRANT EXECUTE ON FUNCTION authz.organization_kinds_with(authz.role), authz.residual_reach(authz.role, BOOLEAN),
   authz.granted_resources(authz.role, BOOLEAN), authz.scope_allows(TEXT, authz.list_verb), authz.caller_namespace(), authz.user_id(),
   authz.acting_installation_namespace_id(), authz.acting_installation_id() TO authz_freezer;
 
@@ -5807,7 +5890,12 @@ GRANT EXECUTE ON FUNCTION authz.organization_kinds_with(authz.role), authz.resid
 CREATE FUNCTION authz_private.caller_holds(held public.resources, min_role authz.role) RETURNS BOOLEAN
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT (held.organization_namespace_id, held.organization_id, held.kind) IN (SELECT * FROM authz.organization_kinds_with(min_role))
-    OR (held.namespace_id, held.id) IN (SELECT * FROM authz.residual_read_resources(min_role, true))
+    OR (min_role = 'reader'::authz.role AND EXISTS (SELECT 1 FROM authz.residual_reader_resources reached
+      WHERE reached.namespace_id = held.namespace_id AND reached.id = held.id))
+    OR (min_role = 'writer'::authz.role AND EXISTS (SELECT 1 FROM authz.residual_writer_resources reached
+      WHERE reached.namespace_id = held.namespace_id AND reached.id = held.id))
+    OR (min_role = 'admin'::authz.role AND EXISTS (SELECT 1 FROM authz.residual_admin_resources reached
+      WHERE reached.namespace_id = held.namespace_id AND reached.id = held.id))
 $$;
 
 -- Locks the resource a request names until the transaction ends, so requests on it run one after another.
@@ -5919,7 +6007,8 @@ LANGUAGE sql STABLE SECURITY DEFINER ROWS 1 SET search_path = pg_catalog, pg_tem
   JOIN public.revisions newest ON newest.root_namespace_id = live.namespace_id AND newest.root_id = live.id
   WHERE live.namespace_id = live_namespace_id AND live.id = live_id
     AND ((live.organization_namespace_id, live.organization_id, live.kind) IN (SELECT * FROM authz.organization_kinds_with('reader'))
-      OR (live.namespace_id, live.id) IN (SELECT * FROM authz.residual_read_resources('reader', true)))
+      OR EXISTS (SELECT 1 FROM authz.residual_reader_resources reached
+        WHERE reached.namespace_id = live.namespace_id AND reached.id = live.id))
   ORDER BY newest.number DESC LIMIT 1
 $$;
 
@@ -5939,7 +6028,8 @@ LANGUAGE sql STABLE STRICT SECURITY DEFINER SET search_path = pg_catalog, pg_tem
   ) newest
   WHERE NOT live.archived
     AND ((live.organization_namespace_id, live.organization_id, live.kind) IN (SELECT * FROM authz.organization_kinds_with('reader'))
-      OR (live.namespace_id, live.id) IN (SELECT * FROM authz.residual_read_resources('reader', true)))
+      OR EXISTS (SELECT 1 FROM authz.residual_reader_resources reached
+        WHERE reached.namespace_id = live.namespace_id AND reached.id = live.id))
 $$;
 ALTER FUNCTION authz.newest_revision_of(UUID, UUID) OWNER TO authz_freezer;
 ALTER FUNCTION authz.newest_revisions(UUID[], UUID[]) OWNER TO authz_freezer;
@@ -6047,7 +6137,7 @@ BEGIN
   -- A request that held the lock before may have closed the submission.
   SELECT * INTO named FROM public.proposals proposal WHERE proposal.namespace_id = target_namespace_id AND proposal.id = target_id;
   IF NOT FOUND
-    OR NOT EXISTS (SELECT 1 FROM authz.residual_read_resources('reader', true) readable
+    OR NOT EXISTS (SELECT 1 FROM authz.residual_reader_resources readable
       WHERE readable.namespace_id = named.submission_namespace_id AND readable.id = named.submission_id) THEN
     RAISE EXCEPTION 'no proposal % is readable', target_id USING ERRCODE = 'no_data_found';
   END IF;
@@ -6346,25 +6436,29 @@ GRANT SELECT,
 CREATE POLICY edit_claims_select ON edit_claims FOR SELECT TO authenticated, bot_installation, delegated
   USING (expires_at > (SELECT now())
     AND ((organization_namespace_id, organization_id, resource_kind) IN (SELECT * FROM authz.organization_kinds_with('reader'))
-      OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('reader', true))));
+      OR EXISTS (SELECT 1 FROM authz.residual_reader_resources reached
+        WHERE reached.namespace_id = edit_claims.resource_namespace_id AND reached.id = edit_claims.resource_id)));
 CREATE POLICY edit_claims_insert ON edit_claims FOR INSERT TO authenticated, bot_installation, delegated
   WITH CHECK (namespace_id = (SELECT authz.caller_namespace())
     AND user_id IS NOT DISTINCT FROM (SELECT authz.user_id())
     AND installation_namespace_id IS NOT DISTINCT FROM (SELECT authz.acting_installation_namespace_id())
     AND installation_id IS NOT DISTINCT FROM (SELECT authz.acting_installation_id())
     AND ((organization_namespace_id, organization_id, resource_kind) IN (SELECT * FROM authz.organization_kinds_with('writer'))
-      OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('writer', true))));
+      OR EXISTS (SELECT 1 FROM authz.residual_writer_resources reached
+        WHERE reached.namespace_id = edit_claims.resource_namespace_id AND reached.id = edit_claims.resource_id)));
 CREATE POLICY edit_claims_update ON edit_claims FOR UPDATE TO authenticated, bot_installation, delegated
   USING (user_id IS NOT DISTINCT FROM (SELECT authz.user_id())
     AND installation_namespace_id IS NOT DISTINCT FROM (SELECT authz.acting_installation_namespace_id())
     AND installation_id IS NOT DISTINCT FROM (SELECT authz.acting_installation_id())
     AND ((organization_namespace_id, organization_id, resource_kind) IN (SELECT * FROM authz.organization_kinds_with('writer'))
-      OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('writer', true))))
+      OR EXISTS (SELECT 1 FROM authz.residual_writer_resources reached
+        WHERE reached.namespace_id = edit_claims.resource_namespace_id AND reached.id = edit_claims.resource_id)))
   WITH CHECK (user_id IS NOT DISTINCT FROM (SELECT authz.user_id())
     AND installation_namespace_id IS NOT DISTINCT FROM (SELECT authz.acting_installation_namespace_id())
     AND installation_id IS NOT DISTINCT FROM (SELECT authz.acting_installation_id())
     AND ((organization_namespace_id, organization_id, resource_kind) IN (SELECT * FROM authz.organization_kinds_with('writer'))
-      OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('writer', true))));
+      OR EXISTS (SELECT 1 FROM authz.residual_writer_resources reached
+        WHERE reached.namespace_id = edit_claims.resource_namespace_id AND reached.id = edit_claims.resource_id)));
 CREATE POLICY edit_claims_delete ON edit_claims FOR DELETE TO authenticated, bot_installation, delegated
   USING (user_id IS NOT DISTINCT FROM (SELECT authz.user_id())
     AND installation_namespace_id IS NOT DISTINCT FROM (SELECT authz.acting_installation_namespace_id())
@@ -6542,25 +6636,29 @@ GRANT SELECT,
 CREATE POLICY field_claims_select ON field_claims FOR SELECT TO authenticated, bot_installation, delegated
   USING (expires_at > (SELECT now())
     AND ((organization_namespace_id, organization_id, resource_kind) IN (SELECT * FROM authz.organization_kinds_with('reader'))
-      OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('reader', true))));
+      OR EXISTS (SELECT 1 FROM authz.residual_reader_resources reached
+        WHERE reached.namespace_id = field_claims.resource_namespace_id AND reached.id = field_claims.resource_id)));
 CREATE POLICY field_claims_insert ON field_claims FOR INSERT TO authenticated, bot_installation, delegated
   WITH CHECK (namespace_id = (SELECT authz.caller_namespace())
     AND user_id IS NOT DISTINCT FROM (SELECT authz.user_id())
     AND installation_namespace_id IS NOT DISTINCT FROM (SELECT authz.acting_installation_namespace_id())
     AND installation_id IS NOT DISTINCT FROM (SELECT authz.acting_installation_id())
     AND ((organization_namespace_id, organization_id, resource_kind) IN (SELECT * FROM authz.organization_kinds_with('writer'))
-      OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('writer', true))));
+      OR EXISTS (SELECT 1 FROM authz.residual_writer_resources reached
+        WHERE reached.namespace_id = field_claims.resource_namespace_id AND reached.id = field_claims.resource_id)));
 CREATE POLICY field_claims_update ON field_claims FOR UPDATE TO authenticated, bot_installation, delegated
   USING (user_id IS NOT DISTINCT FROM (SELECT authz.user_id())
     AND installation_namespace_id IS NOT DISTINCT FROM (SELECT authz.acting_installation_namespace_id())
     AND installation_id IS NOT DISTINCT FROM (SELECT authz.acting_installation_id())
     AND ((organization_namespace_id, organization_id, resource_kind) IN (SELECT * FROM authz.organization_kinds_with('writer'))
-      OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('writer', true))))
+      OR EXISTS (SELECT 1 FROM authz.residual_writer_resources reached
+        WHERE reached.namespace_id = field_claims.resource_namespace_id AND reached.id = field_claims.resource_id)))
   WITH CHECK (user_id IS NOT DISTINCT FROM (SELECT authz.user_id())
     AND installation_namespace_id IS NOT DISTINCT FROM (SELECT authz.acting_installation_namespace_id())
     AND installation_id IS NOT DISTINCT FROM (SELECT authz.acting_installation_id())
     AND ((organization_namespace_id, organization_id, resource_kind) IN (SELECT * FROM authz.organization_kinds_with('writer'))
-      OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('writer', true))));
+      OR EXISTS (SELECT 1 FROM authz.residual_writer_resources reached
+        WHERE reached.namespace_id = field_claims.resource_namespace_id AND reached.id = field_claims.resource_id)));
 CREATE POLICY field_claims_delete ON field_claims FOR DELETE TO authenticated, bot_installation, delegated
   USING (user_id IS NOT DISTINCT FROM (SELECT authz.user_id())
     AND installation_namespace_id IS NOT DISTINCT FROM (SELECT authz.acting_installation_namespace_id())
@@ -6709,18 +6807,22 @@ GRANT SELECT,
   ON co_edited_states TO authenticated, bot_installation, delegated;
 CREATE POLICY co_edited_states_select ON co_edited_states FOR SELECT TO authenticated, bot_installation, delegated
   USING ((organization_namespace_id, organization_id, resource_kind) IN (SELECT * FROM authz.organization_kinds_with('writer'))
-      OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('writer', true)));
+      OR EXISTS (SELECT 1 FROM authz.residual_writer_resources reached
+        WHERE reached.namespace_id = co_edited_states.resource_namespace_id AND reached.id = co_edited_states.resource_id));
 CREATE POLICY co_edited_states_insert ON co_edited_states FOR INSERT TO authenticated, bot_installation, delegated
   WITH CHECK (resource_kind IN ('ownable'::authz.resource_kind, 'fork'::authz.resource_kind)
     AND ((organization_namespace_id, organization_id, resource_kind) IN (SELECT * FROM authz.organization_kinds_with('writer'))
-      OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('writer', true))));
+      OR EXISTS (SELECT 1 FROM authz.residual_writer_resources reached
+        WHERE reached.namespace_id = co_edited_states.resource_namespace_id AND reached.id = co_edited_states.resource_id)));
 CREATE POLICY co_edited_states_update ON co_edited_states FOR UPDATE TO authenticated, bot_installation, delegated
   USING (resource_kind IN ('ownable'::authz.resource_kind, 'fork'::authz.resource_kind)
     AND ((organization_namespace_id, organization_id, resource_kind) IN (SELECT * FROM authz.organization_kinds_with('writer'))
-      OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('writer', true))))
+      OR EXISTS (SELECT 1 FROM authz.residual_writer_resources reached
+        WHERE reached.namespace_id = co_edited_states.resource_namespace_id AND reached.id = co_edited_states.resource_id)))
   WITH CHECK (resource_kind IN ('ownable'::authz.resource_kind, 'fork'::authz.resource_kind)
     AND ((organization_namespace_id, organization_id, resource_kind) IN (SELECT * FROM authz.organization_kinds_with('writer'))
-      OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('writer', true))));
+      OR EXISTS (SELECT 1 FROM authz.residual_writer_resources reached
+        WHERE reached.namespace_id = co_edited_states.resource_namespace_id AND reached.id = co_edited_states.resource_id)));
 
 CREATE POLICY co_edited_states_blocked ON co_edited_states AS RESTRICTIVE FOR ALL TO authenticated, bot_installation, delegated
   USING (NOT ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.blocking_organizations())))

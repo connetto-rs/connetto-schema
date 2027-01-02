@@ -1218,12 +1218,14 @@ CREATE POLICY connetto_file_attachments_select ON connetto_file_attachments FOR 
   USING ((resource_namespace_id, resource_id) IN (SELECT resource.namespace_id, resource.id FROM resources resource));
 CREATE POLICY connetto_file_attachments_insert ON connetto_file_attachments FOR INSERT TO anon, authenticated, bot_installation, delegated
   WITH CHECK (((organization_namespace_id, organization_id, resource_kind) IN (SELECT * FROM authz.organization_kinds_with('writer'))
-      OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('writer', true)))
+      OR EXISTS (SELECT 1 FROM authz.residual_writer_resources reached
+        WHERE reached.namespace_id = connetto_file_attachments.resource_namespace_id AND reached.id = connetto_file_attachments.resource_id))
     AND attached_by_user_id IS NOT DISTINCT FROM (SELECT authz.user_id())
     AND (attached_by_key IS NULL OR attached_by_key IN (SELECT principal_key.id FROM connetto_file_principal_keys principal_key)));
 CREATE POLICY connetto_file_attachments_delete ON connetto_file_attachments FOR DELETE TO anon, authenticated, bot_installation, delegated
   USING ((organization_namespace_id, organization_id, resource_kind) IN (SELECT * FROM authz.organization_kinds_with('writer'))
-    OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('writer', true)));
+    OR EXISTS (SELECT 1 FROM authz.residual_writer_resources reached
+      WHERE reached.namespace_id = connetto_file_attachments.resource_namespace_id AND reached.id = connetto_file_attachments.resource_id));
 
 -- Callers read the state of their own uploads and of each upload whose uploader attached the file to a resource they read.
 GRANT SELECT (id, file_id, total_len, committed, lost, created_at) ON connetto_file_manifests

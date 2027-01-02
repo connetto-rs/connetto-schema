@@ -310,7 +310,10 @@ BEGIN
       WHERE ((parent.namespace_id = OLD.parent_namespace_id AND parent.id = OLD.parent_id)
           OR (parent.namespace_id = NEW.parent_namespace_id AND parent.id = NEW.parent_id))
         AND ((parent.organization_namespace_id, parent.organization_id, parent.kind) IN (SELECT * FROM authz.organization_kinds_with(needed))
-          OR (parent.namespace_id, parent.id) IN (SELECT * FROM authz.residual_read_resources(needed, true)))) < 2
+          OR (needed = 'writer'::authz.role AND EXISTS (SELECT 1 FROM authz.residual_writer_resources reached
+            WHERE reached.namespace_id = parent.namespace_id AND reached.id = parent.id))
+          OR (needed = 'admin'::authz.role AND EXISTS (SELECT 1 FROM authz.residual_admin_resources reached
+            WHERE reached.namespace_id = parent.namespace_id AND reached.id = parent.id)))) < 2
   ) THEN
     RAISE EXCEPTION 'resource % may not move to that parent', NEW.id USING ERRCODE = 'insufficient_privilege';
   END IF;

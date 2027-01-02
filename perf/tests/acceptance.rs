@@ -887,7 +887,7 @@ fn resources_select_before_pr_37_fails_naming_its_policy_and_helper() {
           WHERE (resource.organization_namespace_id, resource.organization_id, resource.kind)
             IN (SELECT * FROM authz_private.organization_kinds_with(authz.caller_kind(), min_role))
           UNION
-          SELECT * FROM authz_private.residual_read_resources(authz.caller_kind(), min_role, true)
+          SELECT * FROM authz.residual_reader_resources
         $$;
         ALTER FUNCTION authz.resources_with(authz.role) OWNER TO authz_owner;
         GRANT EXECUTE ON FUNCTION authz.resources_with(authz.role) TO authenticated, anon, bot_installation, delegated, authz_writer;
@@ -918,13 +918,33 @@ fn resources_select_before_pr_37_fails_naming_its_policy_and_helper() {
 }
 
 #[test]
+fn a_point_read_listing_the_residual_view_scans_and_one_probing_it_does_not() {
+    const MEMBER_POINT: &str = "-- persona: member\n-- class: point read\nSELECT namespace_id, id, kind FROM resources WHERE namespace_id = {ownable_namespace} AND id = {ownable}\n";
+    let _loading = loading();
+    // Under `OR` the planner cannot join the set by key, so `IN` builds all of it.
+    let listing = "ALTER POLICY resources_select ON resources
+      USING ((organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.organization_kinds_with('reader'))
+        OR (namespace_id, id) IN (SELECT * FROM authz.residual_reader_resources))";
+    let scans = |prefix: &str, prepare: &str| {
+        let report = check_large(prefix, prepare, &[("point", MEMBER_POINT)], 1_000.0);
+        broken(
+            finding(&report, "known query point (reachable)"),
+            Assertion::NoSequentialScan,
+            "public.resources",
+        )
+    };
+    assert!(scans("perf_residual_listed", listing));
+    assert!(!scans("perf_residual_probed", ""));
+}
+
+#[test]
 fn a_session_helper_unwrapped_in_a_row_filter_fails_and_passes_wrapped() {
     let _loading = loading();
     let unwrap = "DO $unwrap$
       DECLARE
         wrapped CONSTANT TEXT := '(SELECT authz.acting_installation_id()) IS NULL';
         kinds TEXT := pg_get_functiondef('authz_private.organization_kinds_with(text, authz.role)'::regprocedure);
-        residual TEXT := pg_get_functiondef('authz_private.residual_live_resources(text, authz.role, boolean)'::regprocedure);
+        residual TEXT := pg_get_functiondef('authz_private.residual_reach(text, authz.role, boolean)'::regprocedure);
       BEGIN
         ASSERT strpos(kinds, wrapped) > 0 AND strpos(residual, wrapped) > 0, 'the fixture must unwrap a session helper';
         EXECUTE replace(kinds, wrapped, 'authz.acting_installation_id() IS NULL');
@@ -1080,7 +1100,8 @@ fn a_view_scanning_every_resource_fails_and_an_index_driven_one_passes() {
               SELECT namespace_id, id FROM resources
               WHERE {condition}
                 AND ((organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.organization_kinds_with('reader'))
-                  OR (namespace_id, id) IN (SELECT * FROM authz.residual_read_resources('reader', true)));
+                  OR EXISTS (SELECT 1 FROM authz.residual_reader_resources reached
+                    WHERE reached.namespace_id = resources.namespace_id AND reached.id = resources.id));
             GRANT SELECT ON readable_resources TO authenticated"
         )
     };
@@ -1102,10 +1123,7 @@ fn a_view_scanning_every_resource_fails_and_an_index_driven_one_passes() {
         "perf_view_driven",
         &view(
             "NOT archived
-                AND ((organization_namespace_id = ANY (ARRAY(SELECT organization.namespace_id FROM authz.organization_kinds_with('reader') organization))
-                    AND organization_id = ANY (ARRAY(SELECT organization.id FROM authz.organization_kinds_with('reader') organization)))
-                  OR (namespace_id = ANY (ARRAY(SELECT residual.namespace_id FROM authz.residual_read_resources('reader', true) residual))
-                    AND id = ANY (ARRAY(SELECT residual.id FROM authz.residual_read_resources('reader', true) residual))))",
+                AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.resource_organizations('reader'))",
         ),
         &[("readable", READABLE)],
     );
@@ -1135,7 +1153,7 @@ fn organizations_reaching_building_the_residual_closure_fails_and_reading_grant_
           )
           UNION
           SELECT resource.organization_namespace_id, resource.organization_id FROM public.resources resource
-          WHERE (resource.namespace_id, resource.id) IN (SELECT * FROM authz_private.residual_read_resources(caller_kind, min_role, true))
+          WHERE (resource.namespace_id, resource.id) IN (SELECT * FROM authz.residual_reader_resources)
         $$";
     let source = "known query organization (reachable)";
     let walked = check(
@@ -1203,7 +1221,7 @@ fn residual_reads_walking_an_array_fail_and_hashed_ones_pass() {
           AND (organization_namespace_id, organization_id) IN (SELECT * FROM authz.organizations_with('reader'))
           AND ((SELECT authz.acting_installation_id()) IS NULL
             OR (organization_namespace_id, organization_id, kind) IN (SELECT * FROM authz.capped_kinds('reader'))))
-        OR ROW(namespace_id, id) = ANY (ARRAY(SELECT ROW(namespace_id, id) FROM authz.residual_read_resources('reader', true)))
+        OR ROW(namespace_id, id) = ANY (ARRAY(SELECT ROW(namespace_id, id) FROM authz.residual_reader_resources))
         OR ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.founded_organizations())
           AND (SELECT authz.acting_installation_id()) IS NULL))";
     let source = "known query list (single)";

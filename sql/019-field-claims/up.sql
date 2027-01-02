@@ -138,25 +138,29 @@ GRANT SELECT,
 CREATE POLICY field_claims_select ON field_claims FOR SELECT TO authenticated, bot_installation, delegated
   USING (expires_at > (SELECT now())
     AND ((organization_namespace_id, organization_id, resource_kind) IN (SELECT * FROM authz.organization_kinds_with('reader'))
-      OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('reader', true))));
+      OR EXISTS (SELECT 1 FROM authz.residual_reader_resources reached
+        WHERE reached.namespace_id = field_claims.resource_namespace_id AND reached.id = field_claims.resource_id)));
 CREATE POLICY field_claims_insert ON field_claims FOR INSERT TO authenticated, bot_installation, delegated
   WITH CHECK (namespace_id = (SELECT authz.caller_namespace())
     AND user_id IS NOT DISTINCT FROM (SELECT authz.user_id())
     AND installation_namespace_id IS NOT DISTINCT FROM (SELECT authz.acting_installation_namespace_id())
     AND installation_id IS NOT DISTINCT FROM (SELECT authz.acting_installation_id())
     AND ((organization_namespace_id, organization_id, resource_kind) IN (SELECT * FROM authz.organization_kinds_with('writer'))
-      OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('writer', true))));
+      OR EXISTS (SELECT 1 FROM authz.residual_writer_resources reached
+        WHERE reached.namespace_id = field_claims.resource_namespace_id AND reached.id = field_claims.resource_id)));
 CREATE POLICY field_claims_update ON field_claims FOR UPDATE TO authenticated, bot_installation, delegated
   USING (user_id IS NOT DISTINCT FROM (SELECT authz.user_id())
     AND installation_namespace_id IS NOT DISTINCT FROM (SELECT authz.acting_installation_namespace_id())
     AND installation_id IS NOT DISTINCT FROM (SELECT authz.acting_installation_id())
     AND ((organization_namespace_id, organization_id, resource_kind) IN (SELECT * FROM authz.organization_kinds_with('writer'))
-      OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('writer', true))))
+      OR EXISTS (SELECT 1 FROM authz.residual_writer_resources reached
+        WHERE reached.namespace_id = field_claims.resource_namespace_id AND reached.id = field_claims.resource_id)))
   WITH CHECK (user_id IS NOT DISTINCT FROM (SELECT authz.user_id())
     AND installation_namespace_id IS NOT DISTINCT FROM (SELECT authz.acting_installation_namespace_id())
     AND installation_id IS NOT DISTINCT FROM (SELECT authz.acting_installation_id())
     AND ((organization_namespace_id, organization_id, resource_kind) IN (SELECT * FROM authz.organization_kinds_with('writer'))
-      OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('writer', true))));
+      OR EXISTS (SELECT 1 FROM authz.residual_writer_resources reached
+        WHERE reached.namespace_id = field_claims.resource_namespace_id AND reached.id = field_claims.resource_id)));
 CREATE POLICY field_claims_delete ON field_claims FOR DELETE TO authenticated, bot_installation, delegated
   USING (user_id IS NOT DISTINCT FROM (SELECT authz.user_id())
     AND installation_namespace_id IS NOT DISTINCT FROM (SELECT authz.acting_installation_namespace_id())

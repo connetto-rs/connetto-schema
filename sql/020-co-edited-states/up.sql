@@ -85,18 +85,22 @@ GRANT SELECT,
   ON co_edited_states TO authenticated, bot_installation, delegated;
 CREATE POLICY co_edited_states_select ON co_edited_states FOR SELECT TO authenticated, bot_installation, delegated
   USING ((organization_namespace_id, organization_id, resource_kind) IN (SELECT * FROM authz.organization_kinds_with('writer'))
-      OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('writer', true)));
+      OR EXISTS (SELECT 1 FROM authz.residual_writer_resources reached
+        WHERE reached.namespace_id = co_edited_states.resource_namespace_id AND reached.id = co_edited_states.resource_id));
 CREATE POLICY co_edited_states_insert ON co_edited_states FOR INSERT TO authenticated, bot_installation, delegated
   WITH CHECK (resource_kind IN ('ownable'::authz.resource_kind, 'fork'::authz.resource_kind)
     AND ((organization_namespace_id, organization_id, resource_kind) IN (SELECT * FROM authz.organization_kinds_with('writer'))
-      OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('writer', true))));
+      OR EXISTS (SELECT 1 FROM authz.residual_writer_resources reached
+        WHERE reached.namespace_id = co_edited_states.resource_namespace_id AND reached.id = co_edited_states.resource_id)));
 CREATE POLICY co_edited_states_update ON co_edited_states FOR UPDATE TO authenticated, bot_installation, delegated
   USING (resource_kind IN ('ownable'::authz.resource_kind, 'fork'::authz.resource_kind)
     AND ((organization_namespace_id, organization_id, resource_kind) IN (SELECT * FROM authz.organization_kinds_with('writer'))
-      OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('writer', true))))
+      OR EXISTS (SELECT 1 FROM authz.residual_writer_resources reached
+        WHERE reached.namespace_id = co_edited_states.resource_namespace_id AND reached.id = co_edited_states.resource_id)))
   WITH CHECK (resource_kind IN ('ownable'::authz.resource_kind, 'fork'::authz.resource_kind)
     AND ((organization_namespace_id, organization_id, resource_kind) IN (SELECT * FROM authz.organization_kinds_with('writer'))
-      OR (resource_namespace_id, resource_id) IN (SELECT * FROM authz.residual_read_resources('writer', true))));
+      OR EXISTS (SELECT 1 FROM authz.residual_writer_resources reached
+        WHERE reached.namespace_id = co_edited_states.resource_namespace_id AND reached.id = co_edited_states.resource_id)));
 
 CREATE POLICY co_edited_states_blocked ON co_edited_states AS RESTRICTIVE FOR ALL TO authenticated, bot_installation, delegated
   USING (NOT ((organization_namespace_id, organization_id) IN (SELECT * FROM authz.blocking_organizations())))

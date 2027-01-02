@@ -1534,48 +1534,11 @@ fn record(root: &RootModel, member: &Member) -> String {
     }
 }
 
-fn refresh(out: &mut String, request: &Request<'_>) {
+/// Writes the function that finishes the refresh of a fork.
+fn close_refresh(out: &mut String, request: &Request<'_>) {
     let name = &request.root.name.1;
-    let live = request.root.live.each_ref().map(|column| ident(column));
-    let copy = request.function("copy_");
-    let open = request.function("open_refresh_");
-    let scopes = request.require_scopes(&["read", "propose"]);
-    let row = request.require_row("fork.namespace_id", "fork.id", "fork");
-    push!(
-        out,
-        "\n-- Locks a fork of {name} the caller writes, freezes its live row into a new savepoint, and answers that savepoint
--- and the one before it.
-CREATE FUNCTION {open}(fork_namespace_id UUID, fork_id UUID)
-RETURNS TABLE (theirs_namespace_id UUID, theirs_id UUID, base_namespace_id UUID, base_id UUID)
-LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
-DECLARE
-  fork public.resources := authz_private.lock_resource(fork_namespace_id, fork_id, 'fork'::authz.resource_kind, 'writer'::authz.role, FALSE);
-  live RECORD;
-  created public.resources;
-BEGIN
-{scopes}
-{row}{conflicts}{states}
-  SELECT root.{} AS namespace_id, root.{} AS id INTO STRICT live
-  FROM {} root WHERE root.{} = fork.namespace_id AND root.{} = fork.id;
-  created := authz_private.create_savepoint(fork);
-  PERFORM {copy}(live.namespace_id, live.id, created.namespace_id, created.id, created.kind, FALSE);
-  RETURN QUERY SELECT created.namespace_id, created.id, earlier.namespace_id, earlier.id FROM public.savepoints earlier
-  WHERE earlier.fork_namespace_id = fork.namespace_id AND earlier.fork_id = fork.id
-    AND (earlier.namespace_id, earlier.id) <> (created.namespace_id, created.id)
-  ORDER BY earlier.number DESC LIMIT 1;
-END
-$$;",
-        live[0],
-        live[1],
-        request.table,
-        request.key[0],
-        request.key[1],
-        conflicts = request.refuse_conflicts(),
-        states = states::lock(request.root, "fork.namespace_id", "fork.id"),
-    );
-    request.own(out, &open, "UUID, UUID");
-
     let close = request.function("close_refresh_");
+    let row = request.require_row("fork.namespace_id", "fork.id", "fork");
     let recorded: Vec<String> = request
         .root
         .members
@@ -1619,7 +1582,52 @@ $$;",
         },
     );
     request.own(out, &close, "UUID, UUID");
+}
 
+fn refresh(out: &mut String, request: &Request<'_>) {
+    let name = &request.root.name.1;
+    let live = request.root.live.each_ref().map(|column| ident(column));
+    let copy = request.function("copy_");
+    let open = request.function("open_refresh_");
+    let scopes = request.require_scopes(&["read", "propose"]);
+    let row = request.require_row("fork.namespace_id", "fork.id", "fork");
+    push!(
+        out,
+        "\n-- Locks a fork of {name} the caller writes, freezes its live row into a new savepoint, and answers that savepoint
+-- and the one before it.
+CREATE FUNCTION {open}(fork_namespace_id UUID, fork_id UUID)
+RETURNS TABLE (theirs_namespace_id UUID, theirs_id UUID, base_namespace_id UUID, base_id UUID)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  fork public.resources := authz_private.lock_resource(fork_namespace_id, fork_id, 'fork'::authz.resource_kind, 'writer'::authz.role, FALSE);
+  live RECORD;
+  created public.resources;
+BEGIN
+{scopes}
+{row}{conflicts}{states}
+  SELECT root.{} AS namespace_id, root.{} AS id INTO STRICT live
+  FROM {} root WHERE root.{} = fork.namespace_id AND root.{} = fork.id;
+  created := authz_private.create_savepoint(fork);
+  PERFORM {copy}(live.namespace_id, live.id, created.namespace_id, created.id, created.kind, FALSE);
+  RETURN QUERY SELECT created.namespace_id, created.id, earlier.namespace_id, earlier.id FROM public.savepoints earlier
+  WHERE earlier.fork_namespace_id = fork.namespace_id AND earlier.fork_id = fork.id
+    AND (earlier.namespace_id, earlier.id) <> (created.namespace_id, created.id)
+  ORDER BY earlier.number DESC LIMIT 1;
+END
+$$;",
+        live[0],
+        live[1],
+        request.table,
+        request.key[0],
+        request.key[1],
+        conflicts = request.refuse_conflicts(),
+        states = states::lock(request.root, "fork.namespace_id", "fork.id"),
+    );
+    request.own(out, &open, "UUID, UUID");
+
+    close_refresh(out, request);
+
+    let close = request.function("close_refresh_");
     let function = request.function("refresh_");
     push!(
         out,

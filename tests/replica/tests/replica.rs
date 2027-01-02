@@ -201,6 +201,7 @@ const UNREAD_TABLES: &[&str] = &[
     "connetto_courier_notices",
     "connetto_durable_failures",
     "connetto_durable_instances",
+    "connetto_durable_notified_changes",
     "connetto_durable_receipts",
     "connetto_durable_retirements",
     "connetto_durable_unread_changes",

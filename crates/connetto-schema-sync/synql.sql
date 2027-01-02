@@ -471,6 +471,20 @@ COMMENT ON COLUMN connetto_durable_unread_changes.instance IS 'Engine instance i
 COMMENT ON COLUMN connetto_durable_unread_changes.commit_lsn IS 'Commit position of the change.';
 COMMENT ON COLUMN connetto_durable_unread_changes.xid IS 'Transaction identifier of the change.';
 
+CREATE TABLE connetto_durable_notified_changes (
+  major BIGINT NOT NULL CHECK (major > 0),
+  instance BIGINT NOT NULL,
+  notified_lsn BIGINT NOT NULL,
+  notified_xid BIGINT NOT NULL,
+  PRIMARY KEY (major, instance),
+  FOREIGN KEY (major, instance) REFERENCES connetto_durable_unread_changes (major, instance) ON DELETE CASCADE
+) PARTITION BY LIST (major);
+COMMENT ON TABLE connetto_durable_notified_changes IS 'Newest change of each unread waking query whose wake the server handed to its push senders.';
+COMMENT ON COLUMN connetto_durable_notified_changes.major IS 'Schema major whose server handed over the wake.';
+COMMENT ON COLUMN connetto_durable_notified_changes.instance IS 'Engine instance identifier.';
+COMMENT ON COLUMN connetto_durable_notified_changes.notified_lsn IS 'Commit position of the notified change.';
+COMMENT ON COLUMN connetto_durable_notified_changes.notified_xid IS 'Transaction identifier of the notified change.';
+
 CREATE TABLE connetto_durable_failures (
   major BIGINT NOT NULL CHECK (major > 0),
   instance BIGINT NOT NULL,
@@ -500,6 +514,7 @@ ALTER TABLE connetto_durable_receipts OWNER TO connetto_layer_owner;
 ALTER TABLE connetto_durable_instances OWNER TO connetto_layer_owner;
 ALTER TABLE connetto_durable_retirements OWNER TO connetto_layer_owner;
 ALTER TABLE connetto_durable_unread_changes OWNER TO connetto_layer_owner;
+ALTER TABLE connetto_durable_notified_changes OWNER TO connetto_layer_owner;
 ALTER TABLE connetto_durable_failures OWNER TO connetto_layer_owner;
 ALTER TABLE connetto_oplog_entries ENABLE ROW LEVEL SECURITY;
 ALTER TABLE connetto_oplog_entries FORCE ROW LEVEL SECURITY;
@@ -519,11 +534,14 @@ ALTER TABLE connetto_durable_retirements ENABLE ROW LEVEL SECURITY;
 ALTER TABLE connetto_durable_retirements FORCE ROW LEVEL SECURITY;
 ALTER TABLE connetto_durable_unread_changes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE connetto_durable_unread_changes FORCE ROW LEVEL SECURITY;
+ALTER TABLE connetto_durable_notified_changes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE connetto_durable_notified_changes FORCE ROW LEVEL SECURITY;
 ALTER TABLE connetto_durable_failures ENABLE ROW LEVEL SECURITY;
 ALTER TABLE connetto_durable_failures FORCE ROW LEVEL SECURITY;
 
 REVOKE ALL ON TABLE connetto_oplog_entries, connetto_oplog_commits, connetto_oplog_xids, connetto_oplog_refusals, connetto_oplog_rules,
-  connetto_durable_receipts, connetto_durable_instances, connetto_durable_retirements, connetto_durable_unread_changes, connetto_durable_failures
+  connetto_durable_receipts, connetto_durable_instances, connetto_durable_retirements, connetto_durable_unread_changes, connetto_durable_notified_changes,
+  connetto_durable_failures
   FROM PUBLIC, anon, authenticated, bot, bot_installation, delegated, authz_owner, authz_writer, identity_writer, app_registrar,
   account_service, enrolment_service, account_auditor, abuse_service, connetto_sync_service, connetto_log_service, connetto_file_service;
 GRANT SELECT, INSERT (major, commit_lsn, xid, ordinal, table_name, op, pk, is_tombstone, event, payload), DELETE
@@ -538,6 +556,7 @@ GRANT SELECT, INSERT (major, instance, owner, name, query, binds, alert, tables)
   ON connetto_durable_instances TO connetto_log_service;
 GRANT SELECT, INSERT (major, instance, cause), UPDATE (cause) ON connetto_durable_retirements TO connetto_log_service;
 GRANT SELECT, INSERT, UPDATE (commit_lsn, xid), DELETE ON connetto_durable_unread_changes TO connetto_log_service;
+GRANT SELECT, INSERT, UPDATE (notified_lsn, notified_xid) ON connetto_durable_notified_changes TO connetto_log_service;
 GRANT SELECT, INSERT, DELETE ON connetto_durable_failures TO connetto_log_service;
 CREATE POLICY connetto_oplog_entries_log_service ON connetto_oplog_entries TO connetto_log_service USING (true) WITH CHECK (true);
 CREATE POLICY connetto_oplog_commits_log_service ON connetto_oplog_commits TO connetto_log_service USING (true) WITH CHECK (true);
@@ -548,6 +567,7 @@ CREATE POLICY connetto_durable_receipts_log_service ON connetto_durable_receipts
 CREATE POLICY connetto_durable_instances_log_service ON connetto_durable_instances TO connetto_log_service USING (true) WITH CHECK (true);
 CREATE POLICY connetto_durable_retirements_log_service ON connetto_durable_retirements TO connetto_log_service USING (true) WITH CHECK (true);
 CREATE POLICY connetto_durable_unread_changes_log_service ON connetto_durable_unread_changes TO connetto_log_service USING (true) WITH CHECK (true);
+CREATE POLICY connetto_durable_notified_changes_log_service ON connetto_durable_notified_changes TO connetto_log_service USING (true) WITH CHECK (true);
 CREATE POLICY connetto_durable_failures_log_service ON connetto_durable_failures TO connetto_log_service USING (true) WITH CHECK (true);
 
 -- Stamps a waking query's retirement time with the database clock.
@@ -958,6 +978,28 @@ CREATE POLICY connetto_durable_unread_changes_bot_block ON connetto_durable_unre
   USING ((SELECT authz.app_unblocked())) WITH CHECK ((SELECT authz.app_unblocked()));
 
 CREATE POLICY connetto_durable_unread_changes_delegated_consent ON connetto_durable_unread_changes AS RESTRICTIVE FOR ALL TO delegated
+  USING ((SELECT authz.has_live_consent())) WITH CHECK ((SELECT authz.has_live_consent()));
+
+CREATE POLICY connetto_durable_notified_changes_platform_user_block ON connetto_durable_notified_changes AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked())) WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY connetto_durable_notified_changes_bot_read ON connetto_durable_notified_changes AS RESTRICTIVE FOR SELECT TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_durable_notified_changes', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_durable_notified_changes_bot_insert ON connetto_durable_notified_changes AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
+  WITH CHECK ((SELECT authz.list_allows('connetto_durable_notified_changes', 'insert'::authz.list_verb)));
+
+CREATE POLICY connetto_durable_notified_changes_bot_update ON connetto_durable_notified_changes AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_durable_notified_changes', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_durable_notified_changes', 'read'::authz.list_verb)))
+  WITH CHECK ((SELECT authz.list_allows('connetto_durable_notified_changes', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_durable_notified_changes', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_durable_notified_changes_bot_delete ON connetto_durable_notified_changes AS RESTRICTIVE FOR DELETE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_durable_notified_changes', 'delete'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_durable_notified_changes', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_durable_notified_changes_bot_block ON connetto_durable_notified_changes AS RESTRICTIVE FOR ALL TO bot, bot_installation, delegated
+  USING ((SELECT authz.app_unblocked())) WITH CHECK ((SELECT authz.app_unblocked()));
+
+CREATE POLICY connetto_durable_notified_changes_delegated_consent ON connetto_durable_notified_changes AS RESTRICTIVE FOR ALL TO delegated
   USING ((SELECT authz.has_live_consent())) WITH CHECK ((SELECT authz.has_live_consent()));
 
 CREATE POLICY connetto_durable_failures_platform_user_block ON connetto_durable_failures AS RESTRICTIVE FOR ALL TO authenticated, delegated

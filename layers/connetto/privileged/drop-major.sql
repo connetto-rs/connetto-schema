@@ -50,6 +50,13 @@ ALTER TABLE public.connetto_durable_retirements DETACH PARTITION public.:"partit
 DROP TABLE public.:"partition";
 \endif
 
+\set partition connetto_durable_notified_changes_ :major
+SELECT to_regclass('public.' || :'partition') IS NOT NULL AS present \gset
+\if :present
+ALTER TABLE public.connetto_durable_notified_changes DETACH PARTITION public.:"partition";
+DROP TABLE public.:"partition";
+\endif
+
 \set partition connetto_durable_unread_changes_ :major
 SELECT to_regclass('public.' || :'partition') IS NOT NULL AS present \gset
 \if :present

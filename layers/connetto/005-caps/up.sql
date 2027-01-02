@@ -394,6 +394,28 @@ CREATE POLICY connetto_durable_unread_changes_bot_block ON connetto_durable_unre
 CREATE POLICY connetto_durable_unread_changes_delegated_consent ON connetto_durable_unread_changes AS RESTRICTIVE FOR ALL TO delegated
   USING ((SELECT authz.has_live_consent())) WITH CHECK ((SELECT authz.has_live_consent()));
 
+CREATE POLICY connetto_durable_notified_changes_platform_user_block ON connetto_durable_notified_changes AS RESTRICTIVE FOR ALL TO authenticated, delegated
+  USING ((SELECT authz.user_unblocked())) WITH CHECK ((SELECT authz.user_unblocked()));
+
+CREATE POLICY connetto_durable_notified_changes_bot_read ON connetto_durable_notified_changes AS RESTRICTIVE FOR SELECT TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_durable_notified_changes', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_durable_notified_changes_bot_insert ON connetto_durable_notified_changes AS RESTRICTIVE FOR INSERT TO bot, bot_installation, delegated
+  WITH CHECK ((SELECT authz.list_allows('connetto_durable_notified_changes', 'insert'::authz.list_verb)));
+
+CREATE POLICY connetto_durable_notified_changes_bot_update ON connetto_durable_notified_changes AS RESTRICTIVE FOR UPDATE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_durable_notified_changes', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_durable_notified_changes', 'read'::authz.list_verb)))
+  WITH CHECK ((SELECT authz.list_allows('connetto_durable_notified_changes', 'update'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_durable_notified_changes', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_durable_notified_changes_bot_delete ON connetto_durable_notified_changes AS RESTRICTIVE FOR DELETE TO bot, bot_installation, delegated
+  USING ((SELECT authz.list_allows('connetto_durable_notified_changes', 'delete'::authz.list_verb)) AND (SELECT authz.list_allows('connetto_durable_notified_changes', 'read'::authz.list_verb)));
+
+CREATE POLICY connetto_durable_notified_changes_bot_block ON connetto_durable_notified_changes AS RESTRICTIVE FOR ALL TO bot, bot_installation, delegated
+  USING ((SELECT authz.app_unblocked())) WITH CHECK ((SELECT authz.app_unblocked()));
+
+CREATE POLICY connetto_durable_notified_changes_delegated_consent ON connetto_durable_notified_changes AS RESTRICTIVE FOR ALL TO delegated
+  USING ((SELECT authz.has_live_consent())) WITH CHECK ((SELECT authz.has_live_consent()));
+
 CREATE POLICY connetto_durable_failures_platform_user_block ON connetto_durable_failures AS RESTRICTIVE FOR ALL TO authenticated, delegated
   USING ((SELECT authz.user_unblocked())) WITH CHECK ((SELECT authz.user_unblocked()));
 

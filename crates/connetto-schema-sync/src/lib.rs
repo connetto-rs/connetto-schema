@@ -1291,6 +1291,221 @@ pub mod connetto_durable_instances_model {
 #[cfg(feature = "models")]
 pub use connetto_durable_instances_model::*;
 #[cfg(feature = "models")]
+pub mod connetto_durable_notified_changes_model {
+    #[derive(Copy, Clone, Default, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    #[derive(
+        ::diesel::Queryable,
+        ::diesel::Selectable,
+        ::diesel::Identifiable,
+        ::diesel_builders::prelude::TableModel
+    )]
+    ///Newest change of each unread waking query whose wake the server handed to its push senders.
+    #[table_model(
+        ancestors(
+            connetto_schema_sync::connetto_durable_instances,
+            connetto_schema_sync::connetto_durable_unread_changes
+        )
+    )]
+    #[table_model(error = ::validation_errors::ValidationError)]
+    #[diesel(primary_key(major, instance))]
+    #[table_model(
+        foreign_key(
+            (major, instance),
+            (
+                ::connetto_schema_sync::connetto_durable_unread_changes::major,
+                ::connetto_schema_sync::connetto_durable_unread_changes::instance
+            )
+        )
+    )]
+    #[diesel(table_name = connetto_durable_notified_changes)]
+    pub struct ConnettoDurableNotifiedChange {
+        ///Schema major whose server handed over the wake.
+        major: i64,
+        ///Engine instance identifier.
+        #[infallible]
+        instance: i64,
+        ///Commit position of the notified change.
+        #[infallible]
+        notified_lsn: i64,
+        ///Transaction identifier of the notified change.
+        #[infallible]
+        notified_xid: i64,
+    }
+    impl ::diesel_builders::ValidateColumn<connetto_durable_notified_changes::major>
+    for <connetto_durable_notified_changes::table as ::diesel_builders::TableExt>::NewValues {
+        type Error = ::validation_errors::ValidationError;
+        #[inline]
+        fn validate_column(major: &i64) -> Result<(), Self::Error> {
+            use diesel::Column;
+            if major <= &0i64 {
+                return Err(
+                    ::validation_errors::ValidationError::strictly_greater_than_value(
+                        <crate::connetto_durable_notified_changes::table as ::diesel_builders::TableExt>::TABLE_NAME,
+                        crate::connetto_durable_notified_changes::major::NAME,
+                        0f64,
+                    ),
+                );
+            }
+            Ok(())
+        }
+    }
+    impl ::diesel_builders::GetColumn<
+        connetto_schema_sync::connetto_durable_instances::major,
+    > for ConnettoDurableNotifiedChange {
+        fn get_column_ref(
+            &self,
+        ) -> &<connetto_durable_notified_changes::major as ::diesel_builders::ColumnTyped>::ColumnType {
+            &self.major
+        }
+    }
+    impl ::diesel_builders::GetColumn<
+        connetto_schema_sync::connetto_durable_instances::instance,
+    > for ConnettoDurableNotifiedChange {
+        fn get_column_ref(
+            &self,
+        ) -> &<connetto_durable_notified_changes::instance as ::diesel_builders::ColumnTyped>::ColumnType {
+            &self.instance
+        }
+    }
+    impl ::diesel_builders::GetColumn<
+        connetto_schema_sync::connetto_durable_unread_changes::major,
+    > for ConnettoDurableNotifiedChange {
+        fn get_column_ref(
+            &self,
+        ) -> &<connetto_durable_notified_changes::major as ::diesel_builders::ColumnTyped>::ColumnType {
+            &self.major
+        }
+    }
+    impl ::diesel_builders::GetColumn<
+        connetto_schema_sync::connetto_durable_unread_changes::instance,
+    > for ConnettoDurableNotifiedChange {
+        fn get_column_ref(
+            &self,
+        ) -> &<connetto_durable_notified_changes::instance as ::diesel_builders::ColumnTyped>::ColumnType {
+            &self.instance
+        }
+    }
+    impl ConnettoDurableNotifiedChange {
+        /// Returns the primary key of this row.
+        #[inline]
+        #[must_use]
+        pub fn key(&self) -> ConnettoDurableNotifiedChangeKey {
+            ConnettoDurableNotifiedChangeKey {
+                major: self.major,
+                instance: self.instance,
+            }
+        }
+    }
+    ///The primary key of a row of `connetto_durable_notified_changes`.
+    #[derive(Copy, Clone, Debug, Hash, Ord, PartialOrd, Eq, PartialEq)]
+    #[derive(::serde::Serialize, ::serde::Deserialize)]
+    pub struct ConnettoDurableNotifiedChangeKey {
+        ///The `major` column of the key.
+        pub major: i64,
+        ///The `instance` column of the key.
+        pub instance: i64,
+    }
+    ///Sets the primary key of a `connetto_durable_notified_changes` row from one key on its builder.
+    pub trait SetConnettoDurableNotifiedChangeKey: Sized {
+        ///Sets every column of the primary key from `key`.
+        fn key_ref(&mut self, key: ConnettoDurableNotifiedChangeKey) -> &mut Self;
+        ///Sets every column of the primary key from `key`.
+        #[inline]
+        #[must_use]
+        fn key(mut self, key: ConnettoDurableNotifiedChangeKey) -> Self {
+            self.key_ref(key);
+            self
+        }
+    }
+    impl<T> SetConnettoDurableNotifiedChangeKey for T
+    where
+        T: ::diesel::associations::HasTable<
+                Table = connetto_durable_notified_changes::table,
+            > + ::diesel_builders::SetColumn<connetto_durable_notified_changes::major>
+            + ::diesel_builders::SetColumn<connetto_durable_notified_changes::instance>
+            + ::diesel_builders::SetColumn<
+                ::connetto_schema_sync::connetto_durable_instances::major,
+            >
+            + ::diesel_builders::SetColumn<
+                ::connetto_schema_sync::connetto_durable_instances::instance,
+            >
+            + ::diesel_builders::SetColumn<
+                ::connetto_schema_sync::connetto_durable_unread_changes::major,
+            >
+            + ::diesel_builders::SetColumn<
+                ::connetto_schema_sync::connetto_durable_unread_changes::instance,
+            >,
+    {
+        #[inline]
+        fn key_ref(&mut self, key: ConnettoDurableNotifiedChangeKey) -> &mut Self {
+            ::diesel_builders::SetColumn::<
+                connetto_durable_notified_changes::major,
+            >::set_column(self, key.major);
+            ::diesel_builders::SetColumn::<
+                connetto_durable_notified_changes::instance,
+            >::set_column(self, key.instance);
+            ::diesel_builders::SetColumn::<
+                ::connetto_schema_sync::connetto_durable_instances::major,
+            >::set_column(self, key.major);
+            ::diesel_builders::SetColumn::<
+                ::connetto_schema_sync::connetto_durable_instances::instance,
+            >::set_column(self, key.instance);
+            ::diesel_builders::SetColumn::<
+                ::connetto_schema_sync::connetto_durable_unread_changes::major,
+            >::set_column(self, key.major);
+            ::diesel_builders::SetColumn::<
+                ::connetto_schema_sync::connetto_durable_unread_changes::instance,
+            >::set_column(self, key.instance);
+            self
+        }
+    }
+    impl From<ConnettoDurableNotifiedChangeKey>
+    for ::connetto_schema_sync::ConnettoDurableInstanceKey {
+        #[inline]
+        fn from(key: ConnettoDurableNotifiedChangeKey) -> Self {
+            Self {
+                major: key.major,
+                instance: key.instance,
+            }
+        }
+    }
+    impl From<ConnettoDurableNotifiedChangeKey>
+    for ::connetto_schema_sync::ConnettoDurableUnreadChangeKey {
+        #[inline]
+        fn from(key: ConnettoDurableNotifiedChangeKey) -> Self {
+            Self {
+                major: key.major,
+                instance: key.instance,
+            }
+        }
+    }
+    impl ::diesel::expression_methods::EqAll<ConnettoDurableNotifiedChangeKey>
+    for (
+        connetto_durable_notified_changes::major,
+        connetto_durable_notified_changes::instance,
+    ) {
+        type Output = <(
+            connetto_durable_notified_changes::major,
+            connetto_durable_notified_changes::instance,
+        ) as ::diesel::expression_methods::EqAll<(i64, i64)>>::Output;
+        #[inline]
+        fn eq_all(self, key: ConnettoDurableNotifiedChangeKey) -> Self::Output {
+            ::diesel::expression_methods::EqAll::eq_all(self, (key.major, key.instance))
+        }
+    }
+    ::diesel::allow_tables_to_appear_in_same_query!(
+        connetto_durable_notified_changes,
+        ::connetto_schema_sync::connetto_durable_instances
+    );
+    ::diesel::allow_tables_to_appear_in_same_query!(
+        connetto_durable_notified_changes,
+        ::connetto_schema_sync::connetto_durable_unread_changes
+    );
+}
+#[cfg(feature = "models")]
+pub use connetto_durable_notified_changes_model::*;
+#[cfg(feature = "models")]
 pub mod connetto_durable_receipts_model {
     #[derive(Clone, Debug, Hash, Eq, PartialEq)]
     #[derive(::serde::Serialize, ::serde::Deserialize)]

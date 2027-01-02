@@ -55,6 +55,12 @@ REVOKE ALL ON TABLE public.:"partition" FROM PUBLIC;
 ALTER TABLE public.:"partition" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.:"partition" FORCE ROW LEVEL SECURITY;
 
+\set partition connetto_durable_notified_changes_ :major
+CREATE TABLE IF NOT EXISTS public.:"partition" PARTITION OF public.connetto_durable_notified_changes FOR VALUES IN (:major);
+REVOKE ALL ON TABLE public.:"partition" FROM PUBLIC;
+ALTER TABLE public.:"partition" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.:"partition" FORCE ROW LEVEL SECURITY;
+
 \set partition connetto_durable_failures_ :major
 CREATE TABLE IF NOT EXISTS public.:"partition" PARTITION OF public.connetto_durable_failures FOR VALUES IN (:major);
 REVOKE ALL ON TABLE public.:"partition" FROM PUBLIC;

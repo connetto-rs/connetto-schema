@@ -30,6 +30,7 @@ INSERT INTO connetto_durable_receipts (major, revision, commit_lsn, xid, checkpo
 UPDATE connetto_oplog_commits SET commit_lsn = 200, xid = 6, end_lsn = 220 WHERE major = 17;
 INSERT INTO connetto_oplog_xids (major, xid, commit_lsn) VALUES (17, 6, 200);
 INSERT INTO connetto_durable_unread_changes (major, instance, commit_lsn, xid) VALUES (17, 1, 200, 6), (18, 1, 100, 5);
+INSERT INTO connetto_durable_notified_changes (major, instance, notified_lsn, notified_xid) VALUES (17, 1, 200, 6), (18, 1, 100, 5);
 INSERT INTO connetto_durable_unread_changes (major, instance, commit_lsn, xid) VALUES (17, 1, 300, 7)
   ON CONFLICT (major, instance) DO UPDATE SET commit_lsn = EXCLUDED.commit_lsn, xid = EXCLUDED.xid;
 INSERT INTO connetto_durable_failures (major, instance, at_lsn, at_xid, last_valid_lsn, last_valid_xid, cause)
@@ -39,6 +40,13 @@ SELECT results_eq('SELECT major, revision, commit_lsn FROM connetto_durable_rece
   $$VALUES (17::BIGINT, 2::BIGINT, 200::BIGINT), (18, 1::BIGINT, 100::BIGINT)$$, 'each major keeps its own receipt');
 SELECT results_eq('SELECT commit_lsn FROM connetto_durable_unread_changes WHERE major = 17', $$VALUES (300::BIGINT)$$,
   'a newer change replaces a query''s unread one');
+SELECT results_eq('SELECT major, notified_lsn, notified_xid FROM connetto_durable_notified_changes ORDER BY major',
+  $$VALUES (17::BIGINT, 200::BIGINT, 6::BIGINT), (18, 100, 5)$$, 'a newer change leaves the notified one as it was');
+INSERT INTO connetto_durable_notified_changes (major, instance, notified_lsn, notified_xid)
+  SELECT major, instance, commit_lsn, xid FROM connetto_durable_unread_changes WHERE major = 17 FOR KEY SHARE
+  ON CONFLICT (major, instance) DO UPDATE SET notified_lsn = EXCLUDED.notified_lsn, notified_xid = EXCLUDED.notified_xid;
+SELECT results_eq('SELECT notified_lsn, notified_xid FROM connetto_durable_notified_changes WHERE major = 17', $$VALUES (300::BIGINT, 7::BIGINT)$$,
+  'a later wake moves the notified change forward');
 
 SELECT throws_ok($$INSERT INTO connetto_durable_receipts (major, revision, commit_lsn, xid, checkpoint, source, authority)
     VALUES (17, 0, 1, 1, '\x01', '\x02', '\x03')$$, '23505', NULL, 'a major keeps one receipt');
@@ -46,6 +54,10 @@ SELECT throws_ok($$INSERT INTO connetto_durable_receipts (major, revision, commi
     VALUES (19, 0, 1, 1, '\x01', '\x02', '\x03')$$, '23514', NULL, 'a major stores a receipt only once its partitions exist');
 SELECT throws_ok($$INSERT INTO connetto_durable_unread_changes (major, instance, commit_lsn, xid) VALUES (17, 2, 1, 1)$$, '23503', NULL,
   'unread changes belong to an admitted query');
+SELECT throws_ok($$INSERT INTO connetto_durable_notified_changes (major, instance, notified_lsn, notified_xid) VALUES (17, 2, 1, 1)$$, '23503', NULL,
+  'a notified change belongs to an unread one');
+SELECT throws_ok('UPDATE connetto_durable_notified_changes SET notified_xid = NULL', '23502', NULL, 'a notified change has a whole position');
+SELECT throws_ok('DELETE FROM connetto_durable_notified_changes', '42501', NULL, 'the log service never deletes a notified change alone');
 SELECT throws_ok($$INSERT INTO connetto_durable_failures (major, instance, at_lsn, at_xid, last_valid_lsn, last_valid_xid, cause)
     VALUES (18, 2, 1, 1, 1, 1, '{}')$$, '23503', NULL, 'failures belong to an admitted query');
 SELECT throws_ok($$INSERT INTO connetto_durable_instances (major, instance, owner, name, query, binds, alert, tables)
@@ -67,6 +79,8 @@ SELECT throws_ok('TRUNCATE connetto_durable_receipts', '42501', NULL, 'the log s
 SELECT throws_ok('SELECT * FROM connetto_durable_receipts_17', '42501', NULL, 'a receipt partition is reached only through its family');
 
 DELETE FROM connetto_durable_unread_changes WHERE major = 17;
+SELECT results_eq('SELECT major FROM connetto_durable_notified_changes', $$VALUES (18::BIGINT)$$,
+  'acknowledging a change deletes its notified one');
 DELETE FROM connetto_durable_failures WHERE major = 17;
 SELECT results_eq($$INSERT INTO connetto_durable_retirements (major, instance, cause)
     SELECT major, instance, 'policies_changed' FROM connetto_durable_instances instance
@@ -91,8 +105,8 @@ SET ROLE connetto_log_service;
 SELECT results_eq('SELECT major FROM connetto_durable_retirements', $$VALUES (17::BIGINT)$$, 'dropping one major keeps the other retirements');
 SELECT results_eq('SELECT major FROM connetto_durable_receipts', $$VALUES (17::BIGINT)$$, 'dropping one major keeps the other''s receipt');
 SELECT results_eq('SELECT major FROM connetto_durable_instances', $$VALUES (17::BIGINT)$$, 'dropping one major keeps the other''s queries');
-SELECT is_empty('SELECT FROM connetto_durable_unread_changes UNION ALL SELECT FROM connetto_durable_failures',
-  'dropping a major drops its unread changes and failures');
+SELECT is_empty('SELECT FROM connetto_durable_unread_changes UNION ALL SELECT FROM connetto_durable_notified_changes
+    UNION ALL SELECT FROM connetto_durable_failures', 'dropping a major drops its unread and notified changes and failures');
 SELECT results_eq('SELECT major, first_receipt FROM connetto_oplog_commits', $$VALUES (17::BIGINT, true)$$,
   'dropping one major drops its marker and keeps the other''s');
 
@@ -113,12 +127,12 @@ SELECT ok(relation.relrowsecurity AND relation.relforcerowsecurity AND relation.
   'row security is forced on partition ' || relation.relname)
 FROM pg_inherits JOIN pg_class relation ON relation.oid = inhrelid
 WHERE inhparent IN ('connetto_durable_receipts'::regclass, 'connetto_durable_instances'::regclass, 'connetto_durable_retirements'::regclass, 'connetto_durable_unread_changes'::regclass,
-  'connetto_durable_failures'::regclass);
+  'connetto_durable_notified_changes'::regclass, 'connetto_durable_failures'::regclass);
 SELECT ok(NOT has_table_privilege(kind, inhrelid, 'SELECT,INSERT,UPDATE,DELETE,TRUNCATE'), format('%s cannot reach %s', kind, inhrelid::regclass))
 FROM pg_inherits CROSS JOIN unnest(ARRAY['anon', 'authenticated', 'bot', 'bot_installation', 'delegated', 'connetto_sync_service',
   'connetto_file_service', 'connetto_log_service']) AS kinds(kind)
 WHERE inhparent IN ('connetto_durable_receipts'::regclass, 'connetto_durable_instances'::regclass, 'connetto_durable_retirements'::regclass, 'connetto_durable_unread_changes'::regclass,
-  'connetto_durable_failures'::regclass);
+  'connetto_durable_notified_changes'::regclass, 'connetto_durable_failures'::regclass);
 
 SELECT * FROM finish();
 ROLLBACK;

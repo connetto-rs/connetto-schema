@@ -59,6 +59,10 @@ const SERVICE_POLICIES: &[(&str, &str)] = &[
         "connetto_durable_unread_changes_log_service",
     ),
     (
+        "connetto_durable_notified_changes",
+        "connetto_durable_notified_changes_log_service",
+    ),
+    (
         "connetto_durable_failures",
         "connetto_durable_failures_log_service",
     ),
@@ -87,7 +91,7 @@ pub(super) fn allow(constrainer: &mut DefaultConstrainer<PgDieselDatabase>) {
             policy,
         );
     }
-    // Deleting a resource deletes its attachments, and deleting an upload deletes its chunk list
+    // Deleting a resource deletes its attachments, deleting an upload deletes its chunk list, and acknowledging a change deletes its notified mark
     for (child, key) in [
         (
             "connetto_file_attachments",
@@ -96,6 +100,10 @@ pub(super) fn allow(constrainer: &mut DefaultConstrainer<PgDieselDatabase>) {
         (
             "connetto_file_manifest_chunks",
             "connetto_file_manifest_chunks_manifest_id_fkey",
+        ),
+        (
+            "connetto_durable_notified_changes",
+            "connetto_durable_notified_changes_major_instance_fkey",
         ),
     ] {
         constrainer.allow_referential_action(

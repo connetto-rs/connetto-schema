@@ -4,7 +4,7 @@ single_crate = true
 
 [[crates]]
 name = "connetto-schema-sync"
-tables = ["connetto_courier_notices", "connetto_durable_failures", "connetto_durable_instances", "connetto_durable_receipts", "connetto_durable_retirements", "connetto_durable_unread_changes", "connetto_epoch", "connetto_file_attachments", "connetto_file_chunks", "connetto_file_manifest_chunks", "connetto_file_manifests", "connetto_file_principal_keys", "connetto_file_traffic_days", "connetto_oplog_commits", "connetto_oplog_entries", "connetto_oplog_refusals", "connetto_oplog_rules", "connetto_oplog_xids", "connetto_policy_changes", "connetto_session_writers", "connetto_settlements", "connetto_sync_event_downloads", "connetto_sync_event_writes", "connetto_sync_events", "connetto_writers"]
+tables = ["connetto_courier_notices", "connetto_durable_failures", "connetto_durable_instances", "connetto_durable_notified_changes", "connetto_durable_receipts", "connetto_durable_retirements", "connetto_durable_unread_changes", "connetto_epoch", "connetto_file_attachments", "connetto_file_chunks", "connetto_file_manifest_chunks", "connetto_file_manifests", "connetto_file_principal_keys", "connetto_file_traffic_days", "connetto_oplog_commits", "connetto_oplog_entries", "connetto_oplog_refusals", "connetto_oplog_rules", "connetto_oplog_xids", "connetto_policy_changes", "connetto_session_writers", "connetto_settlements", "connetto_sync_event_downloads", "connetto_sync_event_writes", "connetto_sync_events", "connetto_writers"]
 types = ["public.connetto_change_op", "public.connetto_chunk_state", "public.connetto_retirement_cause", "public.connetto_settle_outcome", "public.connetto_settle_path", "public.connetto_sync_operation"]
 
 [base]

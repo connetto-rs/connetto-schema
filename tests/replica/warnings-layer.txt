@@ -1274,7 +1274,13 @@ dropped COMMENT: SQLite has no catalog or settings statement, and reporting stat
 dropped COMMENT: SQLite has no catalog or settings statement, and reporting state cannot affect a result.
 dropped COMMENT: SQLite has no catalog or settings statement, and reporting state cannot affect a result.
 dropped COMMENT: SQLite has no catalog or settings statement, and reporting state cannot affect a result.
+dropped COMMENT: SQLite has no catalog or settings statement, and reporting state cannot affect a result.
+dropped COMMENT: SQLite has no catalog or settings statement, and reporting state cannot affect a result.
+dropped COMMENT: SQLite has no catalog or settings statement, and reporting state cannot affect a result.
+dropped COMMENT: SQLite has no catalog or settings statement, and reporting state cannot affect a result.
+dropped COMMENT: SQLite has no catalog or settings statement, and reporting state cannot affect a result.
 dropped REVOKE: SQLite has no role or privilege model, so there is nothing for the statement to act on.
+dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.
 dropped GRANT: SQLite has no role or privilege model, so there is nothing for the statement to act on.

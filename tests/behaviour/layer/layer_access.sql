@@ -10,7 +10,7 @@ INSERT INTO layer_relations (name, service) VALUES ('connetto_epoch', 'connetto_
   ('connetto_settlements', 'connetto_sync_service'), ('connetto_session_writers', 'connetto_sync_service'),
   ('connetto_courier_notices', 'connetto_sync_service'), ('connetto_sync_events', 'connetto_sync_service'),
   ('connetto_sync_event_writes', 'connetto_sync_service'), ('connetto_sync_event_downloads', 'connetto_sync_service'),
-  ('connetto_durable_retirements', 'connetto_log_service'),
+  ('connetto_durable_retirements', 'connetto_log_service'), ('connetto_durable_notified_changes', 'connetto_log_service'),
   ('connetto_oplog_entries', 'connetto_log_service'), ('connetto_oplog_commits', 'connetto_log_service'),
   ('connetto_oplog_xids', 'connetto_log_service'), ('connetto_oplog_refusals', 'connetto_log_service'),
   ('connetto_oplog_rules', 'connetto_log_service'), ('connetto_durable_receipts', 'connetto_log_service'),

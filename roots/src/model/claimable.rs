@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{Equality, ForeignKey, Name, Table, pair, resources, shown};
+use super::{ForeignKey, Name, Table, pair, resources, shown};
 use crate::Finding;
 
 /// Core tables naming an ownable or a fork whose writes change none of its rows.
@@ -25,9 +25,8 @@ pub(crate) const ROW: [&str; 2] = ["namespace_id", "id"];
 #[derive(Debug, Clone)]
 pub(crate) struct Changed {
     pub(crate) name: String,
-    /// Whether its values are compared as text, for a type `pg_catalog` has no
-    /// `=` for.
-    pub(crate) as_text: bool,
+    /// See [`Column::as_written`](super::Column::as_written).
+    pub(crate) as_written: String,
 }
 
 /// What callers write of a table.
@@ -53,7 +52,7 @@ impl Writes {
                 })
                 .map(|column| Changed {
                     name: column.name.clone(),
-                    as_text: column.equality == Equality::Own,
+                    as_written: column.as_written.clone(),
                 })
                 .collect(),
             deleted: !table.callers.delete.is_empty(),

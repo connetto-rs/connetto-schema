@@ -49,6 +49,9 @@ pub(crate) struct Column {
     /// Whether its values hold fields of their own.
     pub(crate) composite: bool,
     equality: Equality,
+    /// What follows a value to compare it as it is written, where its `=`
+    /// holds two spellings for one value or is outside `pg_catalog`.
+    as_written: String,
     /// The literal a constant generated column holds.
     constant: Option<String>,
     /// The checks reading this column alone that every stored value passes,
@@ -439,6 +442,55 @@ fn equality<Type: DataTypeLike>(data_type: &Type, database: &Type::DB) -> Equali
     }
 }
 
+/// Whether a collation holds two different texts for one.
+fn equates_texts(collation: &ColumnCollation<'_>) -> bool {
+    matches!(collation, ColumnCollation::Named(named) if named.postgres_deterministic() != Some(true))
+}
+
+/// Whether the `=` of a type under `collation` may hold two spellings for one
+/// value, that of an element or a field included.
+fn equates_spellings<Type: DataTypeLike>(
+    data_type: &Type,
+    collation: &ColumnCollation<'_>,
+    database: &Type::DB,
+) -> bool {
+    let stored = data_type.base_type(database).unwrap_or(data_type);
+    if let Some(element) = stored.array_element(database) {
+        return equates_spellings(element, collation, database);
+    }
+    if let Some(mut fields) = stored.structured_fields(database) {
+        return fields
+            .any(|field| equates_spellings(field.data_type(), field.collation(), database));
+    }
+    own_equality(stored, database) || stored.is_textual(database) && equates_texts(collation)
+}
+
+/// See [`Column::as_written`].
+fn as_written<Type: DataTypeLike>(
+    data_type: &Type,
+    collation: &ColumnCollation<'_>,
+    database: &Type::DB,
+) -> String {
+    if !equates_spellings(data_type, collation, database) {
+        return String::new();
+    }
+    let stored = data_type.base_type(database).unwrap_or(data_type);
+    let cast = if stored.array_element(database).is_some() {
+        "::TEXT[]"
+    } else if own_equality(stored, database) || stored.structure_kind(database).is_some() {
+        "::TEXT"
+    } else {
+        ""
+    };
+    // A cast to text keeps the collation of its column.
+    let collate = if equates_texts(collation) {
+        " COLLATE \"C\""
+    } else {
+        ""
+    };
+    format!("{cast}{collate}")
+}
+
 /// Whether a type is `UUID` or a domain over it.
 fn is_uuid<Type: DataTypeLike>(data_type: &Type, database: &Type::DB) -> bool {
     let held = data_type.base_type(database).unwrap_or(data_type);
@@ -537,12 +589,14 @@ fn read_column(
 ) -> Result<Column, LookupError> {
     let data_type = column.data_type(database);
     let stored = data_type.base_type(database).unwrap_or(data_type);
+    let collation = column.collation(database)?;
     let mut checks = keyed_checks::own_checks(column, database)?;
     keyed_checks::add_keyed_checks(table, column, &mut checks, database)?;
     Ok(Column {
         name: column.stored_column_name().into_owned(),
         data_type: data_type.spelled(database).to_string(),
-        collation: match column.collation(database)? {
+        as_written: as_written(data_type, &collation, database),
+        collation: match collation {
             ColumnCollation::Named(named) if named.name().name() != "default" => {
                 Some(named.name().to_string())
             }

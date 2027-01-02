@@ -26,6 +26,7 @@ BEGIN
   SELECT namespace, kitchen, namespace, organization, 'kitchen' FROM unnest(ARRAY[held, free, supplier]) kitchen;
   INSERT INTO shelves (namespace_id, id, kitchen_namespace_id, kitchen_id, supplier_namespace_id, supplier_id, label)
   VALUES (namespace, inside, namespace, held, namespace, supplier, 'Spices'), (namespace, outside, namespace, free, NULL, NULL, 'Jars');
+  UPDATE shelves SET code = 'a1', former_codes = '{b2}', aliases = '{herbs}', spot = '(3,left)' WHERE id = inside;
   INSERT INTO edit_claims (namespace_id, id, organization_namespace_id, organization_id, resource_namespace_id, resource_id, resource_kind, user_id, holding)
   VALUES (namespace, uuidv7(), namespace, organization, namespace, held, 'ownable', editor, TRUE);
   PERFORM pg_temp.act(admin::TEXT);
@@ -33,8 +34,12 @@ BEGIN
   FOREACH refused IN ARRAY ARRAY[
     format('UPDATE shelves SET kitchen_id = %L WHERE id = %L', free, inside),
     format('UPDATE shelves SET kitchen_id = %L WHERE id = %L', held, outside),
-    -- `citext` holds both spellings for one word.
-    format('UPDATE shelves SET label = %L WHERE id = %L', 'SPICES', inside)
+    -- The `=` of each column holds both spellings for one value.
+    format('UPDATE shelves SET label = %L WHERE id = %L', 'SPICES', inside),
+    format('UPDATE shelves SET code = %L WHERE id = %L', 'A1', inside),
+    format('UPDATE shelves SET former_codes = %L WHERE id = %L', '{B2}', inside),
+    format('UPDATE shelves SET aliases = %L WHERE id = %L', '{HERBS}', inside),
+    format('UPDATE shelves SET spot = %L WHERE id = %L', '(3,LEFT)', inside)
   ] LOOP
     BEGIN
       EXECUTE refused;
@@ -43,7 +48,7 @@ BEGIN
       NULL;
     END;
   END LOOP;
-  UPDATE shelves SET note = 'dry' WHERE id = inside;
+  UPDATE shelves SET note = 'dry', label = label, code = code, former_codes = former_codes, aliases = aliases, spot = spot WHERE id = inside;
   UPDATE shelves SET label = 'JARS' WHERE id = outside;
   DELETE FROM resources WHERE id = supplier;
   IF NOT EXISTS (SELECT 1 FROM shelves WHERE id = inside AND supplier_id IS NULL AND note = 'dry') THEN

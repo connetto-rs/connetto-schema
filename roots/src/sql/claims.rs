@@ -125,14 +125,7 @@ fn refused(owner: [&str; 2], writes: &Writes) -> String {
 fn values(row: &str, columns: &[Changed]) -> String {
     let values: Vec<String> = columns
         .iter()
-        .map(|column| {
-            let value = format!("{row}.{}", ident(&column.name));
-            if column.as_text {
-                format!("{value}::TEXT")
-            } else {
-                value
-            }
-        })
+        .map(|column| format!("{row}.{}{}", ident(&column.name), column.as_written))
         .collect();
     match values.as_slice() {
         [value] => value.clone(),

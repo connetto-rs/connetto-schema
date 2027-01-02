@@ -341,6 +341,7 @@ fn the_requests_are_in_the_server_only_document() -> Result<(), Box<dyn Error>> 
                 "refresh_recipes",
                 "submit_recipes",
                 "used_roots",
+                "wait_for_merge",
                 "withdraw_recipes",
             ]
             .map(str::to_owned)

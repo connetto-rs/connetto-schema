@@ -898,6 +898,7 @@ BEGIN
     WHERE root.namespace_id = proposal.namespace_id AND root.id = proposal.id AND root.kind = 'proposal'::authz.resource_kind) THEN
     RAISE EXCEPTION 'no proposal % of % is readable', proposal.id, 'recipes' USING ERRCODE = 'no_data_found';
   END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('first states of ' || (SELECT root.live_namespace_id FROM public.recipes root WHERE root.namespace_id = proposal.namespace_id AND root.id = proposal.id)::TEXT || ' ' || (SELECT root.live_id FROM public.recipes root WHERE root.namespace_id = proposal.namespace_id AND root.id = proposal.id)::TEXT, 0));
   PERFORM 1 FROM public.co_edited_states stored
   WHERE stored.resource_namespace_id = (SELECT root.live_namespace_id FROM public.recipes root WHERE root.namespace_id = proposal.namespace_id AND root.id = proposal.id) AND stored.resource_id = (SELECT root.live_id FROM public.recipes root WHERE root.namespace_id = proposal.namespace_id AND root.id = proposal.id) FOR UPDATE;
   RETURN QUERY SELECT root.live_namespace_id, root.live_id, proposal.savepoint_namespace_id, proposal.savepoint_id
@@ -1043,6 +1044,7 @@ BEGIN
     OR EXISTS (SELECT 1 FROM public.recipe_step_recipes_conflicts conflict WHERE conflict.recipe_namespace_id = fork.namespace_id AND conflict.recipe_id = fork.id) THEN
     RAISE EXCEPTION 'fork % holds conflicts', fork.id USING ERRCODE = 'object_not_in_prerequisite_state';
   END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('first states of ' || fork.namespace_id::TEXT || ' ' || fork.id::TEXT, 0));
   PERFORM 1 FROM public.co_edited_states stored
   WHERE stored.resource_namespace_id = fork.namespace_id AND stored.resource_id = fork.id FOR UPDATE;
   SELECT root.live_namespace_id AS namespace_id, root.live_id AS id INTO STRICT live
@@ -1375,6 +1377,18 @@ $$;
 ALTER FUNCTION public.freeze_recipes(UUID, UUID) OWNER TO authz_freezer;
 REVOKE EXECUTE ON FUNCTION public.freeze_recipes(UUID, UUID) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.freeze_recipes(UUID, UUID) TO authenticated, bot_installation, delegated;
+
+-- Makes an editor who stores the first state of a text and a merge into its resource wait for each other.
+CREATE FUNCTION authz_write.wait_for_merge() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+  PERFORM pg_advisory_xact_lock_shared(hashtextextended('first states of ' || NEW.resource_namespace_id::TEXT || ' ' || NEW.resource_id::TEXT, 0));
+  RETURN NEW;
+END
+$$;
+REVOKE EXECUTE ON FUNCTION authz_write.wait_for_merge() FROM PUBLIC, authenticated;
+CREATE TRIGGER co_edited_states_wait_for_merge BEFORE INSERT ON public.co_edited_states
+  FOR EACH ROW EXECUTE FUNCTION authz_write.wait_for_merge();
 
 -- Forks a live root of the named table.
 CREATE FUNCTION public.connetto_fork(root_table TEXT, live_namespace_id UUID, live_id UUID, open_fork_cap BIGINT) RETURNS TABLE (namespace_id UUID, id UUID)

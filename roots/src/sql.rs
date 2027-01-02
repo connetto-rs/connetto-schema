@@ -372,6 +372,7 @@ pub(crate) fn write(model: &Model) -> Documents {
         copy(&mut server_only, root);
         requests::write(&mut server_only, root);
     }
+    states::gate(&mut server_only, roots);
     requests::forward(&mut server_only, roots);
     claimable(&mut out, model);
     Documents {

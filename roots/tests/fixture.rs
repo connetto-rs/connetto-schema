@@ -280,6 +280,7 @@ fn the_requests_are_in_the_server_only_document() -> Result<(), Box<dyn Error>> 
         BTreeSet::from(
             [
                 "check_claimed_field",
+                "check_stored_field",
                 "held_baking_recipes",
                 "held_baking_recipes_conflicts",
                 "held_parameter_choices",
@@ -302,6 +303,8 @@ fn the_requests_are_in_the_server_only_document() -> Result<(), Box<dyn Error>> 
                 "readable_recipes",
                 "record_recipes_extension_audit_event",
                 "record_recipes_extension_deletes",
+                "text_recipe_steps",
+                "text_recipes",
                 "writable_recipes",
                 "writable_recipes_forks",
             ]

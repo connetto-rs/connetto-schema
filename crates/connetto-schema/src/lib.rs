@@ -3910,7 +3910,7 @@ pub mod co_edited_states_model {
         ::diesel::Identifiable,
         ::diesel_builders::prelude::TableModel
     )]
-    ///The merged `loro` state of each co-edited field of an ownable, a fork or a proposal. It holds deleted text, so only writers of the resource read it. The text column counts when the two differ.
+    ///The merged `loro` state of each co-edited field of an ownable, a fork or a proposal. It holds deleted text, so only writers of the resource read it. The text column counts when the two differ. Clients write the state before the text, in one transaction.
     #[table_model(error = ::validation_errors::ValidationError)]
     #[table_model(record_error = ::validation_errors::ValidationError)]
     #[diesel(
